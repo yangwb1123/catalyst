@@ -18,6 +18,22 @@ const (
 	fileReadAdapterPathEnv  = "FORGE_DEVICE_INVENTORY_FILE_READ_PATH"
 )
 
+// childFixtureOutput drops the Go test framework's coverage summary line. The
+// child re-executes this same test binary, and a binary built with coverage
+// prints `coverage: ... of statements ...` on every invocation
+// (testing.coverReport), which is unrelated to the fixture's projection.
+func childFixtureOutput(output []byte) string {
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "coverage: ") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
 func TestPersistedInventoryFileReadAdapterProjectsOwnerScopedState(t *testing.T) {
 	state := validPersistedInventory(t, 3)
 	path := writePersistedInventoryPreviewFile(t, state)
@@ -113,7 +129,7 @@ func TestPersistedInventoryFileReadAdapterSurvivesProcessRestartAndRevisionRepla
 	if err != nil {
 		t.Fatalf("restart reader: %v output=%q", err, output)
 	}
-	if got, want := strings.TrimSpace(string(output)), "2 device-a runner-a true"; got != want && got != want+"PASS" {
+	if got, want := childFixtureOutput(output), "2 device-a runner-a true"; got != want && got != want+"PASS" {
 		t.Fatalf("restart projection=%q, want %q (with optional test PASS suffix)", got, want)
 	}
 }
