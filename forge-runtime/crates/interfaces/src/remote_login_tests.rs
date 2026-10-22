@@ -15,6 +15,116 @@ use super::{
 const DEVICE_OBSERVATION_SCOPE: &str = "forge:devices:read";
 const DEVICE_OBSERVATION_CLIENT_ID: &str = "forge-device-observer";
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SnaplinkProfile {
+    schema_version: String,
+    evaluation_mode: String,
+    issuer: String,
+    audience: String,
+    resource: String,
+    conversation_scopes: Vec<String>,
+    device_observation_scopes: Vec<String>,
+    clients: std::collections::BTreeMap<String, ClientProfile>,
+    optional_clients: std::collections::BTreeMap<String, OptionalClientProfile>,
+    authority: Authority,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClientProfile {
+    client_id: String,
+    public: bool,
+    grant_types: Vec<String>,
+    scopes: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OptionalClientProfile {
+    client_id: String,
+    enabled: bool,
+    public: bool,
+    grant_types: Vec<String>,
+    scopes: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Authority {
+    issuer_verified: bool,
+    audience_verified: bool,
+    client_provisioned: bool,
+    token_issued: bool,
+    device_authorized: bool,
+    conversation_access_granted: bool,
+}
+
+fn assert_profile_identity(profile: &SnaplinkProfile) {
+    assert_eq!(profile.schema_version, "forge.snaplink-profile/v1");
+    assert_eq!(profile.evaluation_mode, "configuration_parity_only");
+    assert_eq!(profile.issuer, "https://id.example");
+    assert_eq!(profile.audience, "forge-api");
+    assert_eq!(profile.resource, RESOURCE);
+    assert_eq!(
+        profile.conversation_scopes,
+        vec![
+            "forge:conversations:read".to_owned(),
+            "forge:conversations:write".to_owned()
+        ]
+    );
+    assert_eq!(
+        profile.device_observation_scopes,
+        vec![DEVICE_OBSERVATION_SCOPE.to_owned()]
+    );
+}
+
+fn assert_profile_clients(profile: &SnaplinkProfile) {
+    let cli = profile.clients.get("cli").expect("cli profile");
+    assert_eq!(cli.client_id, DEFAULT_CLIENT_ID);
+    assert!(cli.public);
+    assert_eq!(
+        cli.grant_types,
+        vec![DEVICE_GRANT.to_owned(), "refresh_token".to_owned()]
+    );
+    assert_eq!(cli.scopes.join(" "), SCOPES);
+    let console = profile.clients.get("console").expect("console profile");
+    assert_eq!(console.client_id, "forge-console");
+    assert!(console.public);
+    assert_eq!(
+        console.grant_types,
+        vec!["authorization_code", "refresh_token"]
+    );
+    assert_eq!(console.scopes, cli.scopes);
+    let observer = profile
+        .optional_clients
+        .get("device_observer")
+        .expect("device observation profile");
+    assert_eq!(observer.client_id, DEVICE_OBSERVATION_CLIENT_ID);
+    assert!(!observer.enabled);
+    assert!(observer.public);
+    assert_eq!(
+        observer.grant_types,
+        vec!["authorization_code", "refresh_token"]
+    );
+    assert_eq!(
+        observer.scopes,
+        vec![
+            "forge:conversations:read".to_owned(),
+            DEVICE_OBSERVATION_SCOPE.to_owned()
+        ]
+    );
+}
+
+fn assert_profile_authority(profile: &SnaplinkProfile) {
+    assert!(!profile.authority.issuer_verified);
+    assert!(!profile.authority.audience_verified);
+    assert!(!profile.authority.client_provisioned);
+    assert!(!profile.authority.token_issued);
+    assert!(!profile.authority.device_authorized);
+    assert!(!profile.authority.conversation_access_granted);
+}
+
 #[tokio::test]
 async fn device_flow_uses_form_encoding_without_credentials_or_bearer() {
     let (issuer, server) =
@@ -257,103 +367,9 @@ fn assert_no_oauth_client_secret_or_authorization(request: &Request) {
 fn snaplink_profile_fixture_matches_the_cli_device_client() {
     const PROFILE: &str =
         include_str!("../../../../docs/contracts/fixtures/forge-snaplink-profile-v1.json");
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Profile {
-        schema_version: String,
-        evaluation_mode: String,
-        issuer: String,
-        audience: String,
-        resource: String,
-        conversation_scopes: Vec<String>,
-        device_observation_scopes: Vec<String>,
-        clients: std::collections::BTreeMap<String, ClientProfile>,
-        optional_clients: std::collections::BTreeMap<String, OptionalClientProfile>,
-        authority: Authority,
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct ClientProfile {
-        client_id: String,
-        public: bool,
-        grant_types: Vec<String>,
-        scopes: Vec<String>,
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct OptionalClientProfile {
-        client_id: String,
-        enabled: bool,
-        public: bool,
-        grant_types: Vec<String>,
-        scopes: Vec<String>,
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Authority {
-        issuer_verified: bool,
-        audience_verified: bool,
-        client_provisioned: bool,
-        token_issued: bool,
-        device_authorized: bool,
-        conversation_access_granted: bool,
-    }
 
-    let profile: Profile = serde_json::from_str(PROFILE).expect("strict profile fixture");
-    assert_eq!(profile.schema_version, "forge.snaplink-profile/v1");
-    assert_eq!(profile.evaluation_mode, "configuration_parity_only");
-    assert_eq!(profile.issuer, "https://id.example");
-    assert_eq!(profile.audience, "forge-api");
-    assert_eq!(profile.resource, RESOURCE);
-    assert_eq!(
-        profile.conversation_scopes,
-        vec![
-            "forge:conversations:read".to_owned(),
-            "forge:conversations:write".to_owned()
-        ]
-    );
-    assert_eq!(
-        profile.device_observation_scopes,
-        vec![DEVICE_OBSERVATION_SCOPE.to_owned()]
-    );
-    let cli = profile.clients.get("cli").expect("cli profile");
-    assert_eq!(cli.client_id, DEFAULT_CLIENT_ID);
-    assert!(cli.public);
-    assert_eq!(
-        cli.grant_types,
-        vec![DEVICE_GRANT.to_owned(), "refresh_token".to_owned()]
-    );
-    assert_eq!(cli.scopes.join(" "), SCOPES);
-    let console = profile.clients.get("console").expect("console profile");
-    assert_eq!(console.client_id, "forge-console");
-    assert!(console.public);
-    assert_eq!(
-        console.grant_types,
-        vec!["authorization_code", "refresh_token"]
-    );
-    assert_eq!(console.scopes, cli.scopes);
-    let observer = profile
-        .optional_clients
-        .get("device_observer")
-        .expect("device observation profile");
-    assert_eq!(observer.client_id, DEVICE_OBSERVATION_CLIENT_ID);
-    assert!(!observer.enabled);
-    assert!(observer.public);
-    assert_eq!(
-        observer.grant_types,
-        vec!["authorization_code", "refresh_token"]
-    );
-    assert_eq!(
-        observer.scopes,
-        vec![
-            "forge:conversations:read".to_owned(),
-            DEVICE_OBSERVATION_SCOPE.to_owned()
-        ]
-    );
-    assert!(!profile.authority.issuer_verified);
-    assert!(!profile.authority.audience_verified);
-    assert!(!profile.authority.client_provisioned);
-    assert!(!profile.authority.token_issued);
-    assert!(!profile.authority.device_authorized);
-    assert!(!profile.authority.conversation_access_granted);
+    let profile: SnaplinkProfile = serde_json::from_str(PROFILE).expect("strict profile fixture");
+    assert_profile_identity(&profile);
+    assert_profile_clients(&profile);
+    assert_profile_authority(&profile);
 }

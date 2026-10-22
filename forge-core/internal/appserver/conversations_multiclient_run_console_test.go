@@ -51,53 +51,27 @@ func runForgeConsoleRunObservationWidgetE2ETest(
 	)
 }
 
-func runForgeConsoleRunObservationFlutterTest(
-	t *testing.T,
-	apiURL, token, conversationID, runID, testFile, inputEnvironment, label string,
-	placementRequest string,
-	sessionObservationRequest string,
-	sessionObservationResponse json.RawMessage,
-	runObserved json.RawMessage,
-	runIntentObservation json.RawMessage,
-	runnerExecutionObservation json.RawMessage,
-	sessionRunnerReceiptObservation json.RawMessage,
-) {
+type forgeConsoleRunObservationInput struct {
+	APIURL                     string          `json:"api_url"`
+	AccessToken                string          `json:"access_token"`
+	ConversationID             string          `json:"conversation_id"`
+	RunID                      string          `json:"run_id"`
+	Placement                  json.RawMessage `json:"placement_request,omitempty"`
+	SessionDevice              json.RawMessage `json:"session_device_observation_request,omitempty"`
+	SessionObservationResponse json.RawMessage `json:"session_device_observation_response,omitempty"`
+	RunObserved                json.RawMessage `json:"run_observed,omitempty"`
+	RunIntent                  json.RawMessage `json:"run_intent_observation,omitempty"`
+	RunnerExecution            json.RawMessage `json:"runner_execution_intent_observation,omitempty"`
+	SessionRunnerReceipt       json.RawMessage `json:"session_runner_receipt_observation,omitempty"`
+}
+
+func forgeConsoleRunObservationInputJSON(
+	t *testing.T, apiURL, token, conversationID, runID, placementRequest, sessionObservationRequest string,
+	sessionObservationResponse, runObserved, runIntentObservation,
+	runnerExecutionObservation, sessionRunnerReceiptObservation json.RawMessage,
+) []byte {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required when FORGE_CONSOLE_E2E=1: %v", err)
-	}
-
-	inputJSON, err := json.Marshal(struct {
-		APIURL                     string          `json:"api_url"`
-		AccessToken                string          `json:"access_token"`
-		ConversationID             string          `json:"conversation_id"`
-		RunID                      string          `json:"run_id"`
-		Placement                  json.RawMessage `json:"placement_request,omitempty"`
-		SessionDevice              json.RawMessage `json:"session_device_observation_request,omitempty"`
-		SessionObservationResponse json.RawMessage `json:"session_device_observation_response,omitempty"`
-		RunObserved                json.RawMessage `json:"run_observed,omitempty"`
-		RunIntent                  json.RawMessage `json:"run_intent_observation,omitempty"`
-		RunnerExecution            json.RawMessage `json:"runner_execution_intent_observation,omitempty"`
-		SessionRunnerReceipt       json.RawMessage `json:"session_runner_receipt_observation,omitempty"`
-	}{
+	inputJSON, err := json.Marshal(forgeConsoleRunObservationInput{
 		APIURL: apiURL, AccessToken: token, ConversationID: conversationID, RunID: runID,
 		Placement: func() json.RawMessage {
 			if placementRequest == "" {
@@ -119,6 +93,11 @@ func runForgeConsoleRunObservationFlutterTest(
 	if err != nil {
 		t.Fatalf("encode Flutter Run observation input: %v", err)
 	}
+	return inputJSON
+}
+
+func writeForgeConsoleRunObservationInput(t *testing.T, inputJSON []byte) (string, string) {
+	t.Helper()
 	temporaryDirectory := t.TempDir()
 	inputPath := filepath.Join(temporaryDirectory, "run-observation-input.json")
 	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
@@ -135,6 +114,29 @@ func runForgeConsoleRunObservationFlutterTest(
 	if err := os.Mkdir(flutterHome, 0o700); err != nil {
 		t.Fatalf("create isolated Flutter home: %v", err)
 	}
+	return inputPath, flutterHome
+}
+
+func runForgeConsoleRunObservationFlutterTest(
+	t *testing.T,
+	apiURL, token, conversationID, runID, testFile, inputEnvironment, label string,
+	placementRequest string,
+	sessionObservationRequest string,
+	sessionObservationResponse json.RawMessage,
+	runObserved json.RawMessage,
+	runIntentObservation json.RawMessage,
+	runnerExecutionObservation json.RawMessage,
+	sessionRunnerReceiptObservation json.RawMessage,
+) {
+	t.Helper()
+	consoleRoot := forgeConsoleTestRoot(t)
+	flutterExecutable := forgeConsoleTestFlutter(t, "Flutter is required when FORGE_CONSOLE_E2E=1")
+	inputJSON := forgeConsoleRunObservationInputJSON(
+		t, apiURL, token, conversationID, runID, placementRequest, sessionObservationRequest,
+		sessionObservationResponse, runObserved, runIntentObservation,
+		runnerExecutionObservation, sessionRunnerReceiptObservation,
+	)
+	inputPath, flutterHome := writeForgeConsoleRunObservationInput(t, inputJSON)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()

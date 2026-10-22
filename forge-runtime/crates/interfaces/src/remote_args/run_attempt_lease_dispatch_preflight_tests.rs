@@ -48,66 +48,43 @@ fn remote_run_attempt_lease_dispatch_preflight_parses_instance_projection() {
     );
 }
 
+fn assert_rejected(tokens: &[&str]) {
+    assert!(parse_tokens(tokens.iter().map(|token| (*token).to_owned())).is_err());
+}
+
 #[test]
 fn remote_run_attempt_lease_dispatch_preflight_rejects_missing_or_duplicate_input() {
-    assert!(
-        parse_tokens(["remote", "run-attempt-lease-dispatch-preflight-preview"].map(str::to_owned))
-            .is_err()
-    );
-    assert!(
-        parse_tokens(
-            [
-                "remote",
-                "run-attempt-lease-dispatch-preflight-preview",
-                "--input",
-                "a.json",
-                "--input",
-                "b.json",
-            ]
-            .map(str::to_owned),
-        )
-        .is_err()
-    );
-    assert!(
-        parse_tokens(
-            [
-                "remote",
-                "run-attempt-lease-dispatch-preflight-preview",
-                "--input",
-                "request.json",
-                "--instance-view",
-                "view.json",
-            ]
-            .map(str::to_owned),
-        )
-        .is_err()
-    );
-    assert!(
-        parse_tokens(
-            [
-                "remote",
-                "run-attempt-lease-dispatch-preflight-preview",
-                "--input",
-                "request.json",
-                "--instance",
-                "client-web-001",
-                "--instance",
-                "client-tui-001",
-            ]
-            .map(str::to_owned),
-        )
-        .is_err()
-    );
-    assert!(
-        parse_tokens(
-            [
-                "remote",
-                "run-attempt-lease-dispatch-preflight-preview",
-                "--input",
-                " ",
-            ]
-            .map(str::to_owned),
-        )
-        .is_err()
-    );
+    assert_rejected(&["remote", "run-attempt-lease-dispatch-preflight-preview"]);
+    assert_rejected(&[
+        "remote",
+        "run-attempt-lease-dispatch-preflight-preview",
+        "--input",
+        "a.json",
+        "--input",
+        "b.json",
+    ]);
+    assert_rejected(&[
+        "remote",
+        "run-attempt-lease-dispatch-preflight-preview",
+        "--input",
+        "request.json",
+        "--instance-view",
+        "view.json",
+    ]);
+    assert_rejected(&[
+        "remote",
+        "run-attempt-lease-dispatch-preflight-preview",
+        "--input",
+        "request.json",
+        "--instance",
+        "client-web-001",
+        "--instance",
+        "client-tui-001",
+    ]);
+    assert_rejected(&[
+        "remote",
+        "run-attempt-lease-dispatch-preflight-preview",
+        "--input",
+        " ",
+    ]);
 }

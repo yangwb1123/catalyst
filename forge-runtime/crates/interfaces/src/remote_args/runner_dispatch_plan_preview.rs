@@ -4,8 +4,13 @@ use crate::args::{Command, next_value, usage};
 
 use super::RemoteCommand;
 
-/// Parses the authenticated, injected Runner dispatch-plan preview candidate.
-pub(super) fn parse(tokens: &mut VecDeque<String>) -> Result<Command, String> {
+struct PreviewOptions {
+    input: Option<String>,
+    instance_id: Option<String>,
+    instance_view: Option<String>,
+}
+
+fn parse_options(tokens: &mut VecDeque<String>) -> Result<PreviewOptions, String> {
     let mut input = None;
     let mut instance_id = None;
     let mut instance_view = None;
@@ -35,7 +40,17 @@ pub(super) fn parse(tokens: &mut VecDeque<String>) -> Result<Command, String> {
             }
         }
     }
-    let input = input.ok_or_else(|| {
+    Ok(PreviewOptions {
+        input,
+        instance_id,
+        instance_view,
+    })
+}
+
+/// Parses the authenticated, injected Runner dispatch-plan preview candidate.
+pub(super) fn parse(tokens: &mut VecDeque<String>) -> Result<Command, String> {
+    let options = parse_options(tokens)?;
+    let input = options.input.ok_or_else(|| {
         format!(
             "remote Runner dispatch-plan preview requires --input FILE|-\n\n{}",
             usage()
@@ -44,7 +59,7 @@ pub(super) fn parse(tokens: &mut VecDeque<String>) -> Result<Command, String> {
     if input.trim().is_empty() {
         return Err("--input requires a non-empty FILE|- value".into());
     }
-    if instance_view.is_some() && instance_id.is_none() {
+    if options.instance_view.is_some() && options.instance_id.is_none() {
         return Err(format!(
             "remote Runner dispatch-plan preview --instance-view requires --instance\n\n{}",
             usage()
@@ -52,7 +67,7 @@ pub(super) fn parse(tokens: &mut VecDeque<String>) -> Result<Command, String> {
     }
     Ok(Command::Remote(RemoteCommand::RunnerDispatchPlanPreview {
         input,
-        instance_id,
-        instance_view,
+        instance_id: options.instance_id,
+        instance_view: options.instance_view,
     }))
 }

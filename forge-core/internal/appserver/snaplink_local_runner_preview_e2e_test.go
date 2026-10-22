@@ -37,6 +37,36 @@ func TestSnaplinkAuthenticatedLocalRunnerPreviewWhenConfigured(t *testing.T) {
 	}
 	t.Cleanup(authenticator.Close)
 	fake := &localRunnerPreviewRouteFake{output: "snaplink private output"}
+	server := newSnaplinkLocalRunnerPreviewTestServer(t, authenticator, fake)
+	request := localRunnerPreviewRouteRequest(t, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant)
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/conversations/conversation-001/run-intents/intent-001/execution-readiness-preview"
+	response := snaplinkConversationRequest(t, server.Client(), server.URL, token,
+		http.MethodPost, path, "", string(body))
+	assertSnaplinkLocalRunnerPreviewResponse(t, response, fake)
+	requestPath := filepath.Join(t.TempDir(), "local-runner-preview-request.json")
+	if err := os.WriteFile(requestPath, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if executable := os.Getenv("FORGE_RUNTIME_BIN"); executable != "" {
+		runForgeRuntimeLocalRunnerPreviewRemoteCLI(t, executable, server.URL, token, requestPath, request)
+		runForgeRuntimeLocalRunnerPreviewRemoteTUI(t, executable, server.URL, token, requestPath, snaplinkForgeTestUser)
+	}
+	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
+		runForgeConsoleLocalRunnerPreviewE2EWithToken(
+			t, server.URL, token, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant,
+		)
+	}
+	assertSnaplinkLocalRunnerPreviewDefaultBoundary(t, fake, authenticator, server.URL, token, path, body)
+}
+
+func newSnaplinkLocalRunnerPreviewTestServer(
+	t *testing.T, authenticator *authn.Authenticator, fake *localRunnerPreviewRouteFake,
+) *httptest.Server {
+	t.Helper()
 	candidate := newConversationRoutesWithInertExecutionAPIAndLocalRunnerPreview(
 		nil, nil, &localRunnerPreviewCandidateConfig{
 			Enabled: true, Adapter: deviceplacement.LocalRunnerPreviewAdapter{Executor: fake},
@@ -59,14 +89,11 @@ func TestSnaplinkAuthenticatedLocalRunnerPreviewWhenConfigured(t *testing.T) {
 	}))
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	request := localRunnerPreviewRouteRequest(t, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant)
-	body, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := "/api/v1/conversations/conversation-001/run-intents/intent-001/execution-readiness-preview"
-	response := snaplinkConversationRequest(t, server.Client(), server.URL, token,
-		http.MethodPost, path, "", string(body))
+	return server
+}
+
+func assertSnaplinkLocalRunnerPreviewResponse(t *testing.T, response *http.Response, fake *localRunnerPreviewRouteFake) {
+	t.Helper()
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("Snaplink local Runner preview status=%d body=%q", response.StatusCode, readConversationClientBody(t, response))
 	}
@@ -83,19 +110,13 @@ func TestSnaplinkAuthenticatedLocalRunnerPreviewWhenConfigured(t *testing.T) {
 	if strings.Contains(responseBody, "snaplink private output") || strings.Contains(responseBody, "fence-001") {
 		t.Fatalf("Snaplink local Runner preview leaked private data: %q", responseBody)
 	}
-	requestPath := filepath.Join(t.TempDir(), "local-runner-preview-request.json")
-	if err := os.WriteFile(requestPath, body, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if executable := os.Getenv("FORGE_RUNTIME_BIN"); executable != "" {
-		runForgeRuntimeLocalRunnerPreviewRemoteCLI(t, executable, server.URL, token, requestPath, request)
-		runForgeRuntimeLocalRunnerPreviewRemoteTUI(t, executable, server.URL, token, requestPath, snaplinkForgeTestUser)
-	}
-	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
-		runForgeConsoleLocalRunnerPreviewE2EWithToken(
-			t, server.URL, token, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant,
-		)
-	}
+}
+
+func assertSnaplinkLocalRunnerPreviewDefaultBoundary(
+	t *testing.T, fake *localRunnerPreviewRouteFake, authenticator *authn.Authenticator,
+	apiURL, token, path string, body []byte,
+) {
+	t.Helper()
 	expectedCalls := 1
 	if os.Getenv("FORGE_RUNTIME_BIN") != "" {
 		expectedCalls += 2
@@ -107,7 +128,7 @@ func TestSnaplinkAuthenticatedLocalRunnerPreviewWhenConfigured(t *testing.T) {
 		t.Fatalf("Snaplink local Runner preview executor calls=%d want=%d", fake.calls, expectedCalls)
 	}
 	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
-	productionRequest := httptest.NewRequest(http.MethodPost, server.URL+path, strings.NewReader(string(body)))
+	productionRequest := httptest.NewRequest(http.MethodPost, apiURL+path, strings.NewReader(string(body)))
 	productionRequest.Header.Set("Authorization", "Bearer "+token)
 	productionRequest.Header.Set("Content-Type", "application/json")
 	productionResponse := httptest.NewRecorder()
@@ -185,26 +206,8 @@ func runForgeConsoleLocalRunnerPreviewE2EWithToken(
 	t *testing.T, apiURL, token, issuer, subject, tenant string,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for the local Runner preview E2E: %v", err)
-	}
+	consoleRoot := forgeConsoleTestRoot(t)
+	flutterExecutable := forgeConsoleTestFlutter(t, "Flutter is required for the local Runner preview E2E")
 	input := struct {
 		APIURL      string `json:"api_url"`
 		AccessToken string `json:"access_token"`

@@ -271,6 +271,15 @@ func TestNativeMobileClientInstanceObservationRoutesServeOwnerBoundPair(t *testi
 		newAuthenticatedSessionRoutesWithObservationCandidates(nil, nil), source, schedulerBackend,
 	))
 
+	assertNativeMobileClientInstancePair(t, routes, identity, conversationID)
+	wantOwner := assertNativeMobileInventoryOwnerBound(t, routes, identity, source)
+	assertNativeMobileSchedulerOwnerBound(t, routes, identity, source, wantOwner)
+}
+
+func assertNativeMobileClientInstancePair(
+	t *testing.T, routes http.Handler, identity *conversationTestIdentity, conversationID string,
+) {
+	t.Helper()
 	sessionResponse := requestConversationAPI(t, routes, identity, http.MethodGet,
 		clientInstanceSessionViewCandidatePath, clientInstanceSessionViewCandidateScope, "", "", "")
 	if sessionResponse.Code != http.StatusOK {
@@ -304,7 +313,13 @@ func TestNativeMobileClientInstanceObservationRoutesServeOwnerBoundPair(t *testi
 		resource.Authority != (deviceplacement.ClientInstanceResourceViewAuthority{}) {
 		t.Fatalf("native pair did not converge: session=%#v resource=%#v", session, resource)
 	}
+}
 
+func assertNativeMobileInventoryOwnerBound(
+	t *testing.T, routes http.Handler, identity *conversationTestIdentity,
+	source *nativeMobileClientInstanceObservationSource,
+) deviceplacement.Owner {
+	t.Helper()
 	inventoryResponse := requestConversationAPI(t, routes, identity, http.MethodGet,
 		deviceInventoryReadCandidateV2Path, deviceInventoryReadCandidateScope, "", "", "")
 	if inventoryResponse.Code != http.StatusOK {
@@ -332,6 +347,14 @@ func TestNativeMobileClientInstanceObservationRoutesServeOwnerBoundPair(t *testi
 		t.Fatalf("native inventory v2 owner/tuple/authority mismatch: source=%#v inventory=%#v", source, inventory)
 	}
 
+	return wantOwner
+}
+
+func assertNativeMobileSchedulerOwnerBound(
+	t *testing.T, routes http.Handler, identity *conversationTestIdentity,
+	source *nativeMobileClientInstanceObservationSource, wantOwner deviceplacement.Owner,
+) {
+	t.Helper()
 	previewBody := `{"conversation_id":"conversation-native","run_id":"native-scheduler-run","attempt_id":"native-scheduler-attempt","requirements":{"os":"linux","architecture":"amd64","min_cpu_cores":1,"min_memory_bytes":1,"min_storage_bytes":1,"runtime":"go","gpu":{"required":false,"min_memory_bytes":0,"runtime":""},"data_residency_zones":["us-west"],"minimum_trust_zone":"untrusted","sandbox_floor":"process","concurrency_slots":1}}`
 	previewResponse := requestConversationAPI(t, routes, identity, http.MethodPost,
 		schedulerSelectionPreviewPath, schedulerSelectionPreviewScope, "application/json", "", previewBody)

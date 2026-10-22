@@ -208,18 +208,23 @@ func TestConversationPromptRouteRejectsUnsafeBackendPage(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			backend := &fakeConversationBackend{promptPage: test.page}
-			identity, handler := conversationTestHandler(t, backend)
-			response := requestConversationAPI(t, handler, identity, http.MethodGet,
-				conversationCollectionPath+"/conversation-17/prompts?limit=8",
-				"forge:conversations:read", "", "", "")
-			if response.Code != http.StatusBadGateway || backend.promptCalls != 1 {
-				t.Fatalf("unsafe Prompt page status=%d calls=%d body=%q", response.Code, backend.promptCalls, response.Body.String())
-			}
-			if !strings.Contains(response.Body.String(), `"code":"conversation_service_error"`) {
-				t.Fatalf("unsafe Prompt page error=%q", response.Body.String())
-			}
+			assertConversationPromptRouteRejectsUnsafePage(t, test.page)
 		})
+	}
+}
+
+func assertConversationPromptRouteRejectsUnsafePage(t *testing.T, page model.ConversationPromptPage) {
+	t.Helper()
+	backend := &fakeConversationBackend{promptPage: page}
+	identity, handler := conversationTestHandler(t, backend)
+	response := requestConversationAPI(t, handler, identity, http.MethodGet,
+		conversationCollectionPath+"/conversation-17/prompts?limit=8",
+		"forge:conversations:read", "", "", "")
+	if response.Code != http.StatusBadGateway || backend.promptCalls != 1 {
+		t.Fatalf("unsafe Prompt page status=%d calls=%d body=%q", response.Code, backend.promptCalls, response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), `"code":"conversation_service_error"`) {
+		t.Fatalf("unsafe Prompt page error=%q", response.Body.String())
 	}
 }
 

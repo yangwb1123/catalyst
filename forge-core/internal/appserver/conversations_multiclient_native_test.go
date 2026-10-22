@@ -26,26 +26,22 @@ func runForgeMobileSharedSessionE2EWithToken(
 	expectedVersion, afterCursor uint64,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for the host-side native lifecycle E2E: %v", err)
-	}
+	consoleRoot := forgeConsoleTestRoot(t)
+	flutterExecutable := forgeConsoleTestFlutter(t, "Flutter is required for the host-side native lifecycle E2E")
+	inputJSON := forgeMobileSharedSessionInputJSON(
+		t, platform, prompt, idempotencyKey, apiURL, token, rotatedToken, conversationID,
+		clientInstanceID, sessionViewJSON, resourceViewJSON, inventoryV2JSON, expectedVersion, afterCursor,
+	)
+	runForgeMobileSharedSessionFlutter(t, consoleRoot, flutterExecutable, inputJSON)
+}
+
+func forgeMobileSharedSessionInputJSON(
+	t *testing.T,
+	platform, prompt, idempotencyKey, apiURL, token, rotatedToken, conversationID string,
+	clientInstanceID string, sessionViewJSON, resourceViewJSON, inventoryV2JSON json.RawMessage,
+	expectedVersion, afterCursor uint64,
+) []byte {
+	t.Helper()
 	inputJSON, err := json.Marshal(struct {
 		Platform           string          `json:"platform"`
 		APIURL             string          `json:"api_url"`
@@ -72,6 +68,11 @@ func runForgeMobileSharedSessionE2EWithToken(
 	if err != nil {
 		t.Fatalf("encode host-side native lifecycle input: %v", err)
 	}
+	return inputJSON
+}
+
+func runForgeMobileSharedSessionFlutter(t *testing.T, consoleRoot, flutterExecutable string, inputJSON []byte) {
+	t.Helper()
 	temporaryDirectory := t.TempDir()
 	inputPath := filepath.Join(temporaryDirectory, "mobile-shared-session-input.json")
 	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {

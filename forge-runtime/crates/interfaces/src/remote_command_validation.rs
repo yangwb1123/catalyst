@@ -115,42 +115,49 @@ pub(super) fn http_status_error(status: reqwest::StatusCode, body: &[u8]) -> Rem
     ))
 }
 
-pub(super) fn validate_conversation_page(
-    page: &OwnedConversationPage,
-    after_id: Option<&str>,
-) -> Result<(), RemoteError> {
+fn invalid_conversation_page() -> RemoteError {
+    RemoteError("Forge API returned an invalid conversation page".into())
+}
+
+fn validate_conversation_page_shape(page: &OwnedConversationPage) -> Result<(), RemoteError> {
     if page.conversations.len() > 128
         || (page.has_more && page.conversations.len() != 128)
         || (page.has_more && page.next_after_id.is_none())
         || (!page.has_more && page.next_after_id.is_some())
     {
-        return Err(RemoteError(
-            "Forge API returned an invalid conversation page".into(),
-        ));
+        return Err(invalid_conversation_page());
     }
+    Ok(())
+}
+
+fn validate_conversation_page_entry<'a>(
+    entry: &'a OwnedConversationEntry,
+    previous_id: Option<&str>,
+) -> Result<&'a str, RemoteError> {
+    if entry.aggregate_version == 0
+        || entry.aggregate_version > MAX_SAFE_INTEGER
+        || !is_valid_conversation_projection(&entry.conversation)
+    {
+        return Err(invalid_conversation_page());
+    }
+    let Some(id) = entry.conversation.get("id").and_then(Value::as_str) else {
+        return Err(invalid_conversation_page());
+    };
+    validate_conversation_id(id).map_err(|_| invalid_conversation_page())?;
+    if previous_id.is_some_and(|previous| previous >= id) {
+        return Err(invalid_conversation_page());
+    }
+    Ok(id)
+}
+
+pub(super) fn validate_conversation_page(
+    page: &OwnedConversationPage,
+    after_id: Option<&str>,
+) -> Result<(), RemoteError> {
+    validate_conversation_page_shape(page)?;
     let mut previous_id = after_id;
     for entry in &page.conversations {
-        if entry.aggregate_version == 0
-            || entry.aggregate_version > MAX_SAFE_INTEGER
-            || !is_valid_conversation_projection(&entry.conversation)
-        {
-            return Err(RemoteError(
-                "Forge API returned an invalid conversation page".into(),
-            ));
-        }
-        let Some(id) = entry.conversation.get("id").and_then(Value::as_str) else {
-            return Err(RemoteError(
-                "Forge API returned an invalid conversation page".into(),
-            ));
-        };
-        validate_conversation_id(id)
-            .map_err(|_| RemoteError("Forge API returned an invalid conversation page".into()))?;
-        if previous_id.is_some_and(|previous| previous >= id) {
-            return Err(RemoteError(
-                "Forge API returned an invalid conversation page".into(),
-            ));
-        }
-        previous_id = Some(id);
+        previous_id = Some(validate_conversation_page_entry(entry, previous_id)?);
     }
     if page.has_more
         && page.next_after_id.as_deref()
@@ -160,9 +167,7 @@ pub(super) fn validate_conversation_page(
                 .and_then(|entry| entry.conversation.get("id"))
                 .and_then(Value::as_str)
     {
-        return Err(RemoteError(
-            "Forge API returned an invalid conversation page".into(),
-        ));
+        return Err(invalid_conversation_page());
     }
     Ok(())
 }

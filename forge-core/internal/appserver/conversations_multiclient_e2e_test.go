@@ -10,10 +10,31 @@ import (
 	"time"
 
 	"forgeos/forge-core/internal/runtimebridge"
+	model "forgeos/forge-core/internal/runtimebridge/model"
 	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 func TestIndependentClientsShareOwnedConversationAndPrompts(t *testing.T) {
+	executable, bridge := newIndependentClientsRuntimeBridge(t)
+	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
+	nativeConversationID := ""
+	nativeObservationSource := &nativeMobileClientInstanceObservationSource{
+		conversationID: &nativeConversationID,
+	}
+	nativeSchedulerBackend := &fakeConversationBackend{}
+	baseSessions := newAuthenticatedSessionRoutesWithObservationCandidates(bridge, nil)
+	sessions := authenticator.Handler(newNativeMobileClientInstanceObservationRoutes(
+		baseSessions, nativeObservationSource, nativeSchedulerBackend,
+	))
+	recorder := &conversationHTTPRecorder{}
+	server := newIndependentClientsTestServer(t, sessions, recorder)
+	assertIndependentConversationClients(
+		t, executable, bridge, identity, server.URL, recorder, &nativeConversationID, nativeSchedulerBackend,
+	)
+}
+
+func newIndependentClientsRuntimeBridge(t *testing.T) (string, *runtimebridge.Client) {
+	t.Helper()
 	configuredExecutable := os.Getenv("FORGE_RUNTIME_BIN")
 	if configuredExecutable == "" {
 		t.Skip("set FORGE_RUNTIME_BIN for two-client HTTP to Rust Hub integration")
@@ -41,17 +62,13 @@ func TestIndependentClientsShareOwnedConversationAndPrompts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
-	nativeConversationID := ""
-	nativeObservationSource := &nativeMobileClientInstanceObservationSource{
-		conversationID: &nativeConversationID,
-	}
-	nativeSchedulerBackend := &fakeConversationBackend{}
-	baseSessions := newAuthenticatedSessionRoutesWithObservationCandidates(bridge, nil)
-	sessions := authenticator.Handler(newNativeMobileClientInstanceObservationRoutes(
-		baseSessions, nativeObservationSource, nativeSchedulerBackend,
-	))
-	recorder := &conversationHTTPRecorder{}
+	return executable, bridge
+}
+
+func newIndependentClientsTestServer(
+	t *testing.T, sessions http.Handler, recorder *conversationHTTPRecorder,
+) *httptest.Server {
+	t.Helper()
 	server := httptest.NewUnstartedServer(http.NotFoundHandler())
 	routes, err := newRoutesWithSessions(
 		BuildInfo{Version: "test", Commit: "test"},
@@ -72,7 +89,43 @@ func TestIndependentClientsShareOwnedConversationAndPrompts(t *testing.T) {
 	}
 	server.Start()
 	t.Cleanup(server.Close)
+	return server
+}
 
+func assertIndependentConversationClients(
+	t *testing.T, executable string, bridge *runtimebridge.Client, identity *conversationTestIdentity,
+	apiURL string, recorder *conversationHTTPRecorder,
+	nativeConversationID *string, nativeSchedulerBackend *fakeConversationBackend,
+) {
+	t.Helper()
+	created, clientA, tokenA := createConversationForIndependentClients(
+		t, apiURL, identity, nativeConversationID, nativeSchedulerBackend,
+	)
+	promptPath := conversationCollectionPath + "/" + created.ID + "/prompts"
+	cliChangesAfter := assertOptionalConsolePromptReplay(
+		t, executable, apiURL, identity, recorder, clientA, tokenA, promptPath, created.ID,
+	)
+	firstCLIRequest := len(recorder.snapshot())
+	cliConversation := assertForgeRuntimeCLIClientsShareOwnedConversationAndPrompts(t, executable, apiURL, identity, cliChangesAfter)
+	assertForgeRuntimeCLIRequestsHaveNoExecutionOrDeviceEffects(
+		t, recorder.snapshot()[firstCLIRequest:], cliChangesAfter,
+	)
+	assertOptionalSharedSessionInteractiveClients(
+		t, executable, apiURL, identity, recorder, clientA, tokenA, promptPath, created.ID,
+	)
+	assertNoPendingRunIntentAfterPrompt(t, bridge, identity, cliConversation.ID)
+	assertNoPendingRunIntentAfterPrompt(t, bridge, identity, created.ID)
+	assertOptionalNativeSharedSessionClients(t, apiURL, bridge, identity, recorder, created.ID)
+	assertForgeRuntimeCLIListsOwnedConversationsAcrossPages(
+		t, executable, apiURL, identity, bridge, recorder,
+	)
+}
+
+func createConversationForIndependentClients(
+	t *testing.T, apiURL string, identity *conversationTestIdentity,
+	nativeConversationID *string, nativeSchedulerBackend *fakeConversationBackend,
+) (model.Conversation, *http.Client, string) {
+	t.Helper()
 	clientA := &http.Client{Timeout: 20 * time.Second}
 	clientB := &http.Client{Timeout: 20 * time.Second}
 	tokenA := tokenForIndependentClient(identity, "forge:conversations:read forge:conversations:write", "client-a")
@@ -80,8 +133,8 @@ func TestIndependentClientsShareOwnedConversationAndPrompts(t *testing.T) {
 	if tokenA == tokenB {
 		t.Fatal("independent clients must use distinct access tokens")
 	}
-	created := createSharedConversationAsClientA(t, clientA, server.URL, tokenA)
-	nativeConversationID = created.ID
+	created := createSharedConversationAsClientA(t, clientA, apiURL, tokenA)
+	*nativeConversationID = created.ID
 	nativeSchedulerBackend.runPage = runmodel.OwnedRunPage{
 		ConversationID: created.ID,
 		Runs: []runmodel.OwnedRunSummary{{
@@ -89,60 +142,77 @@ func TestIndependentClientsShareOwnedConversationAndPrompts(t *testing.T) {
 			CreatedAtMS: 1, LatestSequence: 1, Status: "completed",
 		}},
 	}
-	assertConversationVisibleToClientB(t, clientB, server.URL, tokenB, created)
+	assertConversationVisibleToClientB(t, clientB, apiURL, tokenB, created)
 	promptPath := conversationCollectionPath + "/" + created.ID + "/prompts"
-	appendPromptAsClientB(t, clientB, server.URL, tokenB, promptPath)
-	assertPromptVisibleToClientA(t, clientA, server.URL, tokenA, promptPath, created.ID)
+	appendPromptAsClientB(t, clientB, apiURL, tokenB, promptPath)
+	assertPromptVisibleToClientA(t, clientA, apiURL, tokenA, promptPath, created.ID)
+	return created, clientA, tokenA
+}
 
+func assertOptionalConsolePromptReplay(
+	t *testing.T, executable, apiURL string, identity *conversationTestIdentity,
+	recorder *conversationHTTPRecorder, clientA *http.Client, tokenA, promptPath, conversationID string,
+) uint64 {
+	t.Helper()
 	cliChangesAfter := uint64(2)
 	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
 		firstConsoleRequest := len(recorder.snapshot())
-		runForgeConsoleLiveAPITest(t, recorder, server.URL, identity, created.ID)
+		runForgeConsoleLiveAPITest(t, recorder, apiURL, identity, conversationID)
 		consoleRequests := recorder.snapshot()[firstConsoleRequest:]
-		assertForgeConsoleAPIAndWidgetRequestsHaveNoExecutionOrDeviceEffects(t, consoleRequests, created.ID, "", false)
+		assertForgeConsoleAPIAndWidgetRequestsHaveNoExecutionOrDeviceEffects(t, consoleRequests, conversationID, "", false)
 		firstReplayRequest := len(recorder.snapshot())
-		assertForgeRuntimeCLIReplaysConsolePrompt(t, executable, server.URL, identity, created.ID)
+		assertForgeRuntimeCLIReplaysConsolePrompt(t, executable, apiURL, identity, conversationID)
 		replayRequests := recorder.snapshot()[firstReplayRequest:]
-		assertForgeRuntimeCLIReplayRequestsArePromptOnly(t, replayRequests, created.ID)
-		assertForgeConsolePromptVisibleToGoClient(t, clientA, server.URL, tokenA, promptPath, created.ID)
+		assertForgeRuntimeCLIReplayRequestsArePromptOnly(t, replayRequests, conversationID)
+		assertForgeConsolePromptVisibleToGoClient(t, clientA, apiURL, tokenA, promptPath, conversationID)
 		cliChangesAfter = 4
 	}
-	firstCLIRequest := len(recorder.snapshot())
-	cliConversation := assertForgeRuntimeCLIClientsShareOwnedConversationAndPrompts(t, executable, server.URL, identity, cliChangesAfter)
-	assertForgeRuntimeCLIRequestsHaveNoExecutionOrDeviceEffects(
-		t, recorder.snapshot()[firstCLIRequest:], cliChangesAfter,
-	)
+	return cliChangesAfter
+}
+
+func assertOptionalSharedSessionInteractiveClients(
+	t *testing.T, executable, apiURL string, identity *conversationTestIdentity,
+	recorder *conversationHTTPRecorder, clientA *http.Client, tokenA, promptPath, conversationID string,
+) {
+	t.Helper()
 	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
 		firstTUIRequest := len(recorder.snapshot())
-		runForgeRuntimeTUI(t, executable, server.URL, tokenForIndependentClient(
+		runForgeRuntimeTUI(t, executable, apiURL, tokenForIndependentClient(
 			identity, "forge:conversations:read forge:conversations:write", "tui-client",
-		), created.ID)
+		), conversationID)
 		tuiRequests := recorder.snapshot()[firstTUIRequest:]
-		assertForgeRuntimeTUIRequestsHaveNoExecutionOrDeviceEffects(t, tuiRequests, created.ID)
-		assertForgeTUIWriteVisibleToGoClient(t, clientA, server.URL, tokenA, promptPath, created.ID)
+		assertForgeRuntimeTUIRequestsHaveNoExecutionOrDeviceEffects(t, tuiRequests, conversationID)
+		assertForgeTUIWriteVisibleToGoClient(t, clientA, apiURL, tokenA, promptPath, conversationID)
 	}
 	if os.Getenv("FORGE_BROWSER_E2E") == "1" {
 		firstBrowserRequest := len(recorder.snapshot())
-		runForgeConsoleBrowserE2E(t, server.URL, identity, created.ID)
+		runForgeConsoleBrowserE2E(t, apiURL, identity, conversationID)
 		browserRequests := recorder.snapshot()[firstBrowserRequest:]
-		assertForgeConsoleBrowserRequestsHaveNoExecutionOrDeviceEffects(t, browserRequests, created.ID)
+		assertForgeConsoleBrowserRequestsHaveNoExecutionOrDeviceEffects(t, browserRequests, conversationID)
 		assertForgeConsoleBrowserChangeCursorResumes(t, browserRequests)
-		assertForgeBrowserWriteVisibleToGoClient(t, clientA, server.URL, tokenA, promptPath, created.ID)
+		assertForgeBrowserWriteVisibleToGoClient(t, clientA, apiURL, tokenA, promptPath, conversationID)
 	}
-	assertNoPendingRunIntentAfterPrompt(t, bridge, identity, cliConversation.ID)
-	assertNoPendingRunIntentAfterPrompt(t, bridge, identity, created.ID)
+}
+
+type nativeSharedSessionClient struct {
+	platform       string
+	clientID       string
+	prompt         string
+	idempotencyKey string
+}
+
+func assertOptionalNativeSharedSessionClients(
+	t *testing.T, apiURL string, bridge *runtimebridge.Client, identity *conversationTestIdentity,
+	recorder *conversationHTTPRecorder, conversationID string,
+) {
+	t.Helper()
 	if os.Getenv("FORGE_CONSOLE_E2E") == "1" &&
 		os.Getenv("FORGE_MOBILE_SHARED_SESSION_E2E") != "0" {
 		// Run the host-side native lifecycle after the shared-client assertions
 		// have completed. It uses the current owner aggregate as its CAS base,
 		// then proves a cold-start replay without changing those earlier client
 		// request-count contracts.
-		for _, native := range []struct {
-			platform       string
-			clientID       string
-			prompt         string
-			idempotencyKey string
-		}{
+		for _, native := range []nativeSharedSessionClient{
 			{
 				platform:       "android-host",
 				clientID:       "android-host-native-client",
@@ -156,53 +226,63 @@ func TestIndependentClientsShareOwnedConversationAndPrompts(t *testing.T) {
 				idempotencyKey: "host-native-ios-lifecycle-prompt",
 			},
 		} {
-			nativeToken := tokenForPrincipalWithTTL(
-				identity, "account-42",
-				"forge:conversations:read forge:conversations:write forge:devices:read "+schedulerSelectionPreviewScope,
-				native.clientID, 15*time.Minute,
-			)
-			rotatedNativeToken := tokenForPrincipalWithTTL(
-				identity, "account-42",
-				"forge:conversations:read forge:conversations:write forge:devices:read "+schedulerSelectionPreviewScope,
-				native.clientID+"-rotated", 15*time.Minute,
-			)
-			nativeClient := &http.Client{Timeout: 20 * time.Second}
-			nativeVersion := readOwnedConversationAggregateVersion(
-				t, nativeClient, server.URL, nativeToken, created.ID,
-			)
-			nativeAfterCursor := readOwnedConversationCursor(
-				t, nativeClient, server.URL, nativeToken,
-			)
-			sessionViewJSON := readNativeClientInstanceViewJSON(
-				t, nativeClient, server.URL, nativeToken,
-				clientInstanceSessionViewCandidatePath,
-			)
-			resourceViewJSON := readNativeClientInstanceViewJSON(
-				t, nativeClient, server.URL, nativeToken,
-				clientInstanceResourceViewCandidatePath,
-			)
-			inventoryV2JSON := nativeMobileInventoryV2JSON(
-				t, identity.issuer, "account-42", "tenant-slate",
-			)
-			firstNativeRequest := len(recorder.snapshot())
-			runForgeMobileSharedSessionE2EWithToken(
-				t, native.platform, native.prompt, native.idempotencyKey,
-				server.URL, nativeToken, rotatedNativeToken, created.ID,
-				"client-mobile", sessionViewJSON, resourceViewJSON, inventoryV2JSON,
-				nativeVersion, nativeAfterCursor,
-			)
-			nativeRequests := recorder.snapshot()[firstNativeRequest:]
-			assertForgeMobileSharedSessionRequestsArePromptOnly(
-				t, nativeRequests, created.ID, nativeAfterCursor,
-			)
-			assertForgeMobileSharedSessionVisibleToGoClient(
-				t, nativeClient, server.URL, nativeToken, created.ID,
-				native.prompt, nativeVersion,
-			)
-			assertNoPendingRunIntentAfterPrompt(t, bridge, identity, created.ID)
+			assertNativeSharedSessionClient(t, apiURL, bridge, identity, recorder, conversationID, native)
 		}
 	}
-	assertForgeRuntimeCLIListsOwnedConversationsAcrossPages(
-		t, executable, server.URL, identity, bridge, recorder,
+}
+
+func nativeSharedSessionAccessTokens(identity *conversationTestIdentity, clientID string) (string, string) {
+	nativeToken := tokenForPrincipalWithTTL(
+		identity, "account-42",
+		"forge:conversations:read forge:conversations:write forge:devices:read "+schedulerSelectionPreviewScope,
+		clientID, 15*time.Minute,
 	)
+	rotatedNativeToken := tokenForPrincipalWithTTL(
+		identity, "account-42",
+		"forge:conversations:read forge:conversations:write forge:devices:read "+schedulerSelectionPreviewScope,
+		clientID+"-rotated", 15*time.Minute,
+	)
+	return nativeToken, rotatedNativeToken
+}
+
+func assertNativeSharedSessionClient(
+	t *testing.T, apiURL string, bridge *runtimebridge.Client, identity *conversationTestIdentity,
+	recorder *conversationHTTPRecorder, conversationID string, native nativeSharedSessionClient,
+) {
+	t.Helper()
+	nativeToken, rotatedNativeToken := nativeSharedSessionAccessTokens(identity, native.clientID)
+	nativeClient := &http.Client{Timeout: 20 * time.Second}
+	nativeVersion := readOwnedConversationAggregateVersion(
+		t, nativeClient, apiURL, nativeToken, conversationID,
+	)
+	nativeAfterCursor := readOwnedConversationCursor(
+		t, nativeClient, apiURL, nativeToken,
+	)
+	sessionViewJSON := readNativeClientInstanceViewJSON(
+		t, nativeClient, apiURL, nativeToken,
+		clientInstanceSessionViewCandidatePath,
+	)
+	resourceViewJSON := readNativeClientInstanceViewJSON(
+		t, nativeClient, apiURL, nativeToken,
+		clientInstanceResourceViewCandidatePath,
+	)
+	inventoryV2JSON := nativeMobileInventoryV2JSON(
+		t, identity.issuer, "account-42", "tenant-slate",
+	)
+	firstNativeRequest := len(recorder.snapshot())
+	runForgeMobileSharedSessionE2EWithToken(
+		t, native.platform, native.prompt, native.idempotencyKey,
+		apiURL, nativeToken, rotatedNativeToken, conversationID,
+		"client-mobile", sessionViewJSON, resourceViewJSON, inventoryV2JSON,
+		nativeVersion, nativeAfterCursor,
+	)
+	nativeRequests := recorder.snapshot()[firstNativeRequest:]
+	assertForgeMobileSharedSessionRequestsArePromptOnly(
+		t, nativeRequests, conversationID, nativeAfterCursor,
+	)
+	assertForgeMobileSharedSessionVisibleToGoClient(
+		t, nativeClient, apiURL, nativeToken, conversationID,
+		native.prompt, nativeVersion,
+	)
+	assertNoPendingRunIntentAfterPrompt(t, bridge, identity, conversationID)
 }

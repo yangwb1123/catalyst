@@ -102,7 +102,7 @@ pub(super) fn render_remote_human(response: &Value, writer: &mut impl Write) -> 
     render_human(&projection, writer)
 }
 
-pub(super) fn render_human(
+fn render_human_projection_header(
     projection: &SessionRunnerReconciliationProjection,
     writer: &mut impl Write,
 ) -> io::Result<()> {
@@ -129,7 +129,13 @@ pub(super) fn render_human(
         projection.latest_target_id,
         projection.latest_disposition_kind,
         projection.latest_observed_at_ms
-    )?;
+    )
+}
+
+fn render_human_reconciliation(
+    projection: &SessionRunnerReconciliationProjection,
+    writer: &mut impl Write,
+) -> io::Result<()> {
     writeln!(
         writer,
         "reconciliation: kind={} reason={} required={} manual_review_required={} automatic_retry={} follow_up={}",
@@ -144,7 +150,13 @@ pub(super) fn render_human(
         writer,
         "binding: preview_only={} selected_target=none",
         projection.preview_only
-    )?;
+    )
+}
+
+fn render_human_authority(
+    projection: &SessionRunnerReconciliationProjection,
+    writer: &mut impl Write,
+) -> io::Result<()> {
     writeln!(
         writer,
         "authority: identity_verified={} receipt_persisted={} execution_authorized={} dispatch_performed={} audit_published={}",
@@ -154,6 +166,15 @@ pub(super) fn render_human(
         projection.authority.dispatch_performed,
         projection.authority.audit_published
     )
+}
+
+pub(super) fn render_human(
+    projection: &SessionRunnerReconciliationProjection,
+    writer: &mut impl Write,
+) -> io::Result<()> {
+    render_human_projection_header(projection, writer)?;
+    render_human_reconciliation(projection, writer)?;
+    render_human_authority(projection, writer)
 }
 
 fn read_bounded_input(input: &str) -> Result<Vec<u8>, RemoteError> {

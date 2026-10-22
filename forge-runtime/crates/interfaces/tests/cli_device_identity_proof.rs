@@ -129,6 +129,22 @@ fn identity_proof_preview_rejects_authority_unknown_and_duplicate_keys() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("duplicate JSON object key"));
 }
 
+fn assert_drift_rejected(mutate: impl FnOnce(&mut Value), label: Option<&str>) {
+    let mut mutated: Value = serde_json::from_str(FIXTURE).expect("fixture JSON");
+    mutate(&mut mutated);
+    let file = NamedTempFile::new().expect("temporary envelope input");
+    std::fs::write(
+        file.path(),
+        serde_json::to_vec(&mutated).expect("envelope JSON"),
+    )
+    .expect("write envelope input");
+    let success = run_path(file.path(), false).status.success();
+    match label {
+        Some(label) => assert!(!success, "{label}"),
+        None => assert!(!success),
+    }
+}
+
 #[test]
 fn identity_proof_preview_rejects_fixture_envelope_drift() {
     let cases = [
@@ -137,52 +153,29 @@ fn identity_proof_preview_rejects_fixture_envelope_drift() {
         ("key_id", "foreign-key"),
     ];
     for (field, value) in cases {
-        let mut mutated: Value = serde_json::from_str(FIXTURE).expect("fixture JSON");
-        match field {
-            "notice" => mutated["notice"] = Value::String((*value).to_owned()),
-            "device_id" => mutated["device"]["device_id"] = Value::String((*value).to_owned()),
-            "key_id" => mutated["device"]["key_id"] = Value::String((*value).to_owned()),
-            _ => unreachable!(),
-        }
-        let file = NamedTempFile::new().expect("temporary envelope input");
-        std::fs::write(
-            file.path(),
-            serde_json::to_vec(&mutated).expect("envelope JSON"),
-        )
-        .expect("write envelope input");
-        assert!(!run_path(file.path(), false).status.success(), "{field}");
+        assert_drift_rejected(
+            |mutated| match field {
+                "notice" => mutated["notice"] = Value::String((*value).to_owned()),
+                "device_id" => mutated["device"]["device_id"] = Value::String((*value).to_owned()),
+                "key_id" => mutated["device"]["key_id"] = Value::String((*value).to_owned()),
+                _ => unreachable!(),
+            },
+            Some(field),
+        );
     }
 
-    let mut owner_drift: Value = serde_json::from_str(FIXTURE).expect("fixture JSON");
-    owner_drift["device"]["owner"]["subject"] = Value::String("foreign-user".into());
-    let owner_file = NamedTempFile::new().expect("temporary owner input");
-    std::fs::write(
-        owner_file.path(),
-        serde_json::to_vec(&owner_drift).expect("owner JSON"),
-    )
-    .expect("write owner input");
-    assert!(!run_path(owner_file.path(), false).status.success());
-
-    let mut challenge_drift: Value = serde_json::from_str(FIXTURE).expect("fixture JSON");
-    challenge_drift["challenge"]["consumed"] = Value::Bool(true);
-    let challenge_file = NamedTempFile::new().expect("temporary challenge input");
-    std::fs::write(
-        challenge_file.path(),
-        serde_json::to_vec(&challenge_drift).expect("challenge JSON"),
-    )
-    .expect("write challenge input");
-    assert!(!run_path(challenge_file.path(), false).status.success());
-
-    let mut case_drift: Value = serde_json::from_str(FIXTURE).expect("fixture JSON");
-    case_drift["cases"]
-        .as_array_mut()
-        .expect("cases array")
-        .pop();
-    let case_file = NamedTempFile::new().expect("temporary cases input");
-    std::fs::write(
-        case_file.path(),
-        serde_json::to_vec(&case_drift).expect("cases JSON"),
-    )
-    .expect("write cases input");
-    assert!(!run_path(case_file.path(), false).status.success());
+    assert_drift_rejected(
+        |mutated| mutated["device"]["owner"]["subject"] = Value::String("foreign-user".into()),
+        None,
+    );
+    assert_drift_rejected(
+        |mutated| mutated["challenge"]["consumed"] = Value::Bool(true),
+        None,
+    );
+    assert_drift_rejected(
+        |mutated| {
+            mutated["cases"].as_array_mut().expect("cases array").pop();
+        },
+        None,
+    );
 }

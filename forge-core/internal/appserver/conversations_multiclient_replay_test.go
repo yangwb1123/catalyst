@@ -8,6 +8,12 @@ import (
 	"time"
 )
 
+type forgeConsolePromptReplayResult struct {
+	Prompt           model.ConversationPrompt `json:"prompt"`
+	AggregateVersion uint64                   `json:"aggregate_version"`
+	Replayed         bool                     `json:"replayed"`
+}
+
 func assertForgeRuntimeCLIReplaysConsolePrompt(
 	t *testing.T,
 	executable, apiURL string,
@@ -28,11 +34,7 @@ func assertForgeRuntimeCLIReplaysConsolePrompt(
 	if err != nil {
 		t.Fatalf("Rust CLI Flutter Prompt replay failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var result struct {
-		Prompt           model.ConversationPrompt `json:"prompt"`
-		AggregateVersion uint64                   `json:"aggregate_version"`
-		Replayed         bool                     `json:"replayed"`
-	}
+	var result forgeConsolePromptReplayResult
 	if err := json.Unmarshal([]byte(output), &result); err != nil {
 		t.Fatalf("decode Rust CLI Flutter Prompt replay: %v; stdout=%q", err, output)
 	}
@@ -43,6 +45,15 @@ func assertForgeRuntimeCLIReplaysConsolePrompt(
 
 	client := &http.Client{Timeout: 20 * time.Second}
 	token := tokenForIndependentClient(identity, scopes, "cli-console-replay-history")
+	assertForgeConsolePromptReplayHistory(t, client, apiURL, token, conversationID, promptContent, result)
+	assertForgeConsolePromptReplayChanges(t, client, apiURL, token)
+}
+
+func assertForgeConsolePromptReplayHistory(
+	t *testing.T, client *http.Client, apiURL, token, conversationID, promptContent string,
+	result forgeConsolePromptReplayResult,
+) {
+	t.Helper()
 	promptPath := conversationCollectionPath + "/" + conversationID + "/prompts"
 	historyResponse := doConversationClientRequest(t, client, apiURL, token,
 		http.MethodGet, promptPath+"?limit=100", "", "", "")
@@ -64,7 +75,10 @@ func assertForgeRuntimeCLIReplaysConsolePrompt(
 	if len(matching) != 1 || matching[0].ID != result.Prompt.ID || len(history.Prompts) != 3 {
 		t.Fatalf("Rust CLI replay duplicated or changed Flutter Prompt: history=%#v result=%#v", history, result)
 	}
+}
 
+func assertForgeConsolePromptReplayChanges(t *testing.T, client *http.Client, apiURL, token string) {
+	t.Helper()
 	changesResponse := doConversationClientRequest(t, client, apiURL, token,
 		http.MethodGet, conversationChangesPath+"?after_cursor=2&limit=128", "", "", "")
 	if changesResponse.StatusCode != http.StatusOK {

@@ -31,6 +31,50 @@ fn run_path(path: &Path) -> Value {
     serde_json::from_slice(&output.stdout).expect("JSON output")
 }
 
+fn expected_output_keys() -> BTreeSet<String> {
+    [
+        "schema_version",
+        "evaluation_mode",
+        "owner",
+        "conversation_id",
+        "run_id",
+        "evaluated_at_ms",
+        "owner_declaration_unverified",
+        "inventory_declarations_unverified",
+        "placement_declaration_unverified",
+        "notice",
+        "device_count",
+        "runner_instance_count",
+        "available_cpu_cores",
+        "available_memory_bytes",
+        "available_storage_bytes",
+        "available_gpu_count",
+        "available_gpu_memory_bytes",
+        "eligible_device_count",
+        "eligible_instance_count",
+        "selected_device_id",
+        "selected_instance_id",
+        "authority",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect::<BTreeSet<_>>()
+}
+
+fn assert_read_only_authority(value: &Value) {
+    let authority = &value["authority"];
+    for field in [
+        "identity_verified",
+        "heartbeat_persisted",
+        "inventory_authoritative",
+        "reservation_created",
+        "execution_authorized",
+        "dispatch_performed",
+    ] {
+        assert_eq!(authority[field], false, "authority field {field}");
+    }
+}
+
 fn assert_read_only_output(value: &Value) {
     let keys = value
         .as_object()
@@ -38,36 +82,7 @@ fn assert_read_only_output(value: &Value) {
         .keys()
         .cloned()
         .collect::<BTreeSet<_>>();
-    assert_eq!(
-        keys,
-        [
-            "schema_version",
-            "evaluation_mode",
-            "owner",
-            "conversation_id",
-            "run_id",
-            "evaluated_at_ms",
-            "owner_declaration_unverified",
-            "inventory_declarations_unverified",
-            "placement_declaration_unverified",
-            "notice",
-            "device_count",
-            "runner_instance_count",
-            "available_cpu_cores",
-            "available_memory_bytes",
-            "available_storage_bytes",
-            "available_gpu_count",
-            "available_gpu_memory_bytes",
-            "eligible_device_count",
-            "eligible_instance_count",
-            "selected_device_id",
-            "selected_instance_id",
-            "authority",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<BTreeSet<_>>()
-    );
+    assert_eq!(keys, expected_output_keys());
     assert!(value.get("v").is_none());
     assert!(value.get("type").is_none());
     assert_eq!(value["schema_version"], "forge.device-resource-summary/v1");
@@ -83,17 +98,7 @@ fn assert_read_only_output(value: &Value) {
     assert_eq!(value["eligible_instance_count"], 2);
     assert_eq!(value["selected_device_id"], Value::Null);
     assert_eq!(value["selected_instance_id"], Value::Null);
-    let authority = &value["authority"];
-    for field in [
-        "identity_verified",
-        "heartbeat_persisted",
-        "inventory_authoritative",
-        "reservation_created",
-        "execution_authorized",
-        "dispatch_performed",
-    ] {
-        assert_eq!(authority[field], false, "authority field {field}");
-    }
+    assert_read_only_authority(value);
 }
 
 #[test]

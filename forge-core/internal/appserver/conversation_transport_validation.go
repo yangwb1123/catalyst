@@ -134,6 +134,10 @@ func conversationPromptPageJSONSafe(
 			return false
 		}
 	}
+	return conversationPromptPageCursorJSONSafe(page)
+}
+
+func conversationPromptPageCursorJSONSafe(page model.ConversationPromptPage) bool {
 	if page.HasMore {
 		if len(page.Prompts) == 0 || page.NextCursor == nil {
 			return false

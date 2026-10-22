@@ -93,6 +93,46 @@ func (c Config) Validate() error {
 	if _, err := executionprofile.New(c.ExecutionProfiles); err != nil {
 		return fmt.Errorf("server execution-profile policy: %w", err)
 	}
+	if err := c.validateDeviceFabricActivation(); err != nil {
+		return err
+	}
+	if err := c.validateDeviceFabricRegistryFiles(); err != nil {
+		return err
+	}
+	if err := c.validateRunnerExecutionAuthority(); err != nil {
+		return err
+	}
+	if err := validateStateDir(c.StateDir); err != nil {
+		return err
+	}
+	if err := validateListenAddress(c.ListenAddress); err != nil {
+		return err
+	}
+	remote := !isLoopbackListenAddress(c.ListenAddress)
+	if remote && !hasCompleteTLS(c) {
+		return fmt.Errorf("private-interface listeners require TLS certificate and key")
+	}
+	if (c.TLSCertificateFile == "") != (c.TLSPrivateKeyFile == "") {
+		return fmt.Errorf("TLS certificate and key must be configured together")
+	}
+	if c.TLSCertificateFile != "" {
+		if err := validateTLSFiles(c.TLSCertificateFile, c.TLSPrivateKeyFile); err != nil {
+			return err
+		}
+	}
+	if err := validateBrowserOrigins(c.BrowserOrigins); err != nil {
+		return err
+	}
+	if len(c.BrowserOrigins) > 0 && c.RuntimeExecutable == "" {
+		return fmt.Errorf("browser origins require the authenticated session API")
+	}
+	if err := c.validateSessionAPI(remote); err != nil {
+		return err
+	}
+	return c.Build.validate()
+}
+
+func (c Config) validateDeviceFabricActivation() error {
 	if c.DeviceFabricActivation != nil {
 		decision := devicefabricgate.Evaluate(*c.DeviceFabricActivation)
 		if !decision.Allowed {
@@ -112,6 +152,10 @@ func (c Config) Validate() error {
 			return fmt.Errorf("device fabric activation requires the authenticated session API")
 		}
 	}
+	return nil
+}
+
+func (c Config) validateDeviceFabricRegistryFiles() error {
 	if c.DeviceInventoryLifecycleRegistryFile != "" {
 		if c.DeviceFabricActivation == nil || devicefabricgate.Evaluate(*c.DeviceFabricActivation).Mode == devicefabricgate.ModeOff {
 			return fmt.Errorf("device inventory lifecycle registry file requires an enabled device fabric activation")
@@ -144,6 +188,10 @@ func (c Config) Validate() error {
 			return fmt.Errorf("device execution policy registry file: %w", err)
 		}
 	}
+	return nil
+}
+
+func (c Config) validateRunnerExecutionAuthority() error {
 	if c.RunnerExecutionAuthority != nil && !c.RunnerExecutionAuthority.Enabled {
 		if c.RunnerExecutionAuthority.AuthorityID != "" || c.RunnerExecutionAuthority.Decision != (devicefabricgate.Decision{}) {
 			return fmt.Errorf("Runner execution authority disabled configuration must be zero-valued")
@@ -169,34 +217,7 @@ func (c Config) Validate() error {
 				gate.Mode, strings.Join(gate.Reasons, ","))
 		}
 	}
-	if err := validateStateDir(c.StateDir); err != nil {
-		return err
-	}
-	if err := validateListenAddress(c.ListenAddress); err != nil {
-		return err
-	}
-	remote := !isLoopbackListenAddress(c.ListenAddress)
-	if remote && !hasCompleteTLS(c) {
-		return fmt.Errorf("private-interface listeners require TLS certificate and key")
-	}
-	if (c.TLSCertificateFile == "") != (c.TLSPrivateKeyFile == "") {
-		return fmt.Errorf("TLS certificate and key must be configured together")
-	}
-	if c.TLSCertificateFile != "" {
-		if err := validateTLSFiles(c.TLSCertificateFile, c.TLSPrivateKeyFile); err != nil {
-			return err
-		}
-	}
-	if err := validateBrowserOrigins(c.BrowserOrigins); err != nil {
-		return err
-	}
-	if len(c.BrowserOrigins) > 0 && c.RuntimeExecutable == "" {
-		return fmt.Errorf("browser origins require the authenticated session API")
-	}
-	if err := c.validateSessionAPI(remote); err != nil {
-		return err
-	}
-	return c.Build.validate()
+	return nil
 }
 
 func validatePrivateFilePath(path string) error {

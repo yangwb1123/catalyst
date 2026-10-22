@@ -1,16 +1,15 @@
+use std::path::Path;
+
 use super::*;
 
-#[test]
-fn pending_run_intent_rpc_uses_json_safe_numeric_boundaries_before_open() {
-    const MAX_SAFE_JSON_INTEGER: u64 = 9_007_199_254_740_991;
-    let directory = tempdir().expect("temp directory");
-    let database = directory.path().join("missing.sqlite3");
-    let owner = test_owner("tenant-slate");
+const MAX_SAFE_JSON_INTEGER: u64 = 9_007_199_254_740_991;
+
+fn assert_cursor_boundary(database: &Path) {
     let safe_cursor = process_owned_request_unchecked(
-        &database,
+        database,
         "owned_pending_run_intent_page",
         &json!({
-            "owner": owner,
+            "owner": test_owner("tenant-slate"),
             "conversation_id": "conversation-1",
             "before": {"submitted_at_ms": MAX_SAFE_JSON_INTEGER, "intent_id": "intent-1"},
             "limit": 1
@@ -21,7 +20,7 @@ fn pending_run_intent_rpc_uses_json_safe_numeric_boundaries_before_open() {
         "{safe_cursor}"
     );
     let unsafe_cursor = process_owned_request_unchecked(
-        &database,
+        database,
         "owned_pending_run_intent_page",
         &json!({
             "owner": test_owner("tenant-slate"),
@@ -34,9 +33,11 @@ fn pending_run_intent_rpc_uses_json_safe_numeric_boundaries_before_open() {
         unsafe_cursor["error"]["code"], "invalid_pending_run_intent_request",
         "{unsafe_cursor}"
     );
+}
 
+fn assert_timeline_boundary(database: &Path) {
     let safe_timeline = process_owned_request_unchecked(
-        &database,
+        database,
         "owned_pending_run_intent_timeline_page",
         &json!({
             "owner": test_owner("tenant-slate"),
@@ -51,7 +52,7 @@ fn pending_run_intent_rpc_uses_json_safe_numeric_boundaries_before_open() {
         "{safe_timeline}"
     );
     let unsafe_timeline = process_owned_request_unchecked(
-        &database,
+        database,
         "owned_pending_run_intent_timeline_page",
         &json!({
             "owner": test_owner("tenant-slate"),
@@ -65,9 +66,11 @@ fn pending_run_intent_rpc_uses_json_safe_numeric_boundaries_before_open() {
         unsafe_timeline["error"]["code"], "invalid_pending_run_intent_request",
         "{unsafe_timeline}"
     );
+}
 
+fn assert_zero_version_submit_rejected(database: &Path) {
     let zero_submit = process_owned_request_unchecked(
-        &database,
+        database,
         "submit_owned_prompt_run_intent",
         &json!({
             "owner": test_owner("tenant-slate"),
@@ -83,9 +86,13 @@ fn pending_run_intent_rpc_uses_json_safe_numeric_boundaries_before_open() {
         zero_submit["error"]["code"], "invalid_owned_prompt_request",
         "{zero_submit}"
     );
+}
+
+fn assert_submit_boundary(database: &Path) {
+    assert_zero_version_submit_rejected(database);
 
     let safe_submit = process_owned_request_unchecked(
-        &database,
+        database,
         "submit_owned_prompt_run_intent",
         &json!({
             "owner": test_owner("tenant-slate"),
@@ -102,7 +109,7 @@ fn pending_run_intent_rpc_uses_json_safe_numeric_boundaries_before_open() {
         "{safe_submit}"
     );
     let unsafe_submit = process_owned_request_unchecked(
-        &database,
+        database,
         "submit_owned_prompt_run_intent",
         &json!({
             "owner": test_owner("tenant-slate"),
@@ -118,6 +125,15 @@ fn pending_run_intent_rpc_uses_json_safe_numeric_boundaries_before_open() {
         unsafe_submit["error"]["code"], "invalid_owned_prompt_request",
         "{unsafe_submit}"
     );
+}
+
+#[test]
+fn pending_run_intent_rpc_uses_json_safe_numeric_boundaries_before_open() {
+    let directory = tempdir().expect("temp directory");
+    let database = directory.path().join("missing.sqlite3");
+    assert_cursor_boundary(&database);
+    assert_timeline_boundary(&database);
+    assert_submit_boundary(&database);
     assert!(!database.exists());
 }
 

@@ -11,17 +11,9 @@ use crate::runtime_domain::{
     PendingWriteMetadata, project_pending_write,
 };
 
-/// Prints the metadata needed to replay a pending write without exposing prompt text.
-///
-/// # Errors
-///
-/// Returns an error when the terminal writer fails.
-pub(crate) fn write_pending_recovery<W: Write>(
-    state: &TuiState,
-    writer: &mut W,
-) -> Result<(), RemoteError> {
-    let metadata = if let Some(pending) = &state.pending_prompt {
-        PendingWriteMetadata {
+fn pending_write_metadata(state: &TuiState) -> Option<PendingWriteMetadata> {
+    if let Some(pending) = &state.pending_prompt {
+        Some(PendingWriteMetadata {
             operation: "append_prompt".into(),
             conversation_id: Some(pending.conversation_id.clone()),
             expected_version: Some(pending.expected_version),
@@ -29,9 +21,9 @@ pub(crate) fn write_pending_recovery<W: Write>(
             state: "unconfirmed".into(),
             attempted_at_ms: None,
             last_observed_at_ms: None,
-        }
+        })
     } else if let Some(pending) = &state.pending_run_intent {
-        PendingWriteMetadata {
+        Some(PendingWriteMetadata {
             operation: "submit_pending_run_intent".into(),
             conversation_id: Some(pending.conversation_id.clone()),
             expected_version: Some(pending.expected_version),
@@ -39,9 +31,9 @@ pub(crate) fn write_pending_recovery<W: Write>(
             state: "unconfirmed".into(),
             attempted_at_ms: None,
             last_observed_at_ms: None,
-        }
+        })
     } else if let Some(pending) = &state.pending_create {
-        PendingWriteMetadata {
+        Some(PendingWriteMetadata {
             operation: "create_conversation".into(),
             conversation_id: None,
             expected_version: None,
@@ -49,10 +41,13 @@ pub(crate) fn write_pending_recovery<W: Write>(
             state: "unconfirmed".into(),
             attempted_at_ms: None,
             last_observed_at_ms: None,
-        }
+        })
     } else {
-        return Ok(());
-    };
+        None
+    }
+}
+
+fn encode_pending_recovery(metadata: &PendingWriteMetadata) -> Result<Value, RemoteError> {
     project_pending_write(metadata.clone())
         .map_err(|_| RemoteError("pending write metadata is invalid".into()))?;
     let mut recovery = serde_json::to_value(metadata)
@@ -68,6 +63,22 @@ pub(crate) fn write_pending_recovery<W: Write>(
         "evaluation_mode".into(),
         Value::String(PENDING_WRITE_RECOVERY_EVALUATION_MODE.into()),
     );
+    Ok(recovery)
+}
+
+/// Prints the metadata needed to replay a pending write without exposing prompt text.
+///
+/// # Errors
+///
+/// Returns an error when the terminal writer fails.
+pub(crate) fn write_pending_recovery<W: Write>(
+    state: &TuiState,
+    writer: &mut W,
+) -> Result<(), RemoteError> {
+    let Some(metadata) = pending_write_metadata(state) else {
+        return Ok(());
+    };
+    let recovery = encode_pending_recovery(&metadata)?;
     writeln!(writer, "Pending write recovery: {recovery}").map_err(io_error)
 }
 

@@ -1,4 +1,75 @@
+use std::path::Path;
+
 use super::*;
+
+fn assert_invalid_page_limits(database: &Path, account: &Value) {
+    for limit in [0, MAX_CONVERSATION_CHANGE_PAGE_LIMIT + 1] {
+        let response = process_owned_request(
+            database,
+            "owned_conversation_changes_after",
+            &json!({"owner": account, "after_cursor": 0, "limit": limit}),
+        );
+        assert_eq!(
+            response["error"]["code"],
+            "invalid_owned_conversation_request"
+        );
+    }
+}
+
+fn assert_invalid_owner(database: &Path) {
+    let invalid_owner =
+        json!({"issuer":"https://identity.example","subject":" ","tenant_id":"tenant-slate"});
+    let response = process_owned_request(
+        database,
+        "owned_conversation_changes_after",
+        &json!({"owner": invalid_owner, "after_cursor": 0}),
+    );
+    assert_eq!(
+        response["error"]["code"],
+        "invalid_owned_conversation_request"
+    );
+}
+
+fn assert_unsafe_cursor(database: &Path) {
+    let unsafe_cursor = process_owned_request(
+        database,
+        "owned_conversation_changes_after",
+        &json!({
+            "owner": test_owner("tenant-slate"),
+            "after_cursor": 9_007_199_254_740_992_u64,
+            "limit": 1
+        }),
+    );
+    assert_eq!(
+        unsafe_cursor["error"]["code"],
+        "invalid_owned_conversation_request"
+    );
+}
+
+fn assert_missing_cursor(database: &Path, account: &Value) {
+    let missing_cursor = process_raw_request(
+        database,
+        &json!({
+            "api_version": super::super::WRITE_API_VERSION,
+            "request_id": "missing-cursor",
+            "operation": "owned_conversation_changes_after",
+            "owner": account
+        }),
+    );
+    assert_eq!(missing_cursor["error"]["code"], "invalid_request");
+}
+
+#[test]
+fn owner_change_rpc_rejects_invalid_owner_and_page_bounds() {
+    let directory = tempdir().expect("temp directory");
+    let (database, _, _, _) = create_prompted_fixture(directory.path());
+    let account = test_owner("tenant-slate");
+
+    assert_invalid_page_limits(&database, &account);
+    assert_invalid_owner(&database);
+    assert_unsafe_cursor(&database);
+    assert_missing_cursor(&database, &account);
+}
 
 #[test]
 fn owner_scoped_rpc_creates_project_and_group_conversations_without_paths_or_run_authority() {
@@ -54,60 +125,6 @@ fn owner_change_rpc_pages_only_exact_principal_changes() {
         );
     }
     assert_owner_rpc_foreign_suffix_is_hidden(&fixture, &final_page);
-}
-#[test]
-fn owner_change_rpc_rejects_invalid_owner_and_page_bounds() {
-    let directory = tempdir().expect("temp directory");
-    let (database, _, _, _) = create_prompted_fixture(directory.path());
-    let account = test_owner("tenant-slate");
-
-    for limit in [0, MAX_CONVERSATION_CHANGE_PAGE_LIMIT + 1] {
-        let response = process_owned_request(
-            &database,
-            "owned_conversation_changes_after",
-            &json!({"owner": account, "after_cursor": 0, "limit": limit}),
-        );
-        assert_eq!(
-            response["error"]["code"],
-            "invalid_owned_conversation_request"
-        );
-    }
-    let invalid_owner =
-        json!({"issuer":"https://identity.example","subject":" ","tenant_id":"tenant-slate"});
-    let response = process_owned_request(
-        &database,
-        "owned_conversation_changes_after",
-        &json!({"owner": invalid_owner, "after_cursor": 0}),
-    );
-    assert_eq!(
-        response["error"]["code"],
-        "invalid_owned_conversation_request"
-    );
-
-    let unsafe_cursor = process_owned_request(
-        &database,
-        "owned_conversation_changes_after",
-        &json!({
-            "owner": test_owner("tenant-slate"),
-            "after_cursor": 9_007_199_254_740_992_u64,
-            "limit": 1
-        }),
-    );
-    assert_eq!(
-        unsafe_cursor["error"]["code"],
-        "invalid_owned_conversation_request"
-    );
-
-    let missing_cursor = process_raw_request(
-        &database,
-        &json!({
-            "api_version": super::super::WRITE_API_VERSION,
-            "request_id": "missing-cursor",
-            "operation": "owned_conversation_changes_after",
-            "owner": account
-        }),
-    );
-    assert_eq!(missing_cursor["error"]["code"], "invalid_request");
 }
 #[test]
 fn owner_change_rpc_rejects_future_and_negative_cursors() {

@@ -9,6 +9,14 @@ fn fixture_path() -> PathBuf {
         .join("../../../docs/contracts/fixtures/forge-runner-execution-intent-v1.json")
 }
 
+fn assert_text_field(object: &serde_json::Map<String, Value>, field: &str, expected: &str) {
+    assert_eq!(object.get(field).and_then(Value::as_str), Some(expected));
+}
+
+fn assert_flag_field(object: &serde_json::Map<String, Value>, field: &str, expected: bool) {
+    assert_eq!(object.get(field).and_then(Value::as_bool), Some(expected));
+}
+
 #[test]
 fn runner_execution_intent_preview_emits_the_canonical_observation_envelope() {
     let command = DeviceCommand::RunnerExecutionIntentPreview {
@@ -17,54 +25,17 @@ fn runner_execution_intent_preview_emits_the_canonical_observation_envelope() {
     let output = execute(&command).expect("Runner execution intent preview");
     let value = serde_json::to_value(output).expect("JSON output");
     let object = value.as_object().expect("object output");
-    assert_eq!(
-        object.get("schema_version").and_then(Value::as_str),
-        Some("forge.runner-execution-intent/v1")
-    );
-    assert_eq!(
-        object.get("evaluation_mode").and_then(Value::as_str),
-        Some("pure_runner_binding_only")
-    );
-    assert_eq!(
-        object.get("conversation_id").and_then(Value::as_str),
-        Some("conversation-001")
-    );
-    assert_eq!(
-        object.get("prompt_id").and_then(Value::as_str),
-        Some("prompt-001")
-    );
-    assert_eq!(
-        object.get("run_id").and_then(Value::as_str),
-        Some("run-001")
-    );
-    assert_eq!(
-        object.get("attempt_id").and_then(Value::as_str),
-        Some("attempt-001")
-    );
-    assert_eq!(
-        object.get("command_id").and_then(Value::as_str),
-        Some("command-001")
-    );
-    assert_eq!(
-        object.get("target_id").and_then(Value::as_str),
-        Some("runner-1")
-    );
-    assert_eq!(
-        object
-            .get("prompt_run_binding_valid")
-            .and_then(Value::as_bool),
-        Some(true)
-    );
-    assert_eq!(
-        object
-            .get("runner_command_binding_valid")
-            .and_then(Value::as_bool),
-        Some(true)
-    );
-    assert_eq!(
-        object.get("preview_only").and_then(Value::as_bool),
-        Some(true)
-    );
+    assert_text_field(object, "schema_version", "forge.runner-execution-intent/v1");
+    assert_text_field(object, "evaluation_mode", "pure_runner_binding_only");
+    assert_text_field(object, "conversation_id", "conversation-001");
+    assert_text_field(object, "prompt_id", "prompt-001");
+    assert_text_field(object, "run_id", "run-001");
+    assert_text_field(object, "attempt_id", "attempt-001");
+    assert_text_field(object, "command_id", "command-001");
+    assert_text_field(object, "target_id", "runner-1");
+    assert_flag_field(object, "prompt_run_binding_valid", true);
+    assert_flag_field(object, "runner_command_binding_valid", true);
+    assert_flag_field(object, "preview_only", true);
     assert!(object.get("selected_target_id").is_some_and(Value::is_null));
     assert_eq!(
         object

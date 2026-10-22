@@ -107,46 +107,9 @@ func runForgeConsoleSessionRunnerReceiptE2EWithToken(
 	conversationID, promptID, runID string,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for session Runner receipt E2E: %v", err)
-	}
-	var observation deviceplacement.SessionRunnerReceiptObservation
-	if err := json.Unmarshal(body, &observation); err != nil {
-		t.Fatalf("decode Flutter session Runner receipt input: %v", err)
-	}
-	inputJSON, err := json.Marshal(struct {
-		APIURL       string                                          `json:"api_url"`
-		AccessToken  string                                          `json:"access_token"`
-		Owner        model.Owner                                     `json:"owner"`
-		Observation  deviceplacement.SessionRunnerReceiptObservation `json:"observation"`
-		Conversation string                                          `json:"conversation_id"`
-		Prompt       string                                          `json:"prompt_id"`
-		Run          string                                          `json:"run_id"`
-	}{
-		APIURL: apiURL, AccessToken: token,
-		Owner:       model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-		Observation: observation, Conversation: conversationID, Prompt: promptID, Run: runID,
-	})
-	if err != nil {
-		t.Fatalf("encode Flutter session Runner receipt input: %v", err)
-	}
+	consoleRoot := forgeConsoleTestRoot(t)
+	flutterExecutable := forgeConsoleTestFlutter(t, "Flutter is required for session Runner receipt E2E")
+	inputJSON := forgeConsoleSessionRunnerReceiptInputJSON(t, apiURL, token, body, owner, conversationID, promptID, runID)
 	temporaryDirectory := t.TempDir()
 	inputPath := filepath.Join(temporaryDirectory, "session-runner-receipt-e2e-input.json")
 	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
@@ -172,31 +135,49 @@ func runForgeConsoleSessionRunnerReceiptE2EWithToken(
 	}
 }
 
+func forgeConsoleSessionRunnerReceiptInputJSON(
+	t *testing.T, apiURL, token string, body []byte, owner deviceplacement.Owner,
+	conversationID, promptID, runID string,
+) []byte {
+	t.Helper()
+	var observation deviceplacement.SessionRunnerReceiptObservation
+	if err := json.Unmarshal(body, &observation); err != nil {
+		t.Fatalf("decode Flutter session Runner receipt input: %v", err)
+	}
+	inputJSON, err := json.Marshal(struct {
+		APIURL       string                                          `json:"api_url"`
+		AccessToken  string                                          `json:"access_token"`
+		Owner        model.Owner                                     `json:"owner"`
+		Observation  deviceplacement.SessionRunnerReceiptObservation `json:"observation"`
+		Conversation string                                          `json:"conversation_id"`
+		Prompt       string                                          `json:"prompt_id"`
+		Run          string                                          `json:"run_id"`
+	}{
+		APIURL: apiURL, AccessToken: token,
+		Owner:       model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		Observation: observation, Conversation: conversationID, Prompt: promptID, Run: runID,
+	})
+	if err != nil {
+		t.Fatalf("encode Flutter session Runner receipt input: %v", err)
+	}
+	return inputJSON
+}
+
 func runForgeConsoleSessionRunnerReceiptGateE2EWithToken(
 	t *testing.T, apiURL, token string, body []byte,
 	conversationID, promptID, runID string,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for session Runner receipt Gate E2E: %v", err)
-	}
+	consoleRoot := forgeConsoleTestRoot(t)
+	flutterExecutable := forgeConsoleTestFlutter(t, "Flutter is required for session Runner receipt Gate E2E")
+	inputJSON := forgeConsoleSessionRunnerReceiptGateInputJSON(t, apiURL, token, body, conversationID, promptID, runID)
+	runForgeConsoleSessionRunnerReceiptGateFlutter(t, consoleRoot, flutterExecutable, apiURL, inputJSON)
+}
+
+func forgeConsoleSessionRunnerReceiptGateInputJSON(
+	t *testing.T, apiURL, token string, body []byte, conversationID, promptID, runID string,
+) []byte {
+	t.Helper()
 	var observation deviceplacement.SessionRunnerReceiptObservation
 	if err := json.Unmarshal(body, &observation); err != nil {
 		t.Fatalf("decode Flutter session Runner receipt Gate input: %v", err)
@@ -215,6 +196,13 @@ func runForgeConsoleSessionRunnerReceiptGateE2EWithToken(
 	if err != nil {
 		t.Fatalf("encode Flutter session Runner receipt Gate input: %v", err)
 	}
+	return inputJSON
+}
+
+func runForgeConsoleSessionRunnerReceiptGateFlutter(
+	t *testing.T, consoleRoot, flutterExecutable, apiURL string, inputJSON []byte,
+) {
+	t.Helper()
 	temporaryDirectory := t.TempDir()
 	inputPath := filepath.Join(temporaryDirectory, "session-runner-receipt-gate-e2e-input.json")
 	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {

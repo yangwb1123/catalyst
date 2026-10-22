@@ -29,22 +29,7 @@ func (routes conversationRoutes) ownedConversationChangesStream(w http.ResponseW
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "GET requests must not include a body")
 		return
 	}
-	query, err := parseConversationQuery(r, "after_cursor", "limit", "wait_ms")
-	if err != nil {
-		writeConversationRequestError(w, r, err)
-		return
-	}
-	after, err := parseConversationAfterCursor(query)
-	if err != nil {
-		writeConversationRequestError(w, r, err)
-		return
-	}
-	limit, err := parseConversationLimit(query)
-	if err != nil {
-		writeConversationRequestError(w, r, err)
-		return
-	}
-	wait, err := parseConversationChangesStreamWait(query)
+	after, limit, wait, err := parseConversationChangesStreamQuery(r)
 	if err != nil {
 		writeConversationRequestError(w, r, err)
 		return
@@ -77,6 +62,31 @@ func (routes conversationRoutes) ownedConversationChangesStream(w http.ResponseW
 		return
 	}
 
+	routes.waitForConversationChangesStream(w, r, backend, owner, after, limit, wait)
+}
+
+func parseConversationChangesStreamQuery(r *http.Request) (uint64, int, time.Duration, error) {
+	query, err := parseConversationQuery(r, "after_cursor", "limit", "wait_ms")
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	after, err := parseConversationAfterCursor(query)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	limit, err := parseConversationLimit(query)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	wait, err := parseConversationChangesStreamWait(query)
+	return after, limit, wait, err
+}
+
+func (routes conversationRoutes) waitForConversationChangesStream(
+	w http.ResponseWriter, r *http.Request,
+	backend ownedConversationChangesBackend, owner model.Owner,
+	after uint64, limit int, wait time.Duration,
+) {
 	// The Runtime bridge currently exposes a bounded page read rather than a
 	// blocking watcher. Re-read at a fixed, bounded cadence so a Prompt written
 	// by another client can wake this request without changing the existing
@@ -93,7 +103,7 @@ func (routes conversationRoutes) ownedConversationChangesStream(w http.ResponseW
 			writeConversationChangesStreamEmpty(w, r)
 			return
 		case <-poll.C:
-			page, err = routes.readConversationChangesStreamPage(r.Context(), backend, owner, after, limit)
+			page, err := routes.readConversationChangesStreamPage(r.Context(), backend, owner, after, limit)
 			if err != nil {
 				if r.Context().Err() != nil {
 					return

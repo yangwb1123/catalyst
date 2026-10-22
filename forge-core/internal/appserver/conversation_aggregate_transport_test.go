@@ -28,6 +28,14 @@ func TestConversationHTTPAggregateVersionUsesJSONSafeBoundary(t *testing.T) {
 	}
 	identity, handler := conversationTestHandler(t, backend)
 
+	assertConversationReadAggregateVersionBoundary(t, backend, identity, handler)
+	assertConversationWriteAggregateVersionBoundary(t, backend, identity, handler)
+}
+
+func assertConversationReadAggregateVersionBoundary(
+	t *testing.T, backend *fakeConversationBackend, identity *conversationTestIdentity, handler http.Handler,
+) {
+	t.Helper()
 	detailPath := conversationCollectionPath + "/conversation-1"
 	if response := requestConversationAPI(t, handler, identity, http.MethodGet, detailPath,
 		"forge:conversations:read", "", "", ""); response.Code != http.StatusOK {
@@ -49,7 +57,12 @@ func TestConversationHTTPAggregateVersionUsesJSONSafeBoundary(t *testing.T) {
 		"forge:conversations:read", "", "", ""); response.Code != http.StatusBadGateway {
 		t.Fatalf("unsafe list status=%d body=%q", response.Code, response.Body.String())
 	}
+}
 
+func assertConversationWriteAggregateVersionBoundary(
+	t *testing.T, backend *fakeConversationBackend, identity *conversationTestIdentity, handler http.Handler,
+) {
+	t.Helper()
 	importBody := `{"title":"Shared","prompts":[]}`
 	backend.importResult.AggregateVersion = maxSafeJSONInteger
 	if response := requestConversationAPI(t, handler, identity, http.MethodPost, conversationImportPath,

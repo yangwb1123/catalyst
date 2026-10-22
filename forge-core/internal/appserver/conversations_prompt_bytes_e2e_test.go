@@ -20,53 +20,8 @@ import (
 // owner-scoped Prompt bytes. It deliberately stops at shared-session storage:
 // the Prompt does not create a Run or authorize any device work.
 func TestFlutterPromptBytesReachRustCLIAndTUIWhenConfigured(t *testing.T) {
-	if os.Getenv("FORGE_CONSOLE_E2E") != "1" {
-		t.Skip("set FORGE_CONSOLE_E2E=1 for Flutter-to-Rust Prompt byte integration")
-	}
-	configuredExecutable := os.Getenv("FORGE_RUNTIME_BIN")
-	if configuredExecutable == "" {
-		t.Skip("set FORGE_RUNTIME_BIN for Flutter-to-Rust Prompt byte integration")
-	}
-	executable, err := exec.LookPath(configuredExecutable)
-	if err != nil {
-		t.Fatalf("FORGE_RUNTIME_BIN must name a built forge-runtime executable available to the test: %v", err)
-	}
-	executable, err = filepath.Abs(executable)
-	if err != nil {
-		t.Fatalf("resolve forge-runtime executable path: %v", err)
-	}
-	runtimeState := filepath.Join(t.TempDir(), "runtime-state")
-	if err := os.Mkdir(runtimeState, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	initializeRuntimeHubForIntegration(t, executable, runtimeState)
-	appState := filepath.Join(t.TempDir(), "app-server-state")
-	if err := os.Mkdir(appState, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	bridge, err := runtimebridge.New(runtimebridge.Config{
-		Executable: executable, AppServerStateDir: appState, RuntimeStateDir: runtimeState,
-		Timeout: 5 * time.Second,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
-	t.Cleanup(authenticator.Close)
-	sessions := authenticator.Handler(newAuthenticatedSessionRoutesWithObservationCandidates(bridge, nil))
-	recorder := &conversationHTTPRecorder{}
-	server := httptest.NewUnstartedServer(http.NotFoundHandler())
-	routes, err := newRoutesWithSessions(
-		BuildInfo{Version: "test", Commit: "test"},
-		server.Listener.Addr().String(), maxInFlightRequests, sessions,
-	)
-	if err != nil {
-		server.Close()
-		t.Fatal(err)
-	}
-	server.Config.Handler = recorder.wrap(routes)
-	server.Start()
-	t.Cleanup(server.Close)
+	executable, bridge := newFlutterPromptBytesRuntimeBridge(t)
+	identity, recorder, server := newFlutterPromptBytesTestServer(t, bridge)
 
 	const scopes = "forge:conversations:read forge:conversations:write"
 	token := tokenForIndependentClient(identity, scopes, "flutter-byte-client")
@@ -104,6 +59,65 @@ func TestFlutterPromptBytesReachRustCLIAndTUIWhenConfigured(t *testing.T) {
 	}
 
 	runForgeRuntimeTUIReadPromptBytes(t, executable, server.URL, token, created.ID, apiPrompt, widgetPrompt)
+}
+
+func newFlutterPromptBytesRuntimeBridge(t *testing.T) (string, *runtimebridge.Client) {
+	t.Helper()
+	if os.Getenv("FORGE_CONSOLE_E2E") != "1" {
+		t.Skip("set FORGE_CONSOLE_E2E=1 for Flutter-to-Rust Prompt byte integration")
+	}
+	configuredExecutable := os.Getenv("FORGE_RUNTIME_BIN")
+	if configuredExecutable == "" {
+		t.Skip("set FORGE_RUNTIME_BIN for Flutter-to-Rust Prompt byte integration")
+	}
+	executable, err := exec.LookPath(configuredExecutable)
+	if err != nil {
+		t.Fatalf("FORGE_RUNTIME_BIN must name a built forge-runtime executable available to the test: %v", err)
+	}
+	executable, err = filepath.Abs(executable)
+	if err != nil {
+		t.Fatalf("resolve forge-runtime executable path: %v", err)
+	}
+	runtimeState := filepath.Join(t.TempDir(), "runtime-state")
+	if err := os.Mkdir(runtimeState, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	initializeRuntimeHubForIntegration(t, executable, runtimeState)
+	appState := filepath.Join(t.TempDir(), "app-server-state")
+	if err := os.Mkdir(appState, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bridge, err := runtimebridge.New(runtimebridge.Config{
+		Executable: executable, AppServerStateDir: appState, RuntimeStateDir: runtimeState,
+		Timeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return executable, bridge
+}
+
+func newFlutterPromptBytesTestServer(
+	t *testing.T, bridge *runtimebridge.Client,
+) (*conversationTestIdentity, *conversationHTTPRecorder, *httptest.Server) {
+	t.Helper()
+	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
+	t.Cleanup(authenticator.Close)
+	sessions := authenticator.Handler(newAuthenticatedSessionRoutesWithObservationCandidates(bridge, nil))
+	recorder := &conversationHTTPRecorder{}
+	server := httptest.NewUnstartedServer(http.NotFoundHandler())
+	routes, err := newRoutesWithSessions(
+		BuildInfo{Version: "test", Commit: "test"},
+		server.Listener.Addr().String(), maxInFlightRequests, sessions,
+	)
+	if err != nil {
+		server.Close()
+		t.Fatal(err)
+	}
+	server.Config.Handler = recorder.wrap(routes)
+	server.Start()
+	t.Cleanup(server.Close)
+	return identity, recorder, server
 }
 
 func runForgeRuntimeTUIReadPromptBytes(

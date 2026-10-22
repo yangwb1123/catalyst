@@ -255,60 +255,58 @@ fn remote_prompt_commands_parse_optional_client_instance_projection() {
     );
 }
 
+fn assert_instance_view_requires_instance(tokens: &[&str]) {
+    assert!(
+        parse_remote_command(tokens)
+            .unwrap_err()
+            .contains("--instance-view requires --instance")
+    );
+}
+
+fn assert_rejected(tokens: &[&str]) {
+    assert!(parse_remote_command(tokens).is_err());
+}
+
 #[test]
 fn remote_prompt_instance_projection_requires_instance_and_rejects_invalid_ids() {
-    assert!(
-        parse_remote_command(&[
-            "remote",
-            "prompts",
-            "list",
-            "conversation-1",
-            "--instance-view",
-            "client-view.json",
-        ])
-        .unwrap_err()
-        .contains("--instance-view requires --instance")
-    );
-    assert!(
-        parse_remote_command(&[
-            "remote",
-            "prompts",
-            "add",
-            "conversation-1",
-            "--expected-version",
-            "3",
-            "--instance-view",
-            "client-view.json",
-            "hello",
-        ])
-        .unwrap_err()
-        .contains("--instance-view requires --instance")
-    );
-    assert!(
-        parse_remote_command(&[
-            "remote",
-            "prompts",
-            "list",
-            "conversation-1",
-            "--instance",
-            "client/web",
-        ])
-        .is_err()
-    );
-    assert!(
-        parse_remote_command(&[
-            "remote",
-            "prompts",
-            "add",
-            "conversation-1",
-            "--expected-version",
-            "3",
-            "--instance",
-            "client-web-001",
-            "--instance",
-            "client-tui-001",
-            "hello",
-        ])
-        .is_err()
-    );
+    assert_instance_view_requires_instance(&[
+        "remote",
+        "prompts",
+        "list",
+        "conversation-1",
+        "--instance-view",
+        "client-view.json",
+    ]);
+    assert_instance_view_requires_instance(&[
+        "remote",
+        "prompts",
+        "add",
+        "conversation-1",
+        "--expected-version",
+        "3",
+        "--instance-view",
+        "client-view.json",
+        "hello",
+    ]);
+    assert_rejected(&[
+        "remote",
+        "prompts",
+        "list",
+        "conversation-1",
+        "--instance",
+        "client/web",
+    ]);
+    assert_rejected(&[
+        "remote",
+        "prompts",
+        "add",
+        "conversation-1",
+        "--expected-version",
+        "3",
+        "--instance",
+        "client-web-001",
+        "--instance",
+        "client-tui-001",
+        "hello",
+    ]);
 }

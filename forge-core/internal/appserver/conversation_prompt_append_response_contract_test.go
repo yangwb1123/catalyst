@@ -7,19 +7,14 @@ import (
 	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
-func TestConversationPromptAppendRejectsBackendResponseBindingDrift(t *testing.T) {
-	basePrompt := model.ConversationPrompt{
-		ID:             "prompt-1",
-		ConversationID: "conversation-1",
-		Role:           "user",
-		Content:        "do work",
-		CreatedAtMS:    21,
-	}
-	cases := []struct {
-		name             string
-		prompt           model.ConversationPrompt
-		aggregateVersion uint64
-	}{
+type conversationPromptAppendResponseDriftCase struct {
+	name             string
+	prompt           model.ConversationPrompt
+	aggregateVersion uint64
+}
+
+func conversationPromptAppendBindingDriftCases(basePrompt model.ConversationPrompt) []conversationPromptAppendResponseDriftCase {
+	return []conversationPromptAppendResponseDriftCase{
 		{
 			name: "foreign conversation",
 			prompt: func() model.ConversationPrompt {
@@ -56,6 +51,11 @@ func TestConversationPromptAppendRejectsBackendResponseBindingDrift(t *testing.T
 			}(),
 			aggregateVersion: 8,
 		},
+	}
+}
+
+func conversationPromptAppendReceiptDriftCases(basePrompt model.ConversationPrompt) []conversationPromptAppendResponseDriftCase {
+	return []conversationPromptAppendResponseDriftCase{
 		{
 			name:             "aggregate version drift",
 			prompt:           basePrompt,
@@ -71,7 +71,17 @@ func TestConversationPromptAppendRejectsBackendResponseBindingDrift(t *testing.T
 			aggregateVersion: 8,
 		},
 	}
+}
 
+func TestConversationPromptAppendRejectsBackendResponseBindingDrift(t *testing.T) {
+	basePrompt := model.ConversationPrompt{
+		ID:             "prompt-1",
+		ConversationID: "conversation-1",
+		Role:           "user",
+		Content:        "do work",
+		CreatedAtMS:    21,
+	}
+	cases := append(conversationPromptAppendBindingDriftCases(basePrompt), conversationPromptAppendReceiptDriftCases(basePrompt)...)
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			backend := &fakeConversationBackend{

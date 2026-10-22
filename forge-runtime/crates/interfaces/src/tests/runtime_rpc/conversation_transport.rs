@@ -1,5 +1,41 @@
-use super::*;
+use std::path::Path;
+
 use rusqlite::Connection;
+use serde_json::Value;
+
+use super::*;
+
+fn transport_owner() -> Value {
+    json!({
+        "issuer": "https://identity.example",
+        "subject": "account-42",
+        "tenant_id": "tenant-slate"
+    })
+}
+
+fn assert_unsafe_aggregate_versions_rejected(database: &Path, conversation_id: &str) {
+    let listed = process_owned_request(
+        database,
+        "list_owned_conversations",
+        &json!({
+            "owner": transport_owner(),
+            "limit": 8
+        }),
+    );
+    assert_eq!(listed["ok"], false, "{listed}");
+    assert_eq!(listed["error"]["code"], "storage_corrupt");
+
+    let detail = process_owned_request(
+        database,
+        "get_owned_conversation",
+        &json!({
+            "owner": transport_owner(),
+            "conversation_id": conversation_id
+        }),
+    );
+    assert_eq!(detail["ok"], false, "{detail}");
+    assert_eq!(detail["error"]["code"], "storage_corrupt");
+}
 
 #[test]
 fn conversation_timestamps_above_json_safe_integer_fail_rpc_transport() {
@@ -112,11 +148,7 @@ fn owned_change_timestamp_above_json_safe_integer_fails_rpc_transport() {
 fn owned_aggregate_version_above_json_safe_integer_fails_rpc_transport() {
     let directory = tempdir().expect("temp directory");
     let (database, _, _, _) = create_prompted_fixture(directory.path());
-    let owner = json!({
-        "issuer": "https://identity.example",
-        "subject": "account-42",
-        "tenant_id": "tenant-slate"
-    });
+    let owner = transport_owner();
     let created = process_owned_request(
         &database,
         "create_owned_conversation",
@@ -137,35 +169,7 @@ fn owned_aggregate_version_above_json_safe_integer_fails_rpc_transport() {
         )
         .expect("set transport-unsafe aggregate version");
 
-    let listed = process_owned_request(
-        &database,
-        "list_owned_conversations",
-        &json!({
-            "owner": {
-                "issuer": "https://identity.example",
-                "subject": "account-42",
-                "tenant_id": "tenant-slate"
-            },
-            "limit": 8
-        }),
-    );
-    assert_eq!(listed["ok"], false, "{listed}");
-    assert_eq!(listed["error"]["code"], "storage_corrupt");
-
-    let detail = process_owned_request(
-        &database,
-        "get_owned_conversation",
-        &json!({
-            "owner": {
-                "issuer": "https://identity.example",
-                "subject": "account-42",
-                "tenant_id": "tenant-slate"
-            },
-            "conversation_id": conversation_id
-        }),
-    );
-    assert_eq!(detail["ok"], false, "{detail}");
-    assert_eq!(detail["error"]["code"], "storage_corrupt");
+    assert_unsafe_aggregate_versions_rejected(&database, conversation_id);
 }
 
 #[test]
