@@ -24,7 +24,6 @@ func TestSessionDeviceObservationPreviewAggregatesNineInstances(t *testing.T) {
 		t, identity.issuer, "account-42", "tenant-slate", conversationID, runID,
 	)
 	path := "/api/v1/conversations/" + conversationID + "/runs/" + runID + "/device-observation/preview"
-	wantMatches := []bool{true, false, false, false, false, false, false, false, true}
 	var firstBody []byte
 	for attempt := 0; attempt < 2; attempt++ {
 		response := requestConversationAPI(t, routes, identity, http.MethodPost, path,
@@ -38,48 +37,54 @@ func TestSessionDeviceObservationPreviewAggregatesNineInstances(t *testing.T) {
 			t.Fatalf("device observation output is not deterministic:\nfirst=%s\nsecond=%s", firstBody, response.Body.Bytes())
 		}
 
-		var value deviceplacement.SessionDeviceObservation
-		if err := json.Unmarshal(response.Body.Bytes(), &value); err != nil {
-			t.Fatalf("decode device observation: %v body=%q", err, response.Body.String())
+		assertNineInstanceDeviceObservation(t, response.Body.Bytes(), identity.issuer, conversationID, runID)
+	}
+}
+
+func assertNineInstanceDeviceObservation(t *testing.T, body []byte, issuer, conversationID, runID string) {
+	t.Helper()
+	wantMatches := []bool{true, false, false, false, false, false, false, false, true}
+	var value deviceplacement.SessionDeviceObservation
+	if err := json.Unmarshal(body, &value); err != nil {
+		t.Fatalf("decode device observation: %v body=%q", err, string(body))
+	}
+	if err := deviceplacement.ValidateSessionDeviceObservation(value); err != nil {
+		t.Fatalf("validate device observation: %v body=%q", err, string(body))
+	}
+	wantOwner := deviceplacement.Owner{Issuer: issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	if value.SchemaVersion != deviceplacement.SessionDeviceObservationSchemaVersion ||
+		value.EvaluationMode != deviceplacement.EvaluationMode || value.Owner != wantOwner ||
+		value.ConversationID != conversationID || value.RunID != runID || value.EvaluatedAtMS != 200000 ||
+		!value.OwnerDeclarationUnverified || len(value.Inventory.Devices) != 9 ||
+		value.ResourceSummary.DeviceCount != 9 || value.ResourceSummary.RunnerInstanceCount != 9 ||
+		value.ResourceSummary.AvailableCPUCores != 66 || value.ResourceSummary.AvailableMemoryBytes != 135168 ||
+		value.ResourceSummary.AvailableStorageBytes != 67584 || value.ResourceSummary.AvailableGPUCount != 0 ||
+		value.ResourceSummary.AvailableGPUMemoryBytes != 0 || value.ResourceSummary.EligibleDeviceCount != 2 ||
+		value.ResourceSummary.EligibleInstanceCount != 2 || value.SelectedDeviceID != nil ||
+		value.SelectedInstanceID != nil || value.Authority != (deviceplacement.SessionPlacementAuthority{}) {
+		t.Fatalf("unexpected nine-instance observation: %#v", value)
+	}
+	if len(value.PlacementObservation.Decisions) != len(wantMatches) {
+		t.Fatalf("decisions=%d, want %d", len(value.PlacementObservation.Decisions), len(wantMatches))
+	}
+	for index, got := range value.PlacementObservation.Decisions {
+		wantDeviceID := "candidate-" + string(rune('a'+index))
+		wantInstanceID := "runner-" + string(rune('a'+index))
+		if got.DeviceID != wantDeviceID || got.InstanceID != wantInstanceID ||
+			got.MatchesRequirements != wantMatches[index] {
+			t.Fatalf("decision[%d]=%#v, want device=%q instance=%q matches=%t", index, got, wantDeviceID, wantInstanceID, wantMatches[index])
 		}
-		if err := deviceplacement.ValidateSessionDeviceObservation(value); err != nil {
-			t.Fatalf("validate device observation: %v body=%q", err, response.Body.String())
+		if got.MatchesRequirements && len(got.ExclusionReasons) != 0 {
+			t.Fatalf("eligible decision[%d] exclusions=%#v", index, got.ExclusionReasons)
 		}
-		wantOwner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-		if value.SchemaVersion != deviceplacement.SessionDeviceObservationSchemaVersion ||
-			value.EvaluationMode != deviceplacement.EvaluationMode || value.Owner != wantOwner ||
-			value.ConversationID != conversationID || value.RunID != runID || value.EvaluatedAtMS != 200000 ||
-			!value.OwnerDeclarationUnverified || len(value.Inventory.Devices) != 9 ||
-			value.ResourceSummary.DeviceCount != 9 || value.ResourceSummary.RunnerInstanceCount != 9 ||
-			value.ResourceSummary.AvailableCPUCores != 66 || value.ResourceSummary.AvailableMemoryBytes != 135168 ||
-			value.ResourceSummary.AvailableStorageBytes != 67584 || value.ResourceSummary.AvailableGPUCount != 0 ||
-			value.ResourceSummary.AvailableGPUMemoryBytes != 0 || value.ResourceSummary.EligibleDeviceCount != 2 ||
-			value.ResourceSummary.EligibleInstanceCount != 2 || value.SelectedDeviceID != nil ||
-			value.SelectedInstanceID != nil || value.Authority != (deviceplacement.SessionPlacementAuthority{}) {
-			t.Fatalf("unexpected nine-instance observation: %#v", value)
+		if !got.MatchesRequirements && len(got.ExclusionReasons) == 0 {
+			t.Fatalf("ineligible decision[%d] has no exclusion reason", index)
 		}
-		if len(value.PlacementObservation.Decisions) != len(wantMatches) {
-			t.Fatalf("decisions=%d, want %d", len(value.PlacementObservation.Decisions), len(wantMatches))
-		}
-		for index, got := range value.PlacementObservation.Decisions {
-			wantDeviceID := "candidate-" + string(rune('a'+index))
-			wantInstanceID := "runner-" + string(rune('a'+index))
-			if got.DeviceID != wantDeviceID || got.InstanceID != wantInstanceID ||
-				got.MatchesRequirements != wantMatches[index] {
-				t.Fatalf("decision[%d]=%#v, want device=%q instance=%q matches=%t", index, got, wantDeviceID, wantInstanceID, wantMatches[index])
-			}
-			if got.MatchesRequirements && len(got.ExclusionReasons) != 0 {
-				t.Fatalf("eligible decision[%d] exclusions=%#v", index, got.ExclusionReasons)
-			}
-			if !got.MatchesRequirements && len(got.ExclusionReasons) == 0 {
-				t.Fatalf("ineligible decision[%d] has no exclusion reason", index)
-			}
-		}
-		if value.Inventory.ExecutionAuthorized || value.Inventory.ReservationCreated || value.Inventory.DispatchPerformed ||
-			value.PlacementObservation.Authority != (deviceplacement.SessionPlacementAuthority{}) ||
-			value.ResourceSummary.Authority != (deviceplacement.SessionPlacementAuthority{}) {
-			t.Fatalf("nine-instance observation exposed authority: %#v", value)
-		}
+	}
+	if value.Inventory.ExecutionAuthorized || value.Inventory.ReservationCreated || value.Inventory.DispatchPerformed ||
+		value.PlacementObservation.Authority != (deviceplacement.SessionPlacementAuthority{}) ||
+		value.ResourceSummary.Authority != (deviceplacement.SessionPlacementAuthority{}) {
+		t.Fatalf("nine-instance observation exposed authority: %#v", value)
 	}
 }
 

@@ -42,30 +42,40 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightTUIC
 		t.Fatalf("resolve forge-runtime executable path: %v", err)
 	}
 
-	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
-	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	issuer, _, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
 	owner := deviceplacement.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
 	request := canonicalRunAttemptLeaseDispatchPreflightRequest(t, owner)
 	conversationID, runID := request.ConversationID, request.RunID
+	sessionSource, resourceSource, inventorySource := newPreflightTUIProjectionSources(t, owner, conversationID)
+	backend := preflightProjectionConversationBackend(conversationID, runID)
+	server, recorder, preflightPath := newPreflightTUIProjectionServer(t, authenticator, backend, conversationID, runID, sessionSource, resourceSource, inventorySource)
+	requestBytes, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputPath := filepath.Join(t.TempDir(), "run-attempt-lease-dispatch-preflight-tui-request.json")
+	if err := os.WriteFile(inputPath, requestBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertPreflightTUIVisible(t, executable, server.URL, token, inputPath, preflightPath, recorder)
+	assertPreflightTUIHidden(t, executable, server.URL, token, inputPath, preflightPath, recorder, owner, sessionSource, resourceSource, inventorySource)
+	assertPreflightTUIProductionClosed(t, authenticator, token, preflightPath, requestBytes)
+}
+
+func newPreflightTUIProjectionSources(t *testing.T, owner deviceplacement.Owner, conversationID string) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, *fixtureDeviceInventoryReadV2Source) {
+	t.Helper()
 	visibleSession := preflightTUISessionView(t, owner, conversationID)
 	visibleResource := preflightProjectionResourceView(t, owner, visibleSession.Instances)
 	visibleInventory := preflightProjectionInventory(t, owner, visibleResource)
 	sessionSource := &fixtureClientInstanceSessionViewSource{value: visibleSession}
 	resourceSource := &fixtureClientInstanceResourceViewSource{value: visibleResource}
 	inventorySource := &fixtureDeviceInventoryReadV2Source{value: visibleInventory}
-	backend := preflightProjectionConversationBackend(conversationID, runID)
+	return sessionSource, resourceSource, inventorySource
+}
 
+func newPreflightTUIProjectionServer(t *testing.T, authenticator *authn.Authenticator, backend *fakeConversationBackend, conversationID, runID string, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, inventorySource *fixtureDeviceInventoryReadV2Source) (*httptest.Server, *conversationHTTPRecorder, string) {
+	t.Helper()
 	baseRoutes := newAuthenticatedSessionRoutesWithObservationCandidatesBackend(backend, nil)
 	preflightPath := "/api/v1/conversations/" + conversationID + "/runs/" + runID + "/attempt-lease-dispatch-preflight/preview"
 	preflightCandidate := newRunAttemptLeaseDispatchPreflightRoutes()
@@ -92,19 +102,14 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightTUIC
 	})
 	server := httptest.NewServer(authenticator.Handler(recorder.wrap(testRoutes)))
 	t.Cleanup(server.Close)
+	return server, recorder, preflightPath
+}
 
-	requestBytes, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inputPath := filepath.Join(t.TempDir(), "run-attempt-lease-dispatch-preflight-tui-request.json")
-	if err := os.WriteFile(inputPath, requestBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
+func assertPreflightTUIVisible(t *testing.T, executable, apiURL, token, inputPath, preflightPath string, recorder *conversationHTTPRecorder) {
+	t.Helper()
 	visibleStart := len(recorder.snapshot())
 	visibleOutput := runForgeRuntimeClientInstancePreflightTUI(
-		t, executable, server.URL, token, inputPath, "client-tui-001",
+		t, executable, apiURL, token, inputPath, "client-tui-001",
 	)
 	for _, want := range []string{
 		"Run/Attempt/lease dispatch preflight [forge.run-attempt-lease-dispatch-preflight/v1]",
@@ -117,6 +122,10 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightTUIC
 	}
 	assertTUIPreflightRequestOrder(t, recorder.snapshot()[visibleStart:], preflightPath, true)
 
+}
+
+func assertPreflightTUIHidden(t *testing.T, executable, apiURL, token, inputPath, preflightPath string, recorder *conversationHTTPRecorder, owner deviceplacement.Owner, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, inventorySource *fixtureDeviceInventoryReadV2Source) {
+	t.Helper()
 	// The selected TUI instance now hides the requested Conversation. The TUI
 	// must refresh the same owner-bound pair and inventory image, then stop
 	// locally without sending a candidate request.
@@ -128,7 +137,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightTUIC
 	inventorySource.value = hiddenInventory
 	hiddenStart := len(recorder.snapshot())
 	hiddenOutput := runForgeRuntimeClientInstancePreflightTUI(
-		t, executable, server.URL, token, inputPath, "client-tui-001",
+		t, executable, apiURL, token, inputPath, "client-tui-001",
 	)
 	if !strings.Contains(hiddenOutput, "requires the selected session to match conversation conversation-001") &&
 		!strings.Contains(hiddenOutput, "no Run/Attempt/lease preflight request was sent") {
@@ -139,6 +148,10 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightTUIC
 		t.Fatalf("TUI did not re-read owner projections for visible and hidden runs: session=%d resource=%d inventory=%d", sessionSource.calls, resourceSource.calls, inventorySource.calls)
 	}
 
+}
+
+func assertPreflightTUIProductionClosed(t *testing.T, authenticator *authn.Authenticator, token, preflightPath string, requestBytes []byte) {
+	t.Helper()
 	// The ordinary production constructor remains closed for this candidate,
 	// even when presented with the full-scope real Snaplink JWT.
 	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))

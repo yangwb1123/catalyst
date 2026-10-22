@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceplacement"
@@ -38,21 +37,26 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightCLIP
 		t.Fatal(err)
 	}
 
-	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
-	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	issuer, _, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
 	owner := deviceplacement.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
 	request := canonicalRunAttemptLeaseDispatchPreflightRequest(t, owner)
+	server, sessionSource, resourceSource, preflightPath, recorder := newPreflightCLIProjectionServer(t, authenticator, owner, request)
+	inputPath := filepath.Join(t.TempDir(), "run-attempt-lease-dispatch-preflight-request.json")
+	requestBytes, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(inputPath, requestBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertPreflightCLIProjectionVisible(t, executable, server, token, inputPath, preflightPath, owner, request, recorder)
+	assertPreflightCLIProjectionHidden(t, executable, server, token, inputPath, preflightPath, owner, sessionSource, resourceSource, recorder)
+	assertPreflightCLIProductionClosed(t, authenticator, token, preflightPath, requestBytes)
+}
+
+func newPreflightCLIProjectionServer(t *testing.T, authenticator *authn.Authenticator, owner deviceplacement.Owner, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest) (*httptest.Server, *fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, string, *conversationHTTPRecorder) {
+	t.Helper()
 	visibleSession := cliPreflightProjectionSessionView(t, owner, request.ConversationID)
 	visibleResource := preflightProjectionResourceView(t, owner, visibleSession.Instances)
 	sessionSource := &fixtureClientInstanceSessionViewSource{value: visibleSession}
@@ -79,15 +83,11 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightCLIP
 	recorder := &conversationHTTPRecorder{}
 	server := httptest.NewServer(authenticator.Handler(recorder.wrap(testRoutes)))
 	t.Cleanup(server.Close)
+	return server, sessionSource, resourceSource, preflightPath, recorder
+}
 
-	inputPath := filepath.Join(t.TempDir(), "run-attempt-lease-dispatch-preflight-request.json")
-	requestBytes, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(inputPath, requestBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
+func assertPreflightCLIProjectionVisible(t *testing.T, executable string, server *httptest.Server, token, inputPath, preflightPath string, owner deviceplacement.Owner, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest, recorder *conversationHTTPRecorder) {
+	t.Helper()
 	visibleStart := len(recorder.snapshot())
 	output, stderr, err := runForgeRuntimeCLI(t, executable, server.URL, token, t.TempDir(),
 		"--json", "remote", "run-attempt-lease-dispatch-preflight-preview", "--input", inputPath, "--instance", "client-cli-001")
@@ -104,6 +104,10 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightCLIP
 	visibleRequests := recorder.snapshot()[visibleStart:]
 	assertCLIProjectionPairBeforePreflight(t, visibleRequests, preflightPath)
 
+}
+
+func assertPreflightCLIProjectionHidden(t *testing.T, executable string, server *httptest.Server, token, inputPath, preflightPath string, owner deviceplacement.Owner, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, recorder *conversationHTTPRecorder) {
+	t.Helper()
 	hiddenSession := cliPreflightProjectionSessionView(t, owner, "conversation-hidden")
 	hiddenResource := preflightProjectionResourceView(t, owner, hiddenSession.Instances)
 	sessionSource.value = hiddenSession
@@ -124,6 +128,10 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightCLIP
 		t.Fatalf("hidden Runtime CLI did not re-read session/resource pair: session=%d resource=%d", sessionSource.calls, resourceSource.calls)
 	}
 
+}
+
+func assertPreflightCLIProductionClosed(t *testing.T, authenticator *authn.Authenticator, token, preflightPath string, requestBytes []byte) {
+	t.Helper()
 	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
 	for _, testCase := range []struct {
 		method string

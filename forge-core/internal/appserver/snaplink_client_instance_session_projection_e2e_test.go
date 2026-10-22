@@ -17,10 +17,24 @@ import (
 	"testing"
 	"time"
 
+	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceplacement"
 	"forgeos/forge-core/internal/runtimebridge"
 	model "forgeos/forge-core/internal/runtimebridge/model"
 )
+
+type sessionProjectionFixture struct {
+	identity                       *conversationTestIdentity
+	owner                          deviceplacement.Owner
+	executable, ownerToken, scopes string
+	source                         *staticClientInstanceSessionViewSource
+	resourceSource                 *fixtureClientInstanceResourceViewSource
+	inventorySource                *fixtureDeviceInventoryReadV2Source
+	recorder                       *conversationHTTPRecorder
+	server                         *httptest.Server
+	httpClient                     *http.Client
+	first, second                  model.Conversation
+}
 
 func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t *testing.T) {
 	if os.Getenv("FORGE_CLIENT_INSTANCE_SESSION_PROJECTION_E2E") != "1" {
@@ -38,6 +52,23 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 	if err != nil {
 		t.Fatalf("resolve forge-runtime executable path: %v", err)
 	}
+	bridge := newSessionProjectionRuntimeBridge(t, executable)
+	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
+	fixture := newSessionProjectionFixture(t, executable, bridge, identity, authenticator)
+	fixture.createConversationsAndViews(t)
+	fixture.assertServedView(t)
+	fixture.assertCLIProjections(t)
+	fixture.assertCreatePreflights(t)
+	fixture.assertCLIPromptWrites(t)
+	fixture.assertConsoleProjections(t)
+	fixture.assertTUIPromptWrite(t)
+	fixture.assertPromptHistories(t)
+	assertClientInstanceProjectionRequestsHaveNoExecutionOrDeviceEffects(t, fixture.recorder.snapshot())
+	fixture.assertProductionClosed(t, authenticator.Handler(newConversationRoutes(bridge)))
+}
+
+func newSessionProjectionRuntimeBridge(t *testing.T, executable string) *runtimebridge.Client {
+	t.Helper()
 	runtimeState := filepath.Join(t.TempDir(), "runtime-state")
 	if err := os.Mkdir(runtimeState, 0o700); err != nil {
 		t.Fatal(err)
@@ -53,8 +84,11 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 	if err != nil {
 		t.Fatal(err)
 	}
+	return bridge
+}
 
-	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
+func newSessionProjectionFixture(t *testing.T, executable string, bridge *runtimebridge.Client, identity *conversationTestIdentity, authenticator *authn.Authenticator) *sessionProjectionFixture {
+	t.Helper()
 	source := &staticClientInstanceSessionViewSource{}
 	resourceSource := &fixtureClientInstanceResourceViewSource{}
 	owner := deviceplacement.Owner{
@@ -93,9 +127,32 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 	const scopes = "forge:conversations:read forge:conversations:write " + deviceInventoryReadCandidateScope
 	ownerToken := tokenForIndependentClient(identity, scopes, "projection-http-owner")
 	httpClient := &http.Client{Timeout: 20 * time.Second}
-	first := createSharedConversationAsClientA(t, httpClient, server.URL, ownerToken)
-	second := createProjectionConversation(t, httpClient, server.URL, ownerToken)
+	return &sessionProjectionFixture{
+		identity: identity, owner: owner, executable: executable, ownerToken: ownerToken, scopes: scopes,
+		source: source, resourceSource: resourceSource, inventorySource: inventorySource,
+		recorder: recorder, server: server, httpClient: httpClient,
+	}
+}
 
+func (fixture *sessionProjectionFixture) createConversationsAndViews(t *testing.T) {
+	t.Helper()
+	first := createSharedConversationAsClientA(t, fixture.httpClient, fixture.server.URL, fixture.ownerToken)
+	second := createProjectionConversation(t, fixture.httpClient, fixture.server.URL, fixture.ownerToken)
+	view := fiveClientProjectionSessionView(t, fixture.owner, first, second)
+	// The test server has no registration store. The candidate receives this
+	// explicit observation only after the real Conversations exist.
+	fixture.source.value = view
+	resourceView := fixtureClientInstanceResourceView(fixture.owner)
+	resourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), view.Instances...)
+	if err := resourceView.Validate(); err != nil {
+		t.Fatalf("build paired resource view: %v", err)
+	}
+	fixture.resourceSource.value = resourceView
+	fixture.first, fixture.second = first, second
+}
+
+func fiveClientProjectionSessionView(t *testing.T, owner deviceplacement.Owner, first, second model.Conversation) deviceplacement.ClientInstanceSessionViewObservation {
+	t.Helper()
 	view, err := deviceplacement.ObserveClientInstanceSessionView(
 		deviceplacement.ClientInstanceSessionViewRequest{
 			Owner: owner,
@@ -127,18 +184,13 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 			t.Fatalf("five-client session view has unexpected client kind: %#v", view.Instances)
 		}
 	}
-	// The test server has no registration store. The candidate receives this
-	// explicit observation only after the real Conversations exist.
-	source.value = view
-	resourceView := fixtureClientInstanceResourceView(owner)
-	resourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), view.Instances...)
-	if err := resourceView.Validate(); err != nil {
-		t.Fatalf("build paired resource view: %v", err)
-	}
-	resourceSource.value = resourceView
+	return view
+}
 
+func (fixture *sessionProjectionFixture) assertServedView(t *testing.T) {
+	t.Helper()
 	servedViewResponse := doConversationClientRequest(
-		t, httpClient, server.URL, ownerToken, http.MethodGet,
+		t, fixture.httpClient, fixture.server.URL, fixture.ownerToken, http.MethodGet,
 		clientInstanceSessionViewCandidatePath, "", "", "",
 	)
 	if servedViewResponse.StatusCode != http.StatusOK {
@@ -153,6 +205,11 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 	if err := servedView.Validate(); err != nil || len(servedView.Instances) != 5 {
 		t.Fatalf("served five-client session view=%#v err=%v", servedView, err)
 	}
+}
+
+func (fixture *sessionProjectionFixture) assertCLIProjections(t *testing.T) {
+	t.Helper()
+	executable, server, identity, scopes, first, second := fixture.executable, fixture.server, fixture.identity, fixture.scopes, fixture.first, fixture.second
 	projectionCases := []struct {
 		instanceID string
 		wantIDs    []string
@@ -191,6 +248,11 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 			}
 		})
 	}
+}
+
+func (fixture *sessionProjectionFixture) assertCreatePreflights(t *testing.T) {
+	t.Helper()
+	executable, server, identity, scopes, ownerToken, recorder := fixture.executable, fixture.server, fixture.identity, fixture.scopes, fixture.ownerToken, fixture.recorder
 	assertCLIInstanceCreatePreflight(t, executable, server.URL, ownerToken, recorder)
 	conversationOnlyToken := tokenForIndependentClient(
 		identity, "forge:conversations:read forge:conversations:write", "projection-cli-instance-no-device-scope",
@@ -201,6 +263,11 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 		tokenForIndependentClient(identity, scopes, "projection-tui-instance-create"), recorder,
 	)
 
+}
+
+func (fixture *sessionProjectionFixture) assertCLIPromptWrites(t *testing.T) {
+	t.Helper()
+	executable, server, identity, scopes, recorder, first := fixture.executable, fixture.server, fixture.identity, fixture.scopes, fixture.recorder, fixture.first
 	// The CLI must carry the selected instance boundary through an actual
 	// owner-scoped Prompt write, not only through the session list. Online
 	// filtering reads the converged session/resource pair and inventory/resource
@@ -226,6 +293,12 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 		cliWriteRequests[len(cliWriteRequests)-1].path != conversationCollectionPath+"/"+first.ID+"/prompts" {
 		t.Fatalf("CLI instance Prompt write did not converge pair and inventory/resource before POST: %#v", cliWriteRequests)
 	}
+	fixture.assertCLIHiddenPromptWrite(t)
+}
+
+func (fixture *sessionProjectionFixture) assertCLIHiddenPromptWrite(t *testing.T) {
+	t.Helper()
+	executable, server, identity, scopes, recorder, second := fixture.executable, fixture.server, fixture.identity, fixture.scopes, fixture.recorder, fixture.second
 	hiddenWriteStart := len(recorder.snapshot())
 	_, hiddenPromptStderr, hiddenPromptErr := runForgeRuntimeCLI(
 		t, executable, server.URL,
@@ -243,23 +316,26 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 			t.Fatalf("hidden CLI instance Prompt write escaped the pair guard: %#v", request)
 		}
 	}
-	if inventorySource.calls != 1 || inventorySource.owner != (model.Owner{
-		Issuer: identity.issuer, Subject: owner.Subject, TenantID: owner.TenantID,
+	if fixture.inventorySource.calls != 1 || fixture.inventorySource.owner != (model.Owner{
+		Issuer: identity.issuer, Subject: fixture.owner.Subject, TenantID: fixture.owner.TenantID,
 	}) {
-		t.Fatalf("CLI Prompt inventory source=%#v; want one owner-bound read and no hidden read", inventorySource)
+		t.Fatalf("CLI Prompt inventory source=%#v; want one owner-bound read and no hidden read", fixture.inventorySource)
 	}
 
+}
+
+type sessionProjectionConsoleCase struct {
+	name, instanceID, token string
+	visible, hidden         model.Conversation
+	prompt                  string
+}
+
+func (fixture *sessionProjectionFixture) consoleCases() []sessionProjectionConsoleCase {
+	identity, scopes, first, second := fixture.identity, fixture.scopes, fixture.first, fixture.second
 	// The shared Flutter Sessions surface is used by Web, desktop App, and
 	// Mobile. Exercise each declared instance independently so this acceptance
 	// path proves filtering and Prompt writes are not only a Web case.
-	consoleCases := []struct {
-		name       string
-		instanceID string
-		token      string
-		visible    model.Conversation
-		hidden     model.Conversation
-		prompt     string
-	}{
+	return []sessionProjectionConsoleCase{
 		{
 			name:       "web",
 			instanceID: "client-web-001",
@@ -285,7 +361,12 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 			prompt:     "Prompt submitted from authenticated Mobile instance",
 		},
 	}
-	for _, projection := range consoleCases {
+}
+
+func (fixture *sessionProjectionFixture) assertConsoleProjections(t *testing.T) {
+	t.Helper()
+	server, owner, recorder := fixture.server, fixture.owner, fixture.recorder
+	for _, projection := range fixture.consoleCases() {
 		projection := projection
 		t.Run("console_"+projection.name, func(t *testing.T) {
 			runForgeConsoleClientInstanceSessionProjectionE2EWithToken(
@@ -295,6 +376,11 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 		})
 	}
 
+}
+
+func (fixture *sessionProjectionFixture) assertTUIPromptWrite(t *testing.T) {
+	t.Helper()
+	executable, server, identity, scopes, recorder, second, inventorySource := fixture.executable, fixture.server, fixture.identity, fixture.scopes, fixture.recorder, fixture.second, fixture.inventorySource
 	firstTUIRequest := len(recorder.snapshot())
 	tuiInventoryCallsBefore := inventorySource.calls
 	tuiToken := tokenForIndependentClient(identity, scopes, "projection-tui")
@@ -311,6 +397,11 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 		t.Fatalf("TUI instance Prompt inventory source calls=%d; want initial plus one fresh owner-bound read after %d", inventorySource.calls, tuiInventoryCallsBefore)
 	}
 
+}
+
+func (fixture *sessionProjectionFixture) assertPromptHistories(t *testing.T) {
+	t.Helper()
+	executable, server, identity, scopes, first, second := fixture.executable, fixture.server, fixture.identity, fixture.scopes, fixture.first, fixture.second
 	readerOutput, readerStderr, err := runForgeRuntimeCLI(
 		t, executable, server.URL,
 		tokenForIndependentClient(identity, scopes, "projection-prompt-reader"), t.TempDir(),
@@ -343,8 +434,11 @@ func TestSnaplinkAuthenticatedClientInstanceSessionProjectionE2EWhenConfigured(t
 		t.Fatalf("first client Prompt history=%#v stdout=%q decode=%v", firstHistory, firstHistoryOutput, err)
 	}
 
-	assertClientInstanceProjectionRequestsHaveNoExecutionOrDeviceEffects(t, recorder.snapshot())
-	production := authenticator.Handler(newConversationRoutes(bridge))
+}
+
+func (fixture *sessionProjectionFixture) assertProductionClosed(t *testing.T, production http.Handler) {
+	t.Helper()
+	ownerToken := fixture.ownerToken
 	request := httptest.NewRequest(http.MethodGet, clientInstanceSessionViewCandidatePath, nil)
 	request.Header.Set("Authorization", "Bearer "+ownerToken)
 	productionResponse := httptest.NewRecorder()

@@ -28,45 +28,46 @@ import (
 	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
+type schedulerConvergenceFixture struct {
+	owner                                      deviceplacement.Owner
+	sessionSource                              *fixtureClientInstanceSessionViewSource
+	resourceSource                             *fixtureClientInstanceResourceViewSource
+	inventorySource, projectionInventorySource *fixtureDeviceInventoryReadV2Source
+	policySource                               *fixtureSchedulerSelectionPolicySource
+	backend                                    *fakeConversationBackend
+	server                                     *httptest.Server
+	requestOrder                               *[]string
+}
+
 func TestSnaplinkAuthenticatedClientInstanceSchedulerPreviewConvergenceE2EWhenConfigured(t *testing.T) {
 	if os.Getenv("FORGE_CLIENT_INSTANCE_SCHEDULER_PREVIEW_CONVERGENCE_E2E") != "1" {
 		t.Skip("set FORGE_CLIENT_INSTANCE_SCHEDULER_PREVIEW_CONVERGENCE_E2E=1 for paired scheduler preview E2E")
 	}
 
-	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
-	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	issuer, ssoClient, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
 	owner := deviceplacement.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
-	instances := []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-cli", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-tui", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-web", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
-		{InstanceID: "client-app", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-mobile", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "idle"},
+	fixture := newSchedulerConvergenceFixture(t, owner)
+	fixture.startServer(t, authenticator)
+	gotSession := readSnaplinkClientInstanceSessionView(t, fixture.server.Client(), fixture.server.URL, token)
+	gotResource := readSnaplinkClientInstanceResourceView(t, fixture.server.Client(), fixture.server.URL, token)
+	requestBody := schedulerConvergenceRequestBody(t)
+	preview := fixture.readPreview(t, token, requestBody)
+	fixture.assertConvergence(t, gotSession, gotResource, preview)
+	runRuntimeCLI := os.Getenv("FORGE_CLIENT_INSTANCE_SCHEDULER_PREVIEW_CLI_E2E") == "1"
+	runRuntimeTUI := os.Getenv("FORGE_CLIENT_INSTANCE_SCHEDULER_PREVIEW_TUI_E2E") == "1"
+	if runRuntimeCLI || runRuntimeTUI {
+		fixture.assertRuntimeClients(t, token, requestBody, runRuntimeCLI, runRuntimeTUI)
 	}
-	sessionView, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{Owner: owner, Instances: instances},
-	)
-	if err != nil {
-		t.Fatalf("observe paired session view: %v", err)
-	}
-	resourceView := fixtureClientInstanceResourceView(owner)
-	resourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), sessionView.Instances...)
-	if err := resourceView.Validate(); err != nil {
-		t.Fatalf("validate paired resource view: %v", err)
-	}
+	fixture.assertScopeBoundary(t, ssoClient, issuer, requestBody, runRuntimeCLI, runRuntimeTUI)
+	assertSchedulerConvergenceProductionClosed(t, authenticator, token, requestBody)
+}
+
+func newSchedulerConvergenceFixture(t *testing.T, owner deviceplacement.Owner) *schedulerConvergenceFixture {
+	t.Helper()
+	sessionSource, resourceSource := newPairedConvergenceSources(t, owner)
 
 	// The scheduler fixture is the same owner-scoped device/Runner pair shown
 	// by resourceView. Its policy image supplies the planning attributes that
@@ -87,7 +88,17 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerPreviewConvergenceE2EWhenCo
 			ConcurrencyLimit: 1, ActiveConcurrency: 0,
 		}},
 	}}
-	backend := &fakeConversationBackend{
+	backend := schedulerConvergenceBackend()
+	projectionInventorySource := schedulerConvergenceProjectionInventory(owner)
+	return &schedulerConvergenceFixture{
+		owner: owner, sessionSource: sessionSource, resourceSource: resourceSource,
+		inventorySource: inventorySource, policySource: policySource, backend: backend,
+		projectionInventorySource: projectionInventorySource,
+	}
+}
+
+func schedulerConvergenceBackend() *fakeConversationBackend {
+	return &fakeConversationBackend{
 		listPage: model.OwnedConversationPage{
 			Conversations: []model.OwnedConversationEntry{{
 				Conversation: model.Conversation{
@@ -105,8 +116,9 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerPreviewConvergenceE2EWhenCo
 			}},
 		},
 	}
-	sessionSource := &fixtureClientInstanceSessionViewSource{value: sessionView}
-	resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}
+}
+
+func schedulerConvergenceProjectionInventory(owner deviceplacement.Owner) *fixtureDeviceInventoryReadV2Source {
 	// The Runtime CLI's explicit --instance path performs a second strict
 	// inventory/resource convergence read before its planning-only POST. Keep
 	// that display image aligned with resourceView while the scheduler route
@@ -116,8 +128,13 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerPreviewConvergenceE2EWhenCo
 	projectionInventory.Devices[0].Device.SnapshotObservedAtMS = 100_000
 	projectionInventory.Devices[0].Device.LeaseExpiresAtMS = 200_000
 	projectionInventory.Devices[0].Device.GPUs = []deviceplacement.GPUDeclarationV2{}
-	projectionInventorySource := &fixtureDeviceInventoryReadV2Source{value: projectionInventory}
+	return &fixtureDeviceInventoryReadV2Source{value: projectionInventory}
+}
 
+func (fixture *schedulerConvergenceFixture) startServer(t *testing.T, authenticator *authn.Authenticator) {
+	t.Helper()
+	sessionSource, resourceSource := fixture.sessionSource, fixture.resourceSource
+	inventorySource, projectionInventorySource, policySource, backend := fixture.inventorySource, fixture.projectionInventorySource, fixture.policySource, fixture.backend
 	testRoutes := http.NewServeMux()
 	testRoutes.Handle(deviceInventoryReadCandidateV2Path,
 		newDeviceInventoryReadCandidateV2Routes(&deviceInventoryReadCandidateV2Config{
@@ -150,36 +167,11 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerPreviewConvergenceE2EWhenCo
 	})
 	server := httptest.NewServer(authenticator.Handler(recordedRoutes))
 	t.Cleanup(server.Close)
+	fixture.server, fixture.requestOrder = server, &requestOrder
+}
 
-	client := server.Client()
-	sessionResponse := snaplinkConversationRequest(t, client, server.URL, token,
-		http.MethodGet, clientInstanceSessionViewCandidatePath, "", "")
-	if sessionResponse.StatusCode != http.StatusOK {
-		t.Fatalf("paired session view status=%d body=%q", sessionResponse.StatusCode, readConversationClientBody(t, sessionResponse))
-	}
-	var gotSession deviceplacement.ClientInstanceSessionViewObservation
-	sessionBody := readConversationClientBody(t, sessionResponse)
-	if err := json.Unmarshal([]byte(sessionBody), &gotSession); err != nil {
-		t.Fatalf("decode paired session view: %v body=%q", err, sessionBody)
-	}
-	if err := gotSession.Validate(); err != nil {
-		t.Fatalf("validate paired session view: %v", err)
-	}
-
-	resourceResponse := snaplinkConversationRequest(t, client, server.URL, token,
-		http.MethodGet, clientInstanceResourceViewCandidatePath, "", "")
-	if resourceResponse.StatusCode != http.StatusOK {
-		t.Fatalf("paired resource view status=%d body=%q", resourceResponse.StatusCode, readConversationClientBody(t, resourceResponse))
-	}
-	var gotResource deviceplacement.ClientInstanceResourceViewObservation
-	resourceBody := readConversationClientBody(t, resourceResponse)
-	if err := json.Unmarshal([]byte(resourceBody), &gotResource); err != nil {
-		t.Fatalf("decode paired resource view: %v body=%q", err, resourceBody)
-	}
-	if err := gotResource.Validate(); err != nil {
-		t.Fatalf("validate paired resource view: %v", err)
-	}
-
+func schedulerConvergenceRequestBody(t *testing.T) []byte {
+	t.Helper()
 	requestBody, err := json.Marshal(schedulerSelectionPreviewRequest{
 		ConversationID: "conversation-a", RunID: "run-a", AttemptID: "attempt-a",
 		Requirements: deviceplacement.Requirements{
@@ -192,7 +184,13 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerPreviewConvergenceE2EWhenCo
 	if err != nil {
 		t.Fatal(err)
 	}
-	previewResponse := snaplinkConversationRequest(t, client, server.URL, token,
+	return requestBody
+}
+
+func (fixture *schedulerConvergenceFixture) readPreview(t *testing.T, token string, requestBody []byte) deviceplacement.SchedulerSelectionPreviewObservation {
+	t.Helper()
+	server := fixture.server
+	previewResponse := snaplinkConversationRequest(t, server.Client(), server.URL, token,
 		http.MethodPost, schedulerSelectionPreviewPath, "", string(requestBody))
 	if previewResponse.StatusCode != http.StatusOK {
 		t.Fatalf("paired scheduler preview status=%d body=%q", previewResponse.StatusCode, readConversationClientBody(t, previewResponse))
@@ -205,7 +203,14 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerPreviewConvergenceE2EWhenCo
 	if err := preview.Validate(); err != nil {
 		t.Fatalf("validate paired scheduler preview: %v", err)
 	}
-	if gotSession.Owner != owner || gotResource.Owner != owner || preview.Owner != owner ||
+	return preview
+}
+
+func (fixture *schedulerConvergenceFixture) assertConvergence(t *testing.T, gotSession deviceplacement.ClientInstanceSessionViewObservation, gotResource deviceplacement.ClientInstanceResourceViewObservation, preview deviceplacement.SchedulerSelectionPreviewObservation) {
+	t.Helper()
+	owner, sessionSource, resourceSource := fixture.owner, fixture.sessionSource, fixture.resourceSource
+	inventorySource, projectionInventorySource, policySource, backend := fixture.inventorySource, fixture.projectionInventorySource, fixture.policySource, fixture.backend
+	if gotSession.Owner != owner || gotResource.Owner != owner ||
 		sessionSource.calls != 1 || resourceSource.calls != 1 || inventorySource.calls != 1 || projectionInventorySource.calls != 0 || policySource.calls != 1 ||
 		sessionSource.owner != (model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
 		resourceSource.owner != (model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
@@ -228,97 +233,114 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerPreviewConvergenceE2EWhenCo
 		t.Fatalf("paired scheduler preview=%#v", preview)
 	}
 
+}
+
+func (fixture *schedulerConvergenceFixture) assertRuntimeClients(t *testing.T, token string, requestBody []byte, runRuntimeCLI, runRuntimeTUI bool) {
+	t.Helper()
 	// The direct HTTP proof above exercises the pair and planning endpoint. The
 	// separately opt-in Runtime CLI/TUI pass proves that the same real JWT can
 	// refresh the pair and inventory/resource image, select one instance locally,
 	// and reach the planning-only preview. The hidden instance must stop after
 	// exactly its two pair reads;
 	// no scheduler POST or Runner authority is enabled by this test.
-	runRuntimeCLI := os.Getenv("FORGE_CLIENT_INSTANCE_SCHEDULER_PREVIEW_CLI_E2E") == "1"
-	runRuntimeTUI := os.Getenv("FORGE_CLIENT_INSTANCE_SCHEDULER_PREVIEW_TUI_E2E") == "1"
-	if runRuntimeCLI || runRuntimeTUI {
-		configuredExecutable := os.Getenv("FORGE_RUNTIME_BIN")
-		if configuredExecutable == "" {
-			t.Fatal("set FORGE_RUNTIME_BIN for Runtime scheduler preview E2E")
-		}
-		executable, err := exec.LookPath(configuredExecutable)
-		if err != nil {
-			t.Fatalf("FORGE_RUNTIME_BIN must name a built forge-runtime executable available to the test: %v", err)
-		}
-		executable, err = filepath.Abs(executable)
-		if err != nil {
-			t.Fatalf("resolve forge-runtime executable path: %v", err)
-		}
-		inputPath := filepath.Join(t.TempDir(), "scheduler-selection-preview-request.json")
-		if err := os.WriteFile(inputPath, requestBody, 0o600); err != nil {
-			t.Fatalf("write scheduler preview input for Runtime clients: %v", err)
-		}
+	configuredExecutable := os.Getenv("FORGE_RUNTIME_BIN")
+	if configuredExecutable == "" {
+		t.Fatal("set FORGE_RUNTIME_BIN for Runtime scheduler preview E2E")
+	}
+	executable, err := exec.LookPath(configuredExecutable)
+	if err != nil {
+		t.Fatalf("FORGE_RUNTIME_BIN must name a built forge-runtime executable available to the test: %v", err)
+	}
+	executable, err = filepath.Abs(executable)
+	if err != nil {
+		t.Fatalf("resolve forge-runtime executable path: %v", err)
+	}
+	inputPath := filepath.Join(t.TempDir(), "scheduler-selection-preview-request.json")
+	if err := os.WriteFile(inputPath, requestBody, 0o600); err != nil {
+		t.Fatalf("write scheduler preview input for Runtime clients: %v", err)
+	}
+	if runRuntimeCLI {
+		fixture.assertRuntimeCLI(t, executable, token, inputPath)
+	}
+	if runRuntimeTUI {
+		fixture.assertRuntimeTUI(t, executable, token, inputPath)
+	}
+}
 
-		if runRuntimeCLI {
-			visibleStart := len(requestOrder)
-			visibleOutput, visibleStderr, visibleErr := runForgeRuntimeCLI(
-				t, executable, server.URL, token, t.TempDir(), "--json", "remote", "placement",
-				"scheduler-preview", "--input", inputPath, "--instance", "client-web",
-			)
-			if visibleErr != nil {
-				t.Fatalf("authenticated client-instance scheduler preview Runtime CLI failed: stderr=%q stdout=%q err=%v",
-					visibleStderr, visibleOutput, visibleErr)
-			}
-			var cliPreview deviceplacement.SchedulerSelectionPreviewObservation
-			if err := json.Unmarshal([]byte(visibleOutput), &cliPreview); err != nil {
-				t.Fatalf("decode client-instance scheduler preview Runtime CLI: %v stdout=%q", err, visibleOutput)
-			}
-			if err := cliPreview.Validate(); err != nil || cliPreview.Owner != owner ||
-				cliPreview.ConversationID != "conversation-a" || cliPreview.RunID != "run-a" ||
-				cliPreview.AttemptID != "attempt-a" || !cliPreview.SelectionAvailable ||
-				cliPreview.SelectedDeviceID == nil || *cliPreview.SelectedDeviceID != "device-a" ||
-				cliPreview.SelectedInstanceID == nil || *cliPreview.SelectedInstanceID != "runner-a" ||
-				!cliPreview.PreviewOnly || cliPreview.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
-				t.Fatalf("client-instance scheduler preview Runtime CLI=%#v err=%v", cliPreview, err)
-			}
-			assertSchedulerPreviewCLIRequestOrder(t, requestOrder[visibleStart:], true)
+func (fixture *schedulerConvergenceFixture) assertRuntimeCLI(t *testing.T, executable, token, inputPath string) {
+	t.Helper()
+	server, owner, requestOrder := fixture.server, fixture.owner, fixture.requestOrder
+	visibleStart := len(*requestOrder)
+	visibleOutput, visibleStderr, visibleErr := runForgeRuntimeCLI(
+		t, executable, server.URL, token, t.TempDir(), "--json", "remote", "placement",
+		"scheduler-preview", "--input", inputPath, "--instance", "client-web",
+	)
+	if visibleErr != nil {
+		t.Fatalf("authenticated client-instance scheduler preview Runtime CLI failed: stderr=%q stdout=%q err=%v",
+			visibleStderr, visibleOutput, visibleErr)
+	}
+	var cliPreview deviceplacement.SchedulerSelectionPreviewObservation
+	if err := json.Unmarshal([]byte(visibleOutput), &cliPreview); err != nil {
+		t.Fatalf("decode client-instance scheduler preview Runtime CLI: %v stdout=%q", err, visibleOutput)
+	}
+	if err := cliPreview.Validate(); err != nil || cliPreview.Owner != owner ||
+		cliPreview.ConversationID != "conversation-a" || cliPreview.RunID != "run-a" ||
+		cliPreview.AttemptID != "attempt-a" || !cliPreview.SelectionAvailable ||
+		cliPreview.SelectedDeviceID == nil || *cliPreview.SelectedDeviceID != "device-a" ||
+		cliPreview.SelectedInstanceID == nil || *cliPreview.SelectedInstanceID != "runner-a" ||
+		!cliPreview.PreviewOnly || cliPreview.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
+		t.Fatalf("client-instance scheduler preview Runtime CLI=%#v err=%v", cliPreview, err)
+	}
+	assertSchedulerPreviewCLIRequestOrder(t, (*requestOrder)[visibleStart:], true)
 
-			hiddenStart := len(requestOrder)
-			_, hiddenStderr, hiddenErr := runForgeRuntimeCLI(
-				t, executable, server.URL, token, t.TempDir(), "--json", "remote", "placement",
-				"scheduler-preview", "--input", inputPath, "--instance", "client-tui",
-			)
-			if hiddenErr == nil || !strings.Contains(hiddenStderr, "no scheduler-selection request was sent") {
-				t.Fatalf("hidden client-instance scheduler preview Runtime CLI was not rejected before POST: stderr=%q err=%v",
-					hiddenStderr, hiddenErr)
-			}
-			assertSchedulerPreviewCLIRequestOrder(t, requestOrder[hiddenStart:], false)
-		}
+	hiddenStart := len(*requestOrder)
+	_, hiddenStderr, hiddenErr := runForgeRuntimeCLI(
+		t, executable, server.URL, token, t.TempDir(), "--json", "remote", "placement",
+		"scheduler-preview", "--input", inputPath, "--instance", "client-tui",
+	)
+	if hiddenErr == nil || !strings.Contains(hiddenStderr, "no scheduler-selection request was sent") {
+		t.Fatalf("hidden client-instance scheduler preview Runtime CLI was not rejected before POST: stderr=%q err=%v",
+			hiddenStderr, hiddenErr)
+	}
+	assertSchedulerPreviewCLIRequestOrder(t, (*requestOrder)[hiddenStart:], false)
+}
 
-		if runRuntimeTUI {
-			visibleStart := len(requestOrder)
-			visibleOutput := runForgeRuntimeClientInstanceSchedulerSelectionPreviewTUI(
-				t, executable, server.URL, token, inputPath, "client-web",
-			)
-			for _, want := range []string{
-				"scheduler selection preview [forge.scheduler-selection-preview/v1]",
-				"conversation=conversation-a run=run-a attempt=attempt-a",
-				"selected=device-a/runner-a reason=first_sorted_eligible_candidate",
-				"preview_only=true authority: placement_selected=false reservation_created=false lease_issued=false execution_authorized=false dispatch_performed=false audit_published=false",
-			} {
-				if !strings.Contains(visibleOutput, want) {
-					t.Fatalf("visible client-instance TUI output omitted %q: %q", want, visibleOutput)
-				}
-			}
-			assertSchedulerPreviewClientInstanceRequestOrder(t, requestOrder[visibleStart:], true)
-
-			hiddenStart := len(requestOrder)
-			hiddenOutput := runForgeRuntimeClientInstanceSchedulerSelectionPreviewTUI(
-				t, executable, server.URL, token, inputPath, "client-tui",
-			)
-			if !strings.Contains(hiddenOutput, "conversation \"conversation-a\" is not declared for instance \"client-tui\"") ||
-				!strings.Contains(hiddenOutput, "No request was sent") {
-				t.Fatalf("hidden client-instance TUI did not fail closed: %q", hiddenOutput)
-			}
-			assertSchedulerPreviewClientInstanceRequestOrder(t, requestOrder[hiddenStart:], false)
+func (fixture *schedulerConvergenceFixture) assertRuntimeTUI(t *testing.T, executable, token, inputPath string) {
+	t.Helper()
+	server, requestOrder := fixture.server, fixture.requestOrder
+	visibleStart := len(*requestOrder)
+	visibleOutput := runForgeRuntimeClientInstanceSchedulerSelectionPreviewTUI(
+		t, executable, server.URL, token, inputPath, "client-web",
+	)
+	for _, want := range []string{
+		"scheduler selection preview [forge.scheduler-selection-preview/v1]",
+		"conversation=conversation-a run=run-a attempt=attempt-a",
+		"selected=device-a/runner-a reason=first_sorted_eligible_candidate",
+		"preview_only=true authority: placement_selected=false reservation_created=false lease_issued=false execution_authorized=false dispatch_performed=false audit_published=false",
+	} {
+		if !strings.Contains(visibleOutput, want) {
+			t.Fatalf("visible client-instance TUI output omitted %q: %q", want, visibleOutput)
 		}
 	}
+	assertSchedulerPreviewClientInstanceRequestOrder(t, (*requestOrder)[visibleStart:], true)
 
+	hiddenStart := len(*requestOrder)
+	hiddenOutput := runForgeRuntimeClientInstanceSchedulerSelectionPreviewTUI(
+		t, executable, server.URL, token, inputPath, "client-tui",
+	)
+	if !strings.Contains(hiddenOutput, "conversation \"conversation-a\" is not declared for instance \"client-tui\"") ||
+		!strings.Contains(hiddenOutput, "No request was sent") {
+		t.Fatalf("hidden client-instance TUI did not fail closed: %q", hiddenOutput)
+	}
+	assertSchedulerPreviewClientInstanceRequestOrder(t, (*requestOrder)[hiddenStart:], false)
+}
+
+func (fixture *schedulerConvergenceFixture) assertScopeBoundary(t *testing.T, ssoClient *http.Client, issuer string, requestBody []byte, runRuntimeCLI, runRuntimeTUI bool) {
+	t.Helper()
+	server := fixture.server
+	client := server.Client()
+	sessionSource, resourceSource := fixture.sessionSource, fixture.resourceSource
+	inventorySource, projectionInventorySource, policySource, backend := fixture.inventorySource, fixture.projectionInventorySource, fixture.policySource, fixture.backend
 	// Device observation access alone cannot invoke the planning endpoint. The
 	// scope middleware rejects the request before the Run, inventory, or policy
 	// sources are touched.
@@ -361,6 +383,10 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerPreviewConvergenceE2EWhenCo
 			sessionSource.calls, resourceSource.calls, projectionInventorySource.calls, inventorySource.calls, policySource.calls, backend.runCalls)
 	}
 
+}
+
+func assertSchedulerConvergenceProductionClosed(t *testing.T, authenticator *authn.Authenticator, token string, requestBody []byte) {
+	t.Helper()
 	// The ordinary production constructor remains closed for the preview path,
 	// even when presented with the full-scope real Snaplink JWT.
 	production := httptest.NewServer(authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil)))

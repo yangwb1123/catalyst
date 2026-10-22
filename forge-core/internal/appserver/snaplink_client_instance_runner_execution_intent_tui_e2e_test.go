@@ -22,7 +22,6 @@ import (
 
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceRunnerExecutionIntentTUIConvergenceE2EWhenConfigured(t *testing.T) {
@@ -42,64 +41,13 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerExecutionIntentTUIConvergenceE
 		t.Fatalf("resolve forge-runtime executable path: %v", err)
 	}
 
-	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
-	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	issuer, _, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
 	owner := deviceplacement.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
-	instances, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{
-			Owner: owner,
-			Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-				{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "idle"},
-			},
-		},
-	)
-	if err != nil {
-		t.Fatalf("observe client-instance session view: %v", err)
-	}
-	resourceView := fixtureClientInstanceResourceView(owner)
-	resourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), instances.Instances...)
-	if err := resourceView.Validate(); err != nil {
-		t.Fatalf("validate paired resource view: %v", err)
-	}
-
-	// Align the read-only v2 inventory with the resource view so the TUI's
-	// local inventory/resource guard can prove one snapshot before the POST.
-	inventory := fixtureDeviceInventoryReadV2Value(owner)
-	inventory.Devices[0].Device.ReservationState = "none"
-	inventory.Devices[0].Device.SnapshotObservedAtMS = resourceView.Devices[0].ObservedAtMS
-	inventory.Devices[0].Device.AvailableCPUCores = resourceView.Devices[0].AvailableCPUCores
-	inventory.Devices[0].Device.AvailableMemoryBytes = resourceView.Devices[0].AvailableMemoryBytes
-	inventory.Devices[0].Device.AvailableStorage = resourceView.Devices[0].AvailableStorageBytes
-	inventory.Devices[0].Device.GPUs = make([]deviceplacement.GPUDeclarationV2, 0)
-	inventorySource := &fixtureDeviceInventoryReadV2Source{value: inventory}
-	sessionSource := &fixtureClientInstanceSessionViewSource{value: instances}
-	resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}
-
-	backend := &fakeConversationBackend{
-		listPage: model.OwnedConversationPage{
-			Conversations: []model.OwnedConversationEntry{{
-				Conversation: model.Conversation{
-					ID: "conversation-001", Scope: model.ConversationScope{Kind: "global"},
-					Title: "TUI execution-intent fixture", CreatedAtMS: 1, UpdatedAtMS: 1,
-				},
-				AggregateVersion: 1,
-			}},
-		},
-	}
+	sessionSource, resourceSource, inventorySource := newRunnerTUIProjectionSources(t, owner)
+	backend := runnerTUIConversationBackend("TUI execution-intent fixture")
 	request := runnerExecutionIntentPreviewRequest(owner, "conversation-001", "run-001")
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -111,38 +59,20 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerExecutionIntentTUIConvergenceE
 	}
 
 	intentPath := "/api/v1/conversations/conversation-001/runs/run-001/runner-execution-intent/preview"
-	base := newAuthenticatedSessionRoutesWithObservationCandidatesBackend(backend, nil)
-	testRoutes := http.NewServeMux()
-	testRoutes.Handle(clientInstanceSessionViewCandidatePath,
-		newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
-			Enabled: true, Source: sessionSource,
-		}))
-	testRoutes.Handle(clientInstanceResourceViewCandidatePath,
-		newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
-			Enabled: true, Source: resourceSource,
-		}))
-	testRoutes.Handle(deviceInventoryReadCandidateV2Path,
-		newDeviceInventoryReadCandidateV2Routes(&deviceInventoryReadCandidateV2Config{
-			Enabled: true, Source: inventorySource,
-		}))
-	testRoutes.Handle(intentPath, newRunnerExecutionIntentPreviewRoutes())
-	var requestOrder []string
-	recordedRoutes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requestOrder = append(requestOrder, r.Method+" "+r.URL.EscapedPath())
-		switch r.URL.EscapedPath() {
-		case clientInstanceSessionViewCandidatePath, clientInstanceResourceViewCandidatePath,
-			deviceInventoryReadCandidateV2Path, intentPath:
-			testRoutes.ServeHTTP(w, r)
-		default:
-			base.ServeHTTP(w, r)
-		}
-	})
-	server := httptest.NewServer(authenticator.Handler(recordedRoutes))
-	t.Cleanup(server.Close)
+	server, requestOrder := newRunnerTUIConvergenceServer(t, authenticator, backend, sessionSource, resourceSource, inventorySource, intentPath, newRunnerExecutionIntentPreviewRoutes())
+	assertExecutionIntentTUIVisible(t, executable, server.URL, token, inputPath, intentPath, requestOrder)
+	assertExecutionIntentTUIHidden(t, executable, server.URL, token, inputPath, intentPath, requestOrder)
+	if sessionSource.calls != 2 || resourceSource.calls != 3 || inventorySource.calls != 3 {
+		t.Fatalf("TUI did not re-read owner projections for visible and hidden runs: session=%d resource=%d inventory=%d", sessionSource.calls, resourceSource.calls, inventorySource.calls)
+	}
+	assertExecutionIntentTUIProductionClosed(t, authenticator, token, intentPath, body)
+}
 
-	visibleStart := len(requestOrder)
+func assertExecutionIntentTUIVisible(t *testing.T, executable, apiURL, token, inputPath, intentPath string, order *[]string) {
+	t.Helper()
+	visibleStart := len(*order)
 	visibleOutput := runForgeRuntimeClientInstanceExecutionIntentTUI(
-		t, executable, server.URL, token, inputPath, "client-tui-001",
+		t, executable, apiURL, token, inputPath, "client-tui-001",
 	)
 	for _, want := range []string{
 		"remote Runner execution intent preview",
@@ -153,7 +83,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerExecutionIntentTUIConvergenceE
 			t.Fatalf("visible TUI output omitted %q: %q", want, visibleOutput)
 		}
 	}
-	visibleRequests := requestOrder[visibleStart:]
+	visibleRequests := (*order)[visibleStart:]
 	wantVisible := []string{
 		http.MethodGet + " " + conversationCollectionPath,
 		http.MethodGet + " " + deviceInventoryReadCandidateV2Path,
@@ -165,27 +95,31 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerExecutionIntentTUIConvergenceE
 	}
 	assertExecutionIntentTUIRequestSuffix(t, visibleRequests, wantVisible)
 
+}
+
+func assertExecutionIntentTUIHidden(t *testing.T, executable, apiURL, token, inputPath, intentPath string, order *[]string) {
+	t.Helper()
 	// The Web projection hides the selected Conversation. The real TUI must
 	// stop locally after the same authenticated reads and emit no candidate
 	// POST. This also exercises the selected-session check after filtering.
-	hiddenStart := len(requestOrder)
+	hiddenStart := len(*order)
 	hiddenOutput := runForgeRuntimeClientInstanceExecutionIntentTUI(
-		t, executable, server.URL, token, inputPath, "client-web-001",
+		t, executable, apiURL, token, inputPath, "client-web-001",
 	)
 	if !strings.Contains(hiddenOutput, "requires the selected session to match conversation conversation-001") &&
 		!strings.Contains(hiddenOutput, "no Runner execution-intent request was sent") {
 		t.Fatalf("hidden TUI projection did not fail closed: %q", hiddenOutput)
 	}
-	hiddenRequests := requestOrder[hiddenStart:]
+	hiddenRequests := (*order)[hiddenStart:]
 	for _, request := range hiddenRequests {
 		if request == http.MethodPost+" "+intentPath {
 			t.Fatalf("hidden TUI projection escaped before-POST guard: %#v", hiddenRequests)
 		}
 	}
-	if sessionSource.calls != 2 || resourceSource.calls != 3 || inventorySource.calls != 3 {
-		t.Fatalf("TUI did not re-read owner projections for visible and hidden runs: session=%d resource=%d inventory=%d", sessionSource.calls, resourceSource.calls, inventorySource.calls)
-	}
+}
 
+func assertExecutionIntentTUIProductionClosed(t *testing.T, authenticator *authn.Authenticator, token, intentPath string, body []byte) {
+	t.Helper()
 	// The ordinary production constructor remains closed for this candidate.
 	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
 	productionRequest := httptest.NewRequest(http.MethodPost, intentPath, strings.NewReader(string(body)))

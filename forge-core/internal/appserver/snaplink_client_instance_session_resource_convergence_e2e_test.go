@@ -22,6 +22,31 @@ func TestSnaplinkAuthenticatedClientInstanceSessionResourceConvergenceE2EWhenCon
 		t.Skip("set FORGE_CLIENT_INSTANCE_SESSION_RESOURCE_CONVERGENCE_E2E=1 for paired client-instance E2E")
 	}
 
+	issuer, ssoClient, token, authenticator := newSnaplinkConvergenceIdentity(t)
+	owner := deviceplacement.Owner{
+		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
+	}
+	sessionSource, resourceSource := newPairedConvergenceSources(t, owner)
+	testRoutes := http.NewServeMux()
+	testRoutes.Handle(clientInstanceSessionViewCandidatePath,
+		newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
+			Enabled: true, Source: sessionSource,
+		}))
+	testRoutes.Handle(clientInstanceResourceViewCandidatePath,
+		newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
+			Enabled: true, Source: resourceSource,
+		}))
+	server := httptest.NewServer(authenticator.Handler(testRoutes))
+	t.Cleanup(server.Close)
+	gotSession := readSnaplinkClientInstanceSessionView(t, server.Client(), server.URL, token)
+	gotResource := readSnaplinkClientInstanceResourceView(t, server.Client(), server.URL, token)
+	assertSessionResourceConvergence(t, owner, gotSession, gotResource, sessionSource, resourceSource)
+	assertSessionResourceScopeBoundary(t, ssoClient, issuer, server, sessionSource, resourceSource)
+	assertSessionResourceProductionClosed(t, authenticator, token)
+}
+
+func newSnaplinkConvergenceIdentity(t *testing.T) (string, *http.Client, string, *authn.Authenticator) {
+	t.Helper()
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
 	authenticator, err := authn.New(authn.Config{
@@ -34,17 +59,12 @@ func TestSnaplinkAuthenticatedClientInstanceSessionResourceConvergenceE2EWhenCon
 		t.Fatal(err)
 	}
 	t.Cleanup(authenticator.Close)
+	return issuer, ssoClient, token, authenticator
+}
 
-	owner := deviceplacement.Owner{
-		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
-	}
-	instances := []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-cli", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-tui", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-web", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
-		{InstanceID: "client-app", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-mobile", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "idle"},
-	}
+func newPairedConvergenceSources(t *testing.T, owner deviceplacement.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource) {
+	t.Helper()
+	instances := pairedConvergenceInstances()
 	sessionView, err := deviceplacement.ObserveClientInstanceSessionView(
 		deviceplacement.ClientInstanceSessionViewRequest{Owner: owner, Instances: instances},
 	)
@@ -56,52 +76,21 @@ func TestSnaplinkAuthenticatedClientInstanceSessionResourceConvergenceE2EWhenCon
 	if err := resourceView.Validate(); err != nil {
 		t.Fatalf("validate paired resource view: %v", err)
 	}
-	sessionSource := &fixtureClientInstanceSessionViewSource{value: sessionView}
-	resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}
+	return &fixtureClientInstanceSessionViewSource{value: sessionView}, &fixtureClientInstanceResourceViewSource{value: resourceView}
+}
 
-	testRoutes := http.NewServeMux()
-	testRoutes.Handle(clientInstanceSessionViewCandidatePath,
-		newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
-			Enabled: true,
-			Source:  sessionSource,
-		}))
-	testRoutes.Handle(clientInstanceResourceViewCandidatePath,
-		newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
-			Enabled: true,
-			Source:  resourceSource,
-		}))
-	server := httptest.NewServer(authenticator.Handler(testRoutes))
-	t.Cleanup(server.Close)
+func pairedConvergenceInstances() []deviceplacement.ClientInstanceSessionViewInstance {
+	return []deviceplacement.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-cli", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-tui", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-web", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
+		{InstanceID: "client-app", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-mobile", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "idle"},
+	}
+}
 
-	client := server.Client()
-	sessionResponse := snaplinkConversationRequest(t, client, server.URL, token,
-		http.MethodGet, clientInstanceSessionViewCandidatePath, "", "")
-	if sessionResponse.StatusCode != http.StatusOK {
-		t.Fatalf("paired session view status=%d body=%q", sessionResponse.StatusCode, readConversationClientBody(t, sessionResponse))
-	}
-	var gotSession deviceplacement.ClientInstanceSessionViewObservation
-	sessionBody := readConversationClientBody(t, sessionResponse)
-	if err := json.Unmarshal([]byte(sessionBody), &gotSession); err != nil {
-		t.Fatalf("decode paired session view: %v body=%q", err, sessionBody)
-	}
-	if err := gotSession.Validate(); err != nil {
-		t.Fatalf("validate paired session view: %v", err)
-	}
-
-	resourceResponse := snaplinkConversationRequest(t, client, server.URL, token,
-		http.MethodGet, clientInstanceResourceViewCandidatePath, "", "")
-	if resourceResponse.StatusCode != http.StatusOK {
-		t.Fatalf("paired resource view status=%d body=%q", resourceResponse.StatusCode, readConversationClientBody(t, resourceResponse))
-	}
-	var gotResource deviceplacement.ClientInstanceResourceViewObservation
-	resourceBody := readConversationClientBody(t, resourceResponse)
-	if err := json.Unmarshal([]byte(resourceBody), &gotResource); err != nil {
-		t.Fatalf("decode paired resource view: %v body=%q", err, resourceBody)
-	}
-	if err := gotResource.Validate(); err != nil {
-		t.Fatalf("validate paired resource view: %v", err)
-	}
-
+func assertSessionResourceConvergence(t *testing.T, owner deviceplacement.Owner, gotSession deviceplacement.ClientInstanceSessionViewObservation, gotResource deviceplacement.ClientInstanceResourceViewObservation, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource) {
+	t.Helper()
 	if gotSession.Owner != owner || gotResource.Owner != owner ||
 		sessionSource.calls != 1 || resourceSource.calls != 1 ||
 		sessionSource.owner.Issuer != owner.Issuer || sessionSource.owner.Subject != owner.Subject || sessionSource.owner.TenantID != owner.TenantID ||
@@ -125,6 +114,11 @@ func TestSnaplinkAuthenticatedClientInstanceSessionResourceConvergenceE2EWhenCon
 		t.Fatalf("paired resource devices=%#v", gotResource.Devices)
 	}
 
+}
+
+func assertSessionResourceScopeBoundary(t *testing.T, ssoClient *http.Client, issuer string, server *httptest.Server, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource) {
+	t.Helper()
+	client := server.Client()
 	// Conversation read access is intentionally insufficient for the resource
 	// projection.  The same owner may still read the session metadata, while
 	// the device observation route must fail at its separate device scope gate.
@@ -149,6 +143,10 @@ func TestSnaplinkAuthenticatedClientInstanceSessionResourceConvergenceE2EWhenCon
 		t.Fatalf("under-scoped projection source calls session=%d resource=%d; resource source must not run", sessionSource.calls, resourceSource.calls)
 	}
 
+}
+
+func assertSessionResourceProductionClosed(t *testing.T, authenticator *authn.Authenticator, token string) {
+	t.Helper()
 	// The ordinary production constructor remains closed even for the
 	// full-scope token.  The pair above is mounted only on the test mux.
 	production := httptest.NewServer(authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil)))

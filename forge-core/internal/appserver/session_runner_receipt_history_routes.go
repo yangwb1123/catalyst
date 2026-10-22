@@ -60,6 +60,10 @@ func serveSessionRunnerReceiptHistoryPreview(w http.ResponseWriter, r *http.Requ
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner receipt history is invalid")
 		return
 	}
+	writeSessionRunnerReceiptHistoryPreview(w, r, input)
+}
+
+func writeSessionRunnerReceiptHistoryPreview(w http.ResponseWriter, r *http.Request, input deviceplacement.SessionRunnerReceiptHistoryObservation) {
 	derived, err := deviceplacement.ObserveSessionRunnerReceiptHistory(deviceplacement.SessionRunnerReceiptHistoryRequest{
 		Owner: input.Owner, ConversationID: input.ConversationID, PromptID: input.PromptID,
 		RunID: input.RunID, Receipts: input.Receipts,

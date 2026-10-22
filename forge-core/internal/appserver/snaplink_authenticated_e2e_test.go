@@ -33,6 +33,40 @@ const (
 )
 
 func TestSnaplinkAuthenticatedConversationOwnerParity(t *testing.T) {
+	ssoHTTP, issuer := newSnaplinkOwnerParityIssuer(t)
+	ssoClient := ssoHTTP.Client()
+	tokenA := snaplinkForgeLogin(t, ssoClient, issuer, "forge-console")
+	tokenB := snaplinkForgeLogin(t, ssoClient, issuer, "forge-cli")
+	if tokenA == tokenB {
+		t.Fatal("independent Snaplink clients returned identical access tokens")
+	}
+	authenticator, err := authn.New(authn.Config{
+		Issuer:              issuer,
+		Audience:            snaplinkForgeTestAudience,
+		JWKSURL:             issuer + "/.well-known/jwks.json",
+		ExpectedTenantID:    snaplinkForgeTestTenant,
+		ExpectedSubjectID:   snaplinkForgeTestUser,
+		JWKSHTTPClient:      ssoClient,
+		JWKSRefreshInterval: 24 * time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(authenticator.Close)
+	backend := &fakeConversationBackend{
+		appendPrompt: model.ConversationPrompt{
+			ID: "snaplink-prompt", ConversationID: "snaplink-conversation",
+			Role: "user", Content: "prompt from Snaplink-authenticated client", CreatedAtMS: 2,
+		},
+		appendAggVer: 2,
+	}
+	forgeHTTP := httptest.NewServer(authenticator.Handler(newConversationRoutesWithBackend(backend)))
+	t.Cleanup(forgeHTTP.Close)
+	assertSnaplinkConversationOwnerParity(t, forgeHTTP, tokenA, tokenB, issuer, backend)
+}
+
+func newSnaplinkOwnerParityIssuer(t *testing.T) (*httptest.Server, string) {
+	t.Helper()
 	ctx := context.Background()
 	// Allocate the listener before constructing Snaplink so its configured
 	// issuer and the `iss` claim are the same HTTPS origin that serves JWKS.
@@ -46,23 +80,7 @@ func TestSnaplinkAuthenticatedConversationOwnerParity(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	clients := defaultimpl.NewMemoryClientStore()
-	forgeScopes := []string{"openid", "profile", "forge:conversations:read", "forge:conversations:write", deviceInventoryReadCandidateScope, devicePlacementRegistryCandidateScope, lifecycleRegistryCandidateReadScope, schedulerSelectionLeaseScope}
-	for _, clientID := range []string{"forge-console", "forge-cli"} {
-		clients.AddSeed(&sso.Client{
-			ID:                      clientID,
-			Name:                    clientID,
-			TenantID:                snaplinkForgeTestTenant,
-			SubjectType:             "public",
-			AllowedScopes:           forgeScopes,
-			AllowedResources:        []string{snaplinkForgeTestAudience},
-			AllowedAuthenticators:   []string{"password"},
-			TokenStrategy:           "jwt",
-			Active:                  true,
-			TokenEndpointAuthMethod: "none",
-			SkipConsent:             true,
-		})
-	}
+	clients := newSnaplinkOwnerParityClients()
 	password := authenticators.NewPasswordAuthenticator(authenticators.PasswordVerifierFunc(
 		func(_ context.Context, username, supplied string) (*sso.AuthResult, error) {
 			if username != "snaplink-forge-user" || supplied != snaplinkForgeTestPassword {
@@ -87,38 +105,25 @@ func TestSnaplinkAuthenticatedConversationOwnerParity(t *testing.T) {
 	ssoHTTP.Config.Handler = snaplink.Handler()
 	ssoHTTP.StartTLS()
 	t.Cleanup(ssoHTTP.Close)
+	return ssoHTTP, issuer
+}
 
-	ssoClient := ssoHTTP.Client()
-	tokenA := snaplinkForgeLogin(t, ssoClient, issuer, "forge-console")
-	tokenB := snaplinkForgeLogin(t, ssoClient, issuer, "forge-cli")
-	if tokenA == tokenB {
-		t.Fatal("independent Snaplink clients returned identical access tokens")
+func newSnaplinkOwnerParityClients() *defaultimpl.MemoryClientStore {
+	clients := defaultimpl.NewMemoryClientStore()
+	forgeScopes := []string{"openid", "profile", "forge:conversations:read", "forge:conversations:write", deviceInventoryReadCandidateScope, devicePlacementRegistryCandidateScope, lifecycleRegistryCandidateReadScope, schedulerSelectionLeaseScope}
+	for _, clientID := range []string{"forge-console", "forge-cli"} {
+		clients.AddSeed(&sso.Client{
+			ID: clientID, Name: clientID, TenantID: snaplinkForgeTestTenant, SubjectType: "public",
+			AllowedScopes: forgeScopes, AllowedResources: []string{snaplinkForgeTestAudience},
+			AllowedAuthenticators: []string{"password"}, TokenStrategy: "jwt", Active: true,
+			TokenEndpointAuthMethod: "none", SkipConsent: true,
+		})
 	}
+	return clients
+}
 
-	authenticator, err := authn.New(authn.Config{
-		Issuer:              issuer,
-		Audience:            snaplinkForgeTestAudience,
-		JWKSURL:             issuer + "/.well-known/jwks.json",
-		ExpectedTenantID:    snaplinkForgeTestTenant,
-		ExpectedSubjectID:   snaplinkForgeTestUser,
-		JWKSHTTPClient:      ssoClient,
-		JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
-
-	backend := &fakeConversationBackend{
-		appendPrompt: model.ConversationPrompt{
-			ID: "snaplink-prompt", ConversationID: "snaplink-conversation",
-			Role: "user", Content: "prompt from Snaplink-authenticated client", CreatedAtMS: 2,
-		},
-		appendAggVer: 2,
-	}
-	forgeHTTP := httptest.NewServer(authenticator.Handler(newConversationRoutesWithBackend(backend)))
-	t.Cleanup(forgeHTTP.Close)
-
+func assertSnaplinkConversationOwnerParity(t *testing.T, forgeHTTP *httptest.Server, tokenA, tokenB, issuer string, backend *fakeConversationBackend) {
+	t.Helper()
 	created := snaplinkConversationRequest(t, forgeHTTP.Client(), forgeHTTP.URL, tokenA,
 		http.MethodPost, conversationCollectionPath, "create-snaplink-conversation",
 		`{"scope":{"kind":"global"},"title":"Snaplink owner"}`)

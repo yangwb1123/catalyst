@@ -57,6 +57,10 @@ func serveSessionDeviceObservationPreview(w http.ResponseWriter, r *http.Request
 		return
 	}
 	declaredOwner := deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
+	writeSessionDeviceObservationPreview(w, r, request, declaredOwner, conversationID, runID)
+}
+
+func writeSessionDeviceObservationPreview(w http.ResponseWriter, r *http.Request, request deviceplacement.SessionPlacementObservationRequest, declaredOwner deviceplacement.Owner, conversationID, runID string) {
 	if !sameSessionPlacementDevices(request) {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_binding", "placement devices must match the candidate declarations")
 		return
@@ -101,6 +105,10 @@ func serveSessionDeviceObservationPreview(w http.ResponseWriter, r *http.Request
 		ResourceSummary:      summary,
 		Authority:            deviceplacement.SessionPlacementAuthority{},
 	}
+	writeSessionDeviceObservationEnvelope(w, r, envelope)
+}
+
+func writeSessionDeviceObservationEnvelope(w http.ResponseWriter, r *http.Request, envelope deviceplacement.SessionDeviceObservation) {
 	if err := deviceplacement.ValidateSessionDeviceObservation(envelope); err != nil {
 		writeConversationError(w, r, http.StatusInternalServerError, "internal_error", "device observation could not be validated")
 		return

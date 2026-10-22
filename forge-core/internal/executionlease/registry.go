@@ -177,77 +177,14 @@ func Claim(
 			return nil, RegistryEntry{}, false, ErrIdempotencyConflict
 		}
 	}
-	if len(candidates) == 0 {
-		return nil, RegistryEntry{}, false, ErrNoEligibleTarget
-	}
-	for _, candidate := range candidates {
-		if !validCandidate(candidate) {
-			return nil, RegistryEntry{}, false, ErrInvalidClaimRequest
-		}
-	}
-	sorted := append([]ClaimCandidate(nil), candidates...)
-	sort.Slice(sorted, func(left, right int) bool {
-		if sorted[left].DeviceID == sorted[right].DeviceID {
-			return sorted[left].InstanceID < sorted[right].InstanceID
-		}
-		return sorted[left].DeviceID < sorted[right].DeviceID
-	})
-	for index := 1; index < len(sorted); index++ {
-		if sorted[index-1].DeviceID == sorted[index].DeviceID && sorted[index-1].InstanceID == sorted[index].InstanceID {
-			return nil, RegistryEntry{}, false, ErrInvalidClaimRequest
-		}
-	}
-	if strings.TrimSpace(fencingToken) == "" {
-		return nil, RegistryEntry{}, false, ErrTokenRequired
-	}
-	if err := validateToken(fencingToken); err != nil {
+	sorted, err := claimCandidates(candidates)
+	if err != nil {
 		return nil, RegistryEntry{}, false, err
 	}
-	for _, candidate := range sorted {
-		targetID := candidate.InstanceID
-		occupied := false
-		nextEpoch := uint64(1)
-		for _, prior := range entries {
-			if prior.InstanceID != targetID {
-				continue
-			}
-			if prior.Grant.Epoch == math.MaxUint64 {
-				return nil, RegistryEntry{}, false, ErrInvalidRegistry
-			}
-			if prior.Grant.Epoch >= nextEpoch {
-				nextEpoch = prior.Grant.Epoch + 1
-			}
-			if prior.IsActive(request.IssuedAtMS) {
-				occupied = true
-			}
-		}
-		if occupied {
-			continue
-		}
-		grant, issueErr := Issue(request.AttemptID, targetID, nextEpoch, fencingToken, request.IssuedAtMS, request.TTLMS)
-		if issueErr != nil {
-			return nil, RegistryEntry{}, false, issueErr
-		}
-		claimed := RegistryEntry{
-			ConversationID: request.ConversationID, RunID: request.RunID,
-			AttemptID: request.AttemptID, IdempotencyKey: request.IdempotencyKey,
-			RequestSHA256: request.RequestSHA256, DeviceID: candidate.DeviceID,
-			InstanceID: candidate.InstanceID, Revision: candidate.Revision,
-			Generation: candidate.Generation, HeartbeatSequence: candidate.HeartbeatSequence,
-			Grant: grant,
-		}
-		if err := claimed.Validate(); err != nil {
-			return nil, RegistryEntry{}, false, err
-		}
-		if len(entries) >= maxRegistryEntries {
-			return nil, RegistryEntry{}, false, ErrInvalidRegistry
-		}
-		replacement := cloneEntries(entries)
-		replacement = append(replacement, claimed)
-		sortEntries(replacement)
-		return replacement, claimed, false, nil
+	if err := requireFencingToken(fencingToken); err != nil {
+		return nil, RegistryEntry{}, false, err
 	}
-	return nil, RegistryEntry{}, false, ErrTargetReserved
+	return claimTarget(entries, request, sorted, fencingToken)
 }
 
 // Renew atomically computes one replacement lease entry from a caller-held
@@ -265,9 +202,6 @@ func Renew(
 	if len(entries) > maxRegistryEntries {
 		return nil, RegistryEntry{}, false, ErrInvalidRegistry
 	}
-	var current RegistryEntry
-	foundCurrent := false
-	highestEpoch := uint64(0)
 	for _, prior := range entries {
 		if err := prior.Validate(); err != nil {
 			return nil, RegistryEntry{}, false, err
@@ -283,46 +217,13 @@ func Renew(
 		if prior.ReleaseIdempotencyKey == request.IdempotencyKey {
 			return nil, RegistryEntry{}, false, ErrIdempotencyConflict
 		}
-		if prior.InstanceID == request.Proof.TargetID && prior.Grant.Epoch > highestEpoch {
-			highestEpoch = prior.Grant.Epoch
-		}
-		if prior.ConversationID == request.ConversationID && prior.RunID == request.RunID &&
-			prior.AttemptID == request.AttemptID && prior.Grant.Proof() == request.Proof {
-			current = prior
-			foundCurrent = true
-		}
 	}
-	if !foundCurrent {
-		return nil, RegistryEntry{}, false, ErrLeaseNotFound
-	}
-	if highestEpoch > request.Proof.Epoch {
-		return nil, RegistryEntry{}, false, ErrLeaseStale
-	}
-	if current.ReleasedAtMS != 0 {
-		return nil, RegistryEntry{}, false, ErrLeaseReleased
-	}
-	if !current.Grant.IsActive(request.IssuedAtMS) {
-		return nil, RegistryEntry{}, false, ErrLeaseExpired
-	}
-	if strings.TrimSpace(fencingToken) == "" {
-		return nil, RegistryEntry{}, false, ErrTokenRequired
-	}
-	if err := validateToken(fencingToken); err != nil {
-		return nil, RegistryEntry{}, false, err
-	}
-	grant, err := current.Grant.Renew(request.IssuedAtMS, fencingToken, request.TTLMS)
+	current, err := renewableHolder(entries, request)
 	if err != nil {
 		return nil, RegistryEntry{}, false, err
 	}
-	renewed := RegistryEntry{
-		ConversationID: request.ConversationID, RunID: request.RunID,
-		AttemptID: request.AttemptID, IdempotencyKey: request.IdempotencyKey,
-		RequestSHA256: request.RequestSHA256, DeviceID: current.DeviceID,
-		InstanceID: current.InstanceID, Revision: current.Revision,
-		Generation: current.Generation, HeartbeatSequence: current.HeartbeatSequence,
-		Grant: grant,
-	}
-	if err := renewed.Validate(); err != nil {
+	renewed, err := renewedEntry(current, request, fencingToken)
+	if err != nil {
 		return nil, RegistryEntry{}, false, err
 	}
 	if len(entries) >= maxRegistryEntries {
@@ -348,11 +249,7 @@ func Release(
 	if len(entries) > maxRegistryEntries {
 		return nil, RegistryEntry{}, false, ErrInvalidRegistry
 	}
-	var current RegistryEntry
-	currentIndex := -1
-	foundCurrent := false
-	highestEpoch := uint64(0)
-	for index, prior := range entries {
+	for _, prior := range entries {
 		if err := prior.Validate(); err != nil {
 			return nil, RegistryEntry{}, false, err
 		}
@@ -367,37 +264,13 @@ func Release(
 		if prior.IdempotencyKey == request.IdempotencyKey {
 			return nil, RegistryEntry{}, false, ErrIdempotencyConflict
 		}
-		if prior.InstanceID == request.Proof.TargetID && prior.Grant.Epoch > highestEpoch {
-			highestEpoch = prior.Grant.Epoch
-		}
-		if prior.ConversationID == request.ConversationID && prior.RunID == request.RunID &&
-			prior.AttemptID == request.AttemptID && prior.Grant.Proof() == request.Proof {
-			current = prior
-			currentIndex = index
-			foundCurrent = true
-		}
 	}
-	if !foundCurrent {
-		return nil, RegistryEntry{}, false, ErrLeaseNotFound
-	}
-	if highestEpoch > request.Proof.Epoch {
-		return nil, RegistryEntry{}, false, ErrLeaseStale
-	}
-	if current.ReleasedAtMS != 0 {
-		return nil, RegistryEntry{}, false, ErrLeaseReleased
-	}
-	if !current.Grant.IsActive(request.ReleasedAtMS) {
-		return nil, RegistryEntry{}, false, ErrLeaseExpired
-	}
-	released := current
-	released.ReleaseIdempotencyKey = request.IdempotencyKey
-	released.ReleaseRequestSHA256 = request.RequestSHA256
-	released.ReleasedAtMS = request.ReleasedAtMS
-	if err := released.Validate(); err != nil {
+	released, index, err := releasableHolder(entries, request)
+	if err != nil {
 		return nil, RegistryEntry{}, false, err
 	}
 	replacement := cloneEntries(entries)
-	replacement[currentIndex] = released
+	replacement[index] = released
 	sortEntries(replacement)
 	return replacement, released, false, nil
 }

@@ -173,6 +173,14 @@ func TestReleasePreservesEpochFencingAndReplays(t *testing.T) {
 	if err != nil || !replayed || replay.ReleasedAtMS != request.ReleasedAtMS {
 		t.Fatalf("release replay=%#v replayed=%v err=%v", replay, replayed, err)
 	}
+	assertReleasedLeaseStillFences(t, next, grant, request)
+}
+
+// assertReleasedLeaseStillFences checks the history a release must preserve: the
+// epoch can no longer be renewed, neither consumed idempotency key can be reused
+// by a renew or a claim, and the released target is claimable on a fresh epoch.
+func assertReleasedLeaseStillFences(t *testing.T, next []RegistryEntry, grant LeaseGrant, request ReleaseRequest) {
+	t.Helper()
 	renew := RenewRequest{
 		ConversationID: request.ConversationID, RunID: request.RunID, AttemptID: request.AttemptID,
 		Proof: grant.Proof(), IdempotencyKey: "renew-after-release", RequestSHA256: RequestDigest([]byte("renew-after-release")),

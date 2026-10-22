@@ -42,22 +42,34 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanTUIConvergenceE2EW
 		t.Fatalf("resolve forge-runtime executable path: %v", err)
 	}
 
-	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
-	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	issuer, _, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
 	owner := deviceplacement.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
+	sessionSource, resourceSource, inventorySource := newRunnerTUIProjectionSources(t, owner)
+	backend := runnerTUIConversationBackend("TUI dispatch-plan fixture")
+	request := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-001", "run-001")
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputPath := filepath.Join(t.TempDir(), "runner-dispatch-plan-tui-request.json")
+	if err := os.WriteFile(inputPath, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dispatchPath := "/api/v1/conversations/conversation-001/runs/run-001/runner-dispatch-plan-preview"
+	server, requestOrder := newRunnerTUIConvergenceServer(t, authenticator, backend, sessionSource, resourceSource, inventorySource, dispatchPath, newRunnerDispatchPlanPreviewRoutes())
+	assertDispatchPlanTUIVisible(t, executable, server.URL, token, inputPath, dispatchPath, requestOrder)
+	assertDispatchPlanTUIHidden(t, executable, server.URL, token, inputPath, dispatchPath, requestOrder)
+	if sessionSource.calls != 2 || resourceSource.calls != 3 || inventorySource.calls != 3 {
+		t.Fatalf("TUI did not re-read owner projections for visible and hidden runs: session=%d resource=%d inventory=%d", sessionSource.calls, resourceSource.calls, inventorySource.calls)
+	}
+	assertDispatchPlanTUIProductionClosed(t, authenticator, token, dispatchPath, body)
+}
+
+func newRunnerTUIProjectionSources(t *testing.T, owner deviceplacement.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, *fixtureDeviceInventoryReadV2Source) {
+	t.Helper()
 	instances, err := deviceplacement.ObserveClientInstanceSessionView(
 		deviceplacement.ClientInstanceSessionViewRequest{
 			Owner: owner,
@@ -88,29 +100,25 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanTUIConvergenceE2EW
 	inventorySource := &fixtureDeviceInventoryReadV2Source{value: inventory}
 	sessionSource := &fixtureClientInstanceSessionViewSource{value: instances}
 	resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}
+	return sessionSource, resourceSource, inventorySource
+}
 
-	backend := &fakeConversationBackend{
+func runnerTUIConversationBackend(title string) *fakeConversationBackend {
+	return &fakeConversationBackend{
 		listPage: model.OwnedConversationPage{
 			Conversations: []model.OwnedConversationEntry{{
 				Conversation: model.Conversation{
 					ID: "conversation-001", Scope: model.ConversationScope{Kind: "global"},
-					Title: "TUI dispatch-plan fixture", CreatedAtMS: 1, UpdatedAtMS: 1,
+					Title: title, CreatedAtMS: 1, UpdatedAtMS: 1,
 				},
 				AggregateVersion: 1,
 			}},
 		},
 	}
-	request := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-001", "run-001")
-	body, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inputPath := filepath.Join(t.TempDir(), "runner-dispatch-plan-tui-request.json")
-	if err := os.WriteFile(inputPath, body, 0o600); err != nil {
-		t.Fatal(err)
-	}
+}
 
-	dispatchPath := "/api/v1/conversations/conversation-001/runs/run-001/runner-dispatch-plan-preview"
+func newRunnerTUIConvergenceServer(t *testing.T, authenticator *authn.Authenticator, backend *fakeConversationBackend, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, inventorySource *fixtureDeviceInventoryReadV2Source, previewPath string, preview http.Handler) (*httptest.Server, *[]string) {
+	t.Helper()
 	base := newAuthenticatedSessionRoutesWithObservationCandidatesBackend(backend, nil)
 	testRoutes := http.NewServeMux()
 	testRoutes.Handle(clientInstanceSessionViewCandidatePath,
@@ -125,13 +133,13 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanTUIConvergenceE2EW
 		newDeviceInventoryReadCandidateV2Routes(&deviceInventoryReadCandidateV2Config{
 			Enabled: true, Source: inventorySource,
 		}))
-	testRoutes.Handle(dispatchPath, newRunnerDispatchPlanPreviewRoutes())
+	testRoutes.Handle(previewPath, preview)
 	var requestOrder []string
 	recordedRoutes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestOrder = append(requestOrder, r.Method+" "+r.URL.EscapedPath())
 		switch r.URL.EscapedPath() {
 		case clientInstanceSessionViewCandidatePath, clientInstanceResourceViewCandidatePath,
-			deviceInventoryReadCandidateV2Path, dispatchPath:
+			deviceInventoryReadCandidateV2Path, previewPath:
 			testRoutes.ServeHTTP(w, r)
 		default:
 			base.ServeHTTP(w, r)
@@ -139,10 +147,14 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanTUIConvergenceE2EW
 	})
 	server := httptest.NewServer(authenticator.Handler(recordedRoutes))
 	t.Cleanup(server.Close)
+	return server, &requestOrder
+}
 
-	visibleStart := len(requestOrder)
+func assertDispatchPlanTUIVisible(t *testing.T, executable, apiURL, token, inputPath, dispatchPath string, order *[]string) {
+	t.Helper()
+	visibleStart := len(*order)
 	visibleOutput := runForgeRuntimeClientInstanceDispatchPlanTUI(
-		t, executable, server.URL, token, inputPath, "client-tui-001",
+		t, executable, apiURL, token, inputPath, "client-tui-001",
 	)
 	for _, want := range []string{
 		"offline Runner dispatch-plan preview [forge.runner-dispatch-plan-preview/v1]",
@@ -153,7 +165,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanTUIConvergenceE2EW
 			t.Fatalf("visible TUI output omitted %q: %q", want, visibleOutput)
 		}
 	}
-	visibleRequests := requestOrder[visibleStart:]
+	visibleRequests := (*order)[visibleStart:]
 	wantVisible := []string{
 		http.MethodGet + " " + conversationCollectionPath,
 		http.MethodGet + " " + deviceInventoryReadCandidateV2Path,
@@ -165,27 +177,31 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanTUIConvergenceE2EW
 	}
 	assertRequestSuffix(t, visibleRequests, wantVisible)
 
+}
+
+func assertDispatchPlanTUIHidden(t *testing.T, executable, apiURL, token, inputPath, dispatchPath string, order *[]string) {
+	t.Helper()
 	// The Web projection hides the selected Conversation. The real TUI must
 	// stop locally after the same authenticated reads and emit no candidate
 	// POST. This also exercises the selected-session check after filtering.
-	hiddenStart := len(requestOrder)
+	hiddenStart := len(*order)
 	hiddenOutput := runForgeRuntimeClientInstanceDispatchPlanTUI(
-		t, executable, server.URL, token, inputPath, "client-web-001",
+		t, executable, apiURL, token, inputPath, "client-web-001",
 	)
 	if !strings.Contains(hiddenOutput, "requires the selected session to match conversation conversation-001") &&
 		!strings.Contains(hiddenOutput, "no Runner dispatch-plan request was sent") {
 		t.Fatalf("hidden TUI projection did not fail closed: %q", hiddenOutput)
 	}
-	hiddenRequests := requestOrder[hiddenStart:]
+	hiddenRequests := (*order)[hiddenStart:]
 	for _, request := range hiddenRequests {
 		if request == http.MethodPost+" "+dispatchPath {
 			t.Fatalf("hidden TUI projection escaped before-POST guard: %#v", hiddenRequests)
 		}
 	}
-	if sessionSource.calls != 2 || resourceSource.calls != 3 || inventorySource.calls != 3 {
-		t.Fatalf("TUI did not re-read owner projections for visible and hidden runs: session=%d resource=%d inventory=%d", sessionSource.calls, resourceSource.calls, inventorySource.calls)
-	}
+}
 
+func assertDispatchPlanTUIProductionClosed(t *testing.T, authenticator *authn.Authenticator, token, dispatchPath string, body []byte) {
+	t.Helper()
 	// The ordinary production constructor remains closed for this candidate.
 	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
 	productionRequest := httptest.NewRequest(http.MethodPost, dispatchPath, strings.NewReader(string(body)))

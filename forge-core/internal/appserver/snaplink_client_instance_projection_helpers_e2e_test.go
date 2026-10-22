@@ -38,6 +38,18 @@ func runForgeConsoleClientInstanceSessionProjectionE2EWithToken(
 	if recorder != nil {
 		requestStart = len(recorder.snapshot())
 	}
+	consoleRoot, flutterExecutable := clientInstanceProjectionFlutter(t)
+	inputJSON := clientInstanceProjectionConsoleInput(t, apiURL, token, owner, instanceID, visible, hidden, prompt)
+	runClientInstanceProjectionFlutter(t, consoleRoot, flutterExecutable, apiURL, inputJSON)
+	if recorder != nil {
+		assertConsoleClientInstanceProjectionPromptRequests(
+			t, recorder.snapshot()[requestStart:], visible.ID, hidden.ID,
+		)
+	}
+}
+
+func clientInstanceProjectionFlutter(t *testing.T) (string, string) {
+	t.Helper()
 	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
 	if consoleRoot == "" {
 		workingDirectory, err := os.Getwd()
@@ -58,6 +70,11 @@ func runForgeConsoleClientInstanceSessionProjectionE2EWithToken(
 	if err != nil {
 		t.Fatalf("Flutter is required for client-instance session projection E2E: %v", err)
 	}
+	return consoleRoot, flutterExecutable
+}
+
+func clientInstanceProjectionConsoleInput(t *testing.T, apiURL, token string, owner deviceplacement.Owner, instanceID string, visible, hidden model.Conversation, prompt string) []byte {
+	t.Helper()
 	inputJSON, err := json.Marshal(struct {
 		APIURL              string                `json:"api_url"`
 		AccessToken         string                `json:"access_token"`
@@ -80,6 +97,11 @@ func runForgeConsoleClientInstanceSessionProjectionE2EWithToken(
 	if err != nil {
 		t.Fatalf("encode Flutter client-instance session projection input: %v", err)
 	}
+	return inputJSON
+}
+
+func runClientInstanceProjectionFlutter(t *testing.T, consoleRoot, flutterExecutable, apiURL string, inputJSON []byte) {
+	t.Helper()
 	temporaryDirectory := t.TempDir()
 	inputPath := filepath.Join(temporaryDirectory, "client-instance-session-projection-input.json")
 	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
@@ -109,11 +131,6 @@ func runForgeConsoleClientInstanceSessionProjectionE2EWithToken(
 	}
 	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
 		t.Fatalf("Flutter client-instance session projection output exceeded the size limit")
-	}
-	if recorder != nil {
-		assertConsoleClientInstanceProjectionPromptRequests(
-			t, recorder.snapshot()[requestStart:], visible.ID, hidden.ID,
-		)
 	}
 }
 

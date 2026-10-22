@@ -16,7 +16,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceplacement"
@@ -39,22 +38,30 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanConvergenceE2EWhen
 		t.Fatalf("resolve forge-runtime executable path: %v", err)
 	}
 
-	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
-	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	issuer, _, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
 	owner := deviceplacement.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
+	sessionSource, resourceSource, inventorySource := newDispatchPlanCLIProjectionSources(t, owner)
+	recorder := &conversationHTTPRecorder{}
+	server, dispatchPath := newDispatchPlanCLIProjectionServer(t, authenticator, recorder, sessionSource, resourceSource, inventorySource)
+	preflight := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-001", "run-001")
+	body, err := json.Marshal(preflight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputPath := filepath.Join(t.TempDir(), "runner-dispatch-plan-instance-request.json")
+	if err := os.WriteFile(inputPath, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output := assertDispatchPlanCLIVisible(t, executable, server.URL, token, inputPath, dispatchPath, recorder, owner, preflight, sessionSource, resourceSource, inventorySource)
+	assertDispatchPlanCLIHidden(t, executable, server.URL, token, inputPath, recorder, output, sessionSource, resourceSource, inventorySource)
+	assertDispatchPlanCLIProductionClosed(t, authenticator, token, dispatchPath, body)
+}
+
+func newDispatchPlanCLIProjectionSources(t *testing.T, owner deviceplacement.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, *fixtureDeviceInventoryReadV2Source) {
+	t.Helper()
 	instances, err := deviceplacement.ObserveClientInstanceSessionView(
 		deviceplacement.ClientInstanceSessionViewRequest{
 			Owner: owner,
@@ -88,8 +95,11 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanConvergenceE2EWhen
 	sessionSource := &fixtureClientInstanceSessionViewSource{value: instances}
 	resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}
 	inventorySource := &fixtureDeviceInventoryReadV2Source{value: inventory}
-	recorder := &conversationHTTPRecorder{}
+	return sessionSource, resourceSource, inventorySource
+}
 
+func newDispatchPlanCLIProjectionServer(t *testing.T, authenticator *authn.Authenticator, recorder *conversationHTTPRecorder, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, inventorySource *fixtureDeviceInventoryReadV2Source) (*httptest.Server, string) {
+	t.Helper()
 	testRoutes := http.NewServeMux()
 	testRoutes.Handle(clientInstanceSessionViewCandidatePath,
 		newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
@@ -107,20 +117,14 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanConvergenceE2EWhen
 	testRoutes.Handle(dispatchPath, newRunnerDispatchPlanPreviewRoutes())
 	server := httptest.NewServer(authenticator.Handler(recorder.wrap(testRoutes)))
 	t.Cleanup(server.Close)
+	return server, dispatchPath
+}
 
-	preflight := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-001", "run-001")
-	body, err := json.Marshal(preflight)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inputPath := filepath.Join(t.TempDir(), "runner-dispatch-plan-instance-request.json")
-	if err := os.WriteFile(inputPath, body, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
+func assertDispatchPlanCLIVisible(t *testing.T, executable, apiURL, token, inputPath, dispatchPath string, recorder *conversationHTTPRecorder, owner deviceplacement.Owner, preflight deviceplacement.RunAttemptLeaseDispatchPreflightRequest, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, inventorySource *fixtureDeviceInventoryReadV2Source) string {
+	t.Helper()
 	visibleStart := len(recorder.snapshot())
 	output, stderr, err := runForgeRuntimeCLI(
-		t, executable, server.URL, token, t.TempDir(), "--json", "remote",
+		t, executable, apiURL, token, t.TempDir(), "--json", "remote",
 		"runner-dispatch-plan-preview", "--input", inputPath, "--instance", "client-cli-001",
 	)
 	if err != nil {
@@ -155,12 +159,16 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanConvergenceE2EWhen
 		resourceSource.owner.Issuer != owner.Issuer || resourceSource.owner.Subject != owner.Subject || resourceSource.owner.TenantID != owner.TenantID {
 		t.Fatalf("instance-filtered dispatch-plan source binding session=%#v resource=%#v inventory=%#v", sessionSource, resourceSource, inventorySource)
 	}
+	return output
+}
 
+func assertDispatchPlanCLIHidden(t *testing.T, executable, apiURL, token, inputPath string, recorder *conversationHTTPRecorder, output string, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, inventorySource *fixtureDeviceInventoryReadV2Source) {
+	t.Helper()
 	// A Conversation hidden from the selected client instance is rejected
 	// after the same pair reads and before the candidate POST.
 	hiddenStart := len(recorder.snapshot())
 	_, hiddenStderr, hiddenErr := runForgeRuntimeCLI(
-		t, executable, server.URL, token, t.TempDir(), "--json", "remote",
+		t, executable, apiURL, token, t.TempDir(), "--json", "remote",
 		"runner-dispatch-plan-preview", "--input", inputPath, "--instance", "client-web-001",
 	)
 	if hiddenErr == nil || !strings.Contains(hiddenStderr, "no Runner dispatch-plan request was sent") {
@@ -179,6 +187,10 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanConvergenceE2EWhen
 		t.Fatalf("dispatch-plan preview leaked execution material: %q", output)
 	}
 
+}
+
+func assertDispatchPlanCLIProductionClosed(t *testing.T, authenticator *authn.Authenticator, token, dispatchPath string, body []byte) {
+	t.Helper()
 	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
 	productionRequest := httptest.NewRequest(http.MethodPost, dispatchPath, strings.NewReader(string(body)))
 	productionRequest.Header.Set("Authorization", "Bearer "+token)
