@@ -150,17 +150,13 @@ async fn session_runner_receipt_preview_rejects_response_binding_and_authority_d
     server.join().unwrap();
 }
 
-#[test]
-fn session_runner_receipt_preview_rejects_response_binding_and_authority_mutations() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../docs/contracts/fixtures/forge-session-runner-receipt-observation-v1.json");
-    let request: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+fn assert_foreign_receipt_bindings_rejected(request: &Value) {
     let mut foreign_owner = request.clone();
     foreign_owner["owner"]["subject"] = json!("other-user");
     assert!(
         super::super::session_runner_receipt::validate_response(
             &foreign_owner,
-            &request,
+            request,
             "conversation-001",
             "run-001",
         )
@@ -172,12 +168,20 @@ fn session_runner_receipt_preview_rejects_response_binding_and_authority_mutatio
     assert!(
         super::super::session_runner_receipt::validate_response(
             &foreign_path,
-            &request,
+            request,
             "conversation-001",
             "run-001",
         )
         .is_err()
     );
+}
+
+#[test]
+fn session_runner_receipt_preview_rejects_response_binding_and_authority_mutations() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../docs/contracts/fixtures/forge-session-runner-receipt-observation-v1.json");
+    let request: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    assert_foreign_receipt_bindings_rejected(&request);
 
     let mut selected = request.clone();
     selected["selected_target_id"] = json!("runner-1");

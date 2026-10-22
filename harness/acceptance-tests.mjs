@@ -1,5 +1,6 @@
 // Recursive, fail-closed harness self-test discovery/execution.
 import { readdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join, relative } from 'node:path';
 
 import {
@@ -27,6 +28,7 @@ const REQUIRED_PYTHON = [
   'test_yaml2json.py',
 ];
 const PARALLEL_PYTHON_OUTPUT_MAX_BYTES = 1024 * 1024;
+const SUITE_TIMEOUT_MS = 300_000;
 const NODE_TEST_CONCURRENCY = 4;
 
 // Import a Python suite without triggering its __main__ block, run all unittest
@@ -78,15 +80,20 @@ export function discoverRepositoryPythonSuites(root = ROOT, readDir = readdirSyn
   const isolated = [];
   const shared = [];
   const errors = [];
-  function walk(current) {
+  function walk(current, topLevel = false) {
     let entries;
     try {
       entries = readDir(current, { withFileTypes: true });
     } catch (err) {
-      errors.push({
-        path: relative(root, current).replace(/\\/g, '/') || '.',
-        message: err?.message ?? String(err),
-      });
+      // A generated project legitimately has no skills/ or scripts/ tree: there
+      // is nothing to run, so an ABSENT top-level root is empty, not an error.
+      // Anything that exists but cannot be read still fails closed.
+      if (!(topLevel && err?.code === 'ENOENT')) {
+        errors.push({
+          path: relative(root, current).replace(/\\/g, '/') || '.',
+          message: err?.message ?? String(err),
+        });
+      }
       return;
     }
     for (const entry of entries) {
@@ -100,8 +107,8 @@ export function discoverRepositoryPythonSuites(root = ROOT, readDir = readdirSyn
       }
     }
   }
-  walk(join(root, 'skills'));
-  walk(join(root, 'scripts'));
+  walk(join(root, 'skills'), true);
+  walk(join(root, 'scripts'), true);
   const sort = (list) => list.sort();
   return {
     isolated: sort(isolated), shared: sort(shared), errors,
@@ -311,9 +318,17 @@ function spawnSuiteWithArgs(args, index, env) {
     let total = 0;
     let overflow = false;
     let settled = false;
+    // A suite that loops forever must fail closed with its name instead of
+    // hanging the whole Stop gate: kill it and report a bounded FAIL.
+    const timer = setTimeout(() => {
+      terminatePythonSuite(child);
+      finish({ code: null, out: `suite exceeded ${SUITE_TIMEOUT_MS}ms and was killed`, index, overflow: false, timedOut: true });
+    }, SUITE_TIMEOUT_MS);
+    if (typeof timer.unref === 'function') timer.unref();
     const finish = (row) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       resolve(row);
     };
     const drain = (chunk, retain) => {
@@ -414,10 +429,15 @@ function summarizePortableSkillPool(found, results) {
   return { ok: entries.every(([, ok]) => ok), count, files: all.length, entries };
 }
 
-export async function runPythonHarnessParallel(dir = HARNESS_DIR, { workers = 8 } = {}) {
-  if (!Number.isSafeInteger(workers) || workers < 1) {
+export async function runPythonHarnessParallel(dir = HARNESS_DIR, { workers } = {}) {
+  if (workers !== undefined && (!Number.isSafeInteger(workers) || workers < 1)) {
     throw new Error('parallel Python workers must be a positive integer');
   }
+  // The suites are independent processes, so scale with the machine instead of
+  // a fixed 8: on a 32-core host a fixed 8 leaves ~2/3 of the Stop gate's wall
+  // time on the table. Capped to stay bounded on very large hosts.
+  const autoWorkers = Math.max(1, Math.min(16, availableParallelism() || 4));
+  workers = workers ?? autoWorkers;
   const found = discoverHarnessSuites(dir);
   const skill = discoverRepositoryPythonSuites();
   const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };

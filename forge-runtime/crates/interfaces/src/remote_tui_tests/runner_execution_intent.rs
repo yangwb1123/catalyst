@@ -34,6 +34,73 @@ fn selected_instance_state(inventory: Value, resource: Value) -> TuiState {
     }
 }
 
+fn runner_execution_intent_response(request: &Value) -> Value {
+    let typed_request: forge_runtime_domain::execution::runner_execution_intent::RunnerExecutionIntentRequest =
+        serde_json::from_value(request.clone()).unwrap();
+    serde_json::to_value(
+        forge_runtime_domain::execution::runner_execution_intent::observe_runner_execution_intent(
+            typed_request,
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}
+
+fn serve_selected_runner_execution_intent(
+    listener: &TcpListener,
+    expected_request: &Value,
+    expected_response: &Value,
+) {
+    serve_conversation_page(
+        listener,
+        &json!({
+            "conversations": [{
+                "conversation": {"id":"conversation-001","scope":{"kind":"global"},"title":"Shared","created_at_ms":1,"updated_at_ms":1},
+                "aggregate_version":1
+            }],
+            "next_after_id": null, "has_more": false
+        }),
+    );
+    let (mut stream, request_line, headers, body) = accept_request(listener);
+    assert!(request_line.starts_with(
+        "POST /api/v1/conversations/conversation-001/runs/run-001/runner-execution-intent/preview "
+    ));
+    assert!(headers.contains("authorization: bearer test-token"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        *expected_request
+    );
+    respond(&mut stream, "200 OK", expected_response);
+}
+
+fn serve_refreshed_runner_execution_intent(
+    listener: &TcpListener,
+    inventory: &Value,
+    resource: &Value,
+    expected_request: &Value,
+    response: &Value,
+) {
+    let (mut stream, request_line, _, body) = accept_request(listener);
+    assert!(request_line.starts_with("GET /api/v1/devices/observations/v2 "));
+    assert!(body.is_empty());
+    respond(&mut stream, "200 OK", inventory);
+
+    let (mut stream, request_line, _, body) = accept_request(listener);
+    assert!(request_line.starts_with("GET /api/v1/client-instances/resource-view "));
+    assert!(body.is_empty());
+    respond(&mut stream, "200 OK", resource);
+
+    let (mut stream, request_line, _, body) = accept_request(listener);
+    assert!(request_line.starts_with(
+        "POST /api/v1/conversations/conversation-001/runs/run-001/runner-execution-intent/preview "
+    ));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        *expected_request
+    );
+    respond(&mut stream, "200 OK", response);
+}
+
 #[tokio::test]
 async fn remote_tui_posts_runner_execution_intent_for_selected_session() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -42,37 +109,10 @@ async fn remote_tui_posts_runner_execution_intent_for_selected_session() {
         "../../../../../docs/contracts/fixtures/forge-runner-execution-intent-request-v1.json"
     ))
     .unwrap();
-    let typed_request: forge_runtime_domain::execution::runner_execution_intent::RunnerExecutionIntentRequest =
-        serde_json::from_value(request.clone()).unwrap();
-    let expected_response = serde_json::to_value(
-        forge_runtime_domain::execution::runner_execution_intent::observe_runner_execution_intent(
-            typed_request,
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    let expected_response = runner_execution_intent_response(&request);
     let expected_request = request.clone();
     let server = thread::spawn(move || {
-        serve_conversation_page(
-            &listener,
-            &json!({
-                "conversations": [{
-                    "conversation": {"id":"conversation-001","scope":{"kind":"global"},"title":"Shared","created_at_ms":1,"updated_at_ms":1},
-                    "aggregate_version":1
-                }],
-                "next_after_id": null, "has_more": false
-            }),
-        );
-        let (mut stream, request_line, headers, body) = accept_request(&listener);
-        assert!(request_line.starts_with(
-            "POST /api/v1/conversations/conversation-001/runs/run-001/runner-execution-intent/preview "
-        ));
-        assert!(headers.contains("authorization: bearer test-token"));
-        assert_eq!(
-            serde_json::from_slice::<Value>(&body).unwrap(),
-            expected_request
-        );
-        respond(&mut stream, "200 OK", &expected_response);
+        serve_selected_runner_execution_intent(&listener, &expected_request, &expected_response);
     });
     let input = NamedTempFile::new().unwrap();
     std::fs::write(input.path(), serde_json::to_vec(&request).unwrap()).unwrap();
@@ -105,37 +145,17 @@ async fn remote_tui_runner_execution_intent_refreshes_explicit_pair_before_post(
         "../../../../../docs/contracts/fixtures/forge-runner-execution-intent-request-v1.json"
     ))
     .unwrap();
-    let typed_request: forge_runtime_domain::execution::runner_execution_intent::RunnerExecutionIntentRequest =
-        serde_json::from_value(request.clone()).unwrap();
-    let response = serde_json::to_value(
-        forge_runtime_domain::execution::runner_execution_intent::observe_runner_execution_intent(
-            typed_request,
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    let response = runner_execution_intent_response(&request);
     let expected_request = request.clone();
     let (inventory, resource) = canonical_inventory_resource_pair();
     let server = thread::spawn(move || {
-        let (mut stream, request_line, _, body) = accept_request(&listener);
-        assert!(request_line.starts_with("GET /api/v1/devices/observations/v2 "));
-        assert!(body.is_empty());
-        respond(&mut stream, "200 OK", &inventory);
-
-        let (mut stream, request_line, _, body) = accept_request(&listener);
-        assert!(request_line.starts_with("GET /api/v1/client-instances/resource-view "));
-        assert!(body.is_empty());
-        respond(&mut stream, "200 OK", &resource);
-
-        let (mut stream, request_line, _, body) = accept_request(&listener);
-        assert!(request_line.starts_with(
-            "POST /api/v1/conversations/conversation-001/runs/run-001/runner-execution-intent/preview "
-        ));
-        assert_eq!(
-            serde_json::from_slice::<Value>(&body).unwrap(),
-            expected_request
+        serve_refreshed_runner_execution_intent(
+            &listener,
+            &inventory,
+            &resource,
+            &expected_request,
+            &response,
         );
-        respond(&mut stream, "200 OK", &response);
     });
     let input = NamedTempFile::new().unwrap();
     std::fs::write(input.path(), serde_json::to_vec(&request).unwrap()).unwrap();

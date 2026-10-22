@@ -29,7 +29,8 @@ import (
 // transport observation. Core, Runtime CLI, and Runtime TUI consume the same
 // display-only value; releasing the proof turns the same request inactive.
 func TestRunAcceptedExecuteRunnerTransportAdmissionAcrossClients(t *testing.T) {
-	if os.Getenv("FORGE_RUNTIME_BIN") == "" {
+	configuredRuntime := os.Getenv("FORGE_RUNTIME_BIN")
+	if configuredRuntime == "" {
 		t.Skip("Runner transport admission E2E requires a configured Forge Runtime binary for durable Run binding")
 	}
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
@@ -41,70 +42,107 @@ func TestRunAcceptedExecuteRunnerTransportAdmissionAcrossClients(t *testing.T) {
 	if err := os.Mkdir(runtimeStateDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	runtimeExecutable := runnerTransportAdmissionRuntimeExecutable(t, root, runtimeStateDir, configuredRuntime)
+	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+	conversationID, runID := seedRunnerTransportAdmissionRun(t, root, runtimeStateDir, runtimeExecutable, configuredRuntime, owner)
+	registryPath, leasePath, entry := claimRunnerTransportAdmissionLease(t, owner, conversationID, runID)
+	config := runnerTransportAdmissionServerConfig(t, issuer, ssoClient, stateDir, runtimeStateDir, runtimeExecutable, registryPath, leasePath)
+	ready := startRunnerTransportAdmissionServer(t, config)
+
+	request := runnerTransportAdmissionE2ERequest(t, owner, entry)
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	post := newRunnerTransportAdmissionPost(t, client, token, ready.Listen, request.ConversationID, request.RunID)
+	status, responseBody := post(body)
+	assertRunnerTransportAdmissionResponse(t, status, responseBody, request, entry, owner)
+
+	runRunnerTransportAdmissionClients(t, runtimeExecutable, configuredRuntime, ready.Listen, token, body, request, entry, owner)
+	releaseRunnerTransportAdmissionLease(t, client, token, ready.Listen, entry)
+	status, responseBody = post(body)
+	assertReleasedRunnerTransportAdmission(t, status, responseBody)
+}
+
+func runnerTransportAdmissionRuntimeExecutable(t *testing.T, root, runtimeStateDir, configuredRuntime string) string {
+	t.Helper()
 	runtimeExecutable := filepath.Join(root, "forge-runtime-runner-transport-admission-e2e")
-	configuredRuntime := os.Getenv("FORGE_RUNTIME_BIN")
 	if configuredRuntime != "" {
 		runtimeExecutable = configuredRuntime
 		initializeRuntimeHubForIntegration(t, runtimeExecutable, runtimeStateDir)
 	} else if err := os.WriteFile(runtimeExecutable, []byte("test runtime"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	return runtimeExecutable
+}
 
-	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+func transportAdmissionRuntimeBridge(t *testing.T, root, runtimeStateDir, runtimeExecutable string) (*runtimebridge.Client, string, string) {
+	t.Helper()
+	projectPath, projectID, _ := seedRuntimeConversationScopes(t, runtimeExecutable, runtimeStateDir)
+	if err := os.WriteFile(filepath.Join(projectPath, "README.md"), []byte("deterministic Runner transport admission fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bridgeStateDir := filepath.Join(root, "bridge-state-runner-transport-admission-e2e")
+	if err := os.Mkdir(bridgeStateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bridge, err := runtimebridge.New(runtimebridge.Config{
+		Executable: runtimeExecutable, AppServerStateDir: bridgeStateDir, RuntimeStateDir: runtimeStateDir,
+		Timeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bridge, projectPath, projectID
+}
+
+func seedRunnerTransportAdmissionRun(t *testing.T, root, runtimeStateDir, runtimeExecutable, configuredRuntime string, owner deviceidentity.Owner) (string, string) {
+	t.Helper()
 	conversationID := "conversation-transport-admission-e2e"
 	runID := "run-transport-admission-e2e"
-	if configuredRuntime != "" {
-		projectPath, projectID, _ := seedRuntimeConversationScopes(t, runtimeExecutable, runtimeStateDir)
-		if err := os.WriteFile(filepath.Join(projectPath, "README.md"), []byte("deterministic Runner transport admission fixture\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		bridgeStateDir := filepath.Join(root, "bridge-state-runner-transport-admission-e2e")
-		if err := os.Mkdir(bridgeStateDir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		bridge, err := runtimebridge.New(runtimebridge.Config{
-			Executable: runtimeExecutable, AppServerStateDir: bridgeStateDir, RuntimeStateDir: runtimeStateDir,
-			Timeout: 5 * time.Second,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		conversation, err := bridge.CreateOwnedConversation(context.Background(),
-			model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			model.ConversationScope{Kind: "project", ID: projectID}, "Runner transport admission E2E", "runner-transport-admission-e2e-create")
-		if err != nil {
-			t.Fatalf("create Runtime conversation for transport admission E2E: %v", err)
-		}
-		conversationID = conversation.ID
-		prompt, _, replayed, err := bridge.AppendOwnedPrompt(
-			context.Background(),
-			model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			conversationID, "review this Runner transport admission", "runner-transport-admission-e2e-prompt", 1,
-		)
-		if err != nil || replayed || prompt.ID == "" {
-			t.Fatalf("append Runtime Prompt for transport admission E2E: prompt=%#v replayed=%v err=%v", prompt, replayed, err)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		command := exec.CommandContext(ctx, runtimeExecutable,
-			"--state-dir", runtimeStateDir, "--json", "--idempotency-key", "runner-transport-admission-e2e-start",
-			"-C", projectPath, "run", "start", conversationID, prompt.ID, "--read", "README.md")
-		command.Env = []string{}
-		output, err := command.CombinedOutput()
-		cancel()
-		if err != nil || len(output) == 0 {
-			t.Fatalf("seed deterministic transport admission Run: %v: %s", err, output)
-		}
-		page, err := bridge.OwnedConversationRuns(
-			context.Background(),
-			model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			conversationID, nil, 25,
-		)
-		if err != nil || len(page.Runs) != 1 || page.Runs[0].PromptID != prompt.ID {
-			t.Fatalf("read seeded transport admission Run page=%#v err=%v", page, err)
-		}
-		runID = page.Runs[0].RunID
+	if configuredRuntime == "" {
+		return conversationID, runID
 	}
+	bridge, projectPath, projectID := transportAdmissionRuntimeBridge(t, root, runtimeStateDir, runtimeExecutable)
+	conversation, err := bridge.CreateOwnedConversation(context.Background(),
+		model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		model.ConversationScope{Kind: "project", ID: projectID}, "Runner transport admission E2E", "runner-transport-admission-e2e-create")
+	if err != nil {
+		t.Fatalf("create Runtime conversation for transport admission E2E: %v", err)
+	}
+	conversationID = conversation.ID
+	prompt, _, replayed, err := bridge.AppendOwnedPrompt(
+		context.Background(),
+		model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		conversationID, "review this Runner transport admission", "runner-transport-admission-e2e-prompt", 1,
+	)
+	if err != nil || replayed || prompt.ID == "" {
+		t.Fatalf("append Runtime Prompt for transport admission E2E: prompt=%#v replayed=%v err=%v", prompt, replayed, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	command := exec.CommandContext(ctx, runtimeExecutable,
+		"--state-dir", runtimeStateDir, "--json", "--idempotency-key", "runner-transport-admission-e2e-start",
+		"-C", projectPath, "run", "start", conversationID, prompt.ID, "--read", "README.md")
+	command.Env = []string{}
+	output, err := command.CombinedOutput()
+	cancel()
+	if err != nil || len(output) == 0 {
+		t.Fatalf("seed deterministic transport admission Run: %v: %s", err, output)
+	}
+	page, err := bridge.OwnedConversationRuns(
+		context.Background(),
+		model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		conversationID, nil, 25,
+	)
+	if err != nil || len(page.Runs) != 1 || page.Runs[0].PromptID != prompt.ID {
+		t.Fatalf("read seeded transport admission Run page=%#v err=%v", page, err)
+	}
+	return conversationID, page.Runs[0].RunID
+}
 
+func claimRunnerTransportAdmissionLease(t *testing.T, owner deviceidentity.Owner, conversationID, runID string) (string, string, executionlease.RegistryEntry) {
+	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
 	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
@@ -123,7 +161,13 @@ func TestRunAcceptedExecuteRunnerTransportAdmissionAcrossClients(t *testing.T) {
 	if err != nil || replayed {
 		t.Fatalf("transport admission lease entry=%#v replayed=%v err=%v", entry, replayed, err)
 	}
+	return registryPath, leasePath, entry
+}
 
+func runnerTransportAdmissionServerConfig(
+	t *testing.T, issuer string, ssoClient *http.Client, stateDir, runtimeStateDir, runtimeExecutable, registryPath, leasePath string,
+) Config {
+	t.Helper()
 	activation := acceptedInventoryActivation()
 	activation.Mode = devicefabricgate.ModeExecute
 	activation.P4 = devicefabricgate.Decision{Status: "accepted", AcceptanceID: "p4-runner-transport-admission-e2e-001", AcceptedAtUnixMS: 1}
@@ -132,7 +176,7 @@ func TestRunAcceptedExecuteRunnerTransportAdmissionAcrossClients(t *testing.T) {
 	activation.Evidence.CancellationAndUncertainWork = true
 	activation.Evidence.VaultArtifactAuthorization = true
 	activation.Evidence.AuditOutbox = true
-	config := Config{
+	return Config{
 		ListenAddress: "127.0.0.1:0", StateDir: stateDir, Build: BuildInfo{Version: "test"},
 		RuntimeExecutable: runtimeExecutable, RuntimeStateDir: runtimeStateDir,
 		SnaplinkIssuer: issuer, SnaplinkAudience: snaplinkForgeTestAudience,
@@ -141,8 +185,11 @@ func TestRunAcceptedExecuteRunnerTransportAdmissionAcrossClients(t *testing.T) {
 		JWKSRefreshInterval: 24 * time.Hour, DeviceFabricActivation: ptrDeviceFabricRequest(activation),
 		DeviceInventoryLifecycleRegistryFile: registryPath, DeviceExecutionLeaseRegistryFile: leasePath,
 	}
+}
+
+func startRunnerTransportAdmissionServer(t *testing.T, config Config) Ready {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	readyChannel := make(chan Ready, 1)
 	result := make(chan error, 1)
 	go func() {
@@ -165,17 +212,15 @@ func TestRunAcceptedExecuteRunnerTransportAdmissionAcrossClients(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	return ready
+}
 
-	request := runnerTransportAdmissionE2ERequest(t, owner, entry)
-	body, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := &http.Client{Timeout: 5 * time.Second}
-	post := func(payload []byte) (int, []byte) {
+func newRunnerTransportAdmissionPost(t *testing.T, client *http.Client, token, listen, conversationID, runID string) func([]byte) (int, []byte) {
+	t.Helper()
+	return func(payload []byte) (int, []byte) {
 		t.Helper()
 		req, err := http.NewRequest(http.MethodPost,
-			ready.Listen+runnerTransportAdmissionPathIDsURL(request.ConversationID, request.RunID),
+			listen+runnerTransportAdmissionPathIDsURL(conversationID, runID),
 			strings.NewReader(string(payload)))
 		if err != nil {
 			t.Fatal(err)
@@ -193,8 +238,10 @@ func TestRunAcceptedExecuteRunnerTransportAdmissionAcrossClients(t *testing.T) {
 		}
 		return response.StatusCode, value
 	}
+}
 
-	status, responseBody := post(body)
+func assertRunnerTransportAdmissionResponse(t *testing.T, status int, responseBody []byte, request deviceplacement.RunnerTransportAdmissionRequest, entry executionlease.RegistryEntry, owner deviceidentity.Owner) {
+	t.Helper()
 	if status != http.StatusOK {
 		t.Fatalf("runner transport admission status=%d body=%q", status, responseBody)
 	}
@@ -208,18 +255,27 @@ func TestRunAcceptedExecuteRunnerTransportAdmissionAcrossClients(t *testing.T) {
 			t.Fatalf("runner transport admission leaked %q: %q", forbidden, responseBody)
 		}
 	}
+}
 
+func runRunnerTransportAdmissionClients(
+	t *testing.T, runtimeExecutable, configuredRuntime, listen, token string, body []byte,
+	request deviceplacement.RunnerTransportAdmissionRequest, entry executionlease.RegistryEntry, owner deviceidentity.Owner,
+) {
+	t.Helper()
 	if configuredRuntime != "" {
-		runForgeRuntimeRunnerTransportAdmissionRemoteCLI(t, runtimeExecutable, ready.Listen, token, body, request, entry, owner)
-		runForgeRuntimeRunnerTransportAdmissionRemoteTUI(t, runtimeExecutable, ready.Listen, token, body, request, entry)
+		runForgeRuntimeRunnerTransportAdmissionRemoteCLI(t, runtimeExecutable, listen, token, body, request, entry, owner)
+		runForgeRuntimeRunnerTransportAdmissionRemoteTUI(t, runtimeExecutable, listen, token, body, request, entry)
 	}
 	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
-		runForgeConsoleRunnerTransportAdmissionE2EWithToken(t, ready.Listen, token, request, owner)
+		runForgeConsoleRunnerTransportAdmissionE2EWithToken(t, listen, token, request, owner)
 		if configuredRuntime != "" {
-			runForgeConsoleRunnerTransportAdmissionGateE2EWithToken(t, ready.Listen, token, request)
+			runForgeConsoleRunnerTransportAdmissionGateE2EWithToken(t, listen, token, request)
 		}
 	}
+}
 
+func releaseRunnerTransportAdmissionLease(t *testing.T, client *http.Client, token, listen string, entry executionlease.RegistryEntry) {
+	t.Helper()
 	releaseBody, err := json.Marshal(schedulerSelectionLeaseReleaseRequest{
 		ConversationID: entry.ConversationID, RunID: entry.RunID, AttemptID: entry.AttemptID,
 		TargetID: entry.Grant.TargetID, Epoch: entry.Grant.Epoch, FencingToken: entry.Grant.FencingToken,
@@ -227,7 +283,7 @@ func TestRunAcceptedExecuteRunnerTransportAdmissionAcrossClients(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	releaseRequest, err := http.NewRequest(http.MethodPost, ready.Listen+schedulerSelectionLeaseReleasePath, strings.NewReader(string(releaseBody)))
+	releaseRequest, err := http.NewRequest(http.MethodPost, listen+schedulerSelectionLeaseReleasePath, strings.NewReader(string(releaseBody)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,11 +302,14 @@ func TestRunAcceptedExecuteRunnerTransportAdmissionAcrossClients(t *testing.T) {
 	if releaseResponse.StatusCode != http.StatusOK {
 		t.Fatalf("runner transport admission release status=%d body=%q", releaseResponse.StatusCode, releasePayload)
 	}
+}
 
-	status, responseBody = post(body)
+func assertReleasedRunnerTransportAdmission(t *testing.T, status int, responseBody []byte) {
+	t.Helper()
 	if status != http.StatusOK {
 		t.Fatalf("released runner transport admission status=%d body=%q", status, responseBody)
 	}
+	var observation deviceplacement.RunnerTransportAdmissionObservation
 	if err := json.Unmarshal(responseBody, &observation); err != nil {
 		t.Fatal(err)
 	}
@@ -365,26 +424,8 @@ func runForgeRuntimeRunnerTransportAdmissionRemoteTUI(t *testing.T, executable, 
 
 func runForgeConsoleRunnerTransportAdmissionE2EWithToken(t *testing.T, apiURL, token string, request deviceplacement.RunnerTransportAdmissionRequest, owner deviceidentity.Owner) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for Runner transport admission E2E: %v", err)
-	}
+	consoleRoot := forgeConsoleE2ERoot(t)
+	flutterExecutable := forgeConsoleFlutterExecutable(t, "Runner transport admission E2E")
 	input := struct {
 		APIURL      string                                          `json:"api_url"`
 		AccessToken string                                          `json:"access_token"`
@@ -394,95 +435,31 @@ func runForgeConsoleRunnerTransportAdmissionE2EWithToken(t *testing.T, apiURL, t
 		APIURL: apiURL, AccessToken: token,
 		Owner: model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}, Request: request,
 	}
-	inputJSON, err := json.Marshal(input)
-	if err != nil {
-		t.Fatalf("encode Flutter Runner transport admission input: %v", err)
-	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "runner-transport-admission-e2e-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write Flutter Runner transport admission input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, flutterExecutable, "test", "--no-pub", "test/forge_runner_transport_admission_api_e2e_test.dart")
-	command.Dir = consoleRoot
-	command.Env = append(forgeConsoleTestEnvironment(inputPath, flutterHome), "FORGE_RUNNER_TRANSPORT_ADMISSION_E2E_INPUT="+inputPath)
-	var stdoutBuffer, stderrBuffer boundedCLIOutput
-	command.Stdout = &stdoutBuffer
-	command.Stderr = &stderrBuffer
-	if err := command.Run(); err != nil {
-		t.Fatalf("Flutter Runner transport admission E2E failed: stdout=%q stderr=%q err=%v", stdoutBuffer.String(), stderrBuffer.String(), err)
-	}
-	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-		t.Fatalf("Runner transport admission Flutter output exceeded the size limit")
-	}
+	inputPath, flutterHome := writeForgeConsoleE2EInput(t, input, "runner-transport-admission-e2e-input.json",
+		"encode Flutter Runner transport admission input: %v", "write Flutter Runner transport admission input: %v", "create isolated Flutter home: %v")
+	runForgeConsoleFlutterE2E(t, flutterExecutable, consoleRoot, inputPath, flutterHome,
+		"FORGE_RUNNER_TRANSPORT_ADMISSION_E2E_INPUT="+inputPath,
+		"Flutter Runner transport admission E2E failed", "Runner transport admission Flutter output exceeded the size limit",
+		"test", "--no-pub", "test/forge_runner_transport_admission_api_e2e_test.dart")
 }
 
 func runForgeConsoleRunnerTransportAdmissionGateE2EWithToken(
 	t *testing.T, apiURL, token string, request deviceplacement.RunnerTransportAdmissionRequest,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for Runner transport admission Gate E2E: %v", err)
-	}
+	consoleRoot := forgeConsoleE2ERoot(t)
+	flutterExecutable := forgeConsoleFlutterExecutable(t, "Runner transport admission Gate E2E")
 	input := struct {
 		APIURL      string                                          `json:"api_url"`
 		AccessToken string                                          `json:"access_token"`
 		Request     deviceplacement.RunnerTransportAdmissionRequest `json:"request"`
 	}{APIURL: apiURL, AccessToken: token, Request: request}
-	inputJSON, err := json.Marshal(input)
-	if err != nil {
-		t.Fatalf("encode Flutter Runner transport admission Gate input: %v", err)
-	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "runner-transport-admission-gate-e2e-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private Flutter Runner transport admission Gate input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, flutterExecutable,
+	inputPath, flutterHome := writeForgeConsoleE2EInput(t, input, "runner-transport-admission-gate-e2e-input.json",
+		"encode Flutter Runner transport admission Gate input: %v", "write private Flutter Runner transport admission Gate input: %v", "create isolated Flutter home: %v")
+	runForgeConsoleFlutterE2E(t, flutterExecutable, consoleRoot, inputPath, flutterHome,
+		"FORGE_RUNNER_TRANSPORT_ADMISSION_GATE_E2E_INPUT="+inputPath,
+		"Flutter Runner transport admission Gate E2E failed", "Runner transport admission Gate Flutter output exceeded the size limit",
 		"test", "--no-pub",
 		"--dart-define=FORGE_CONVERSATIONS_API_ORIGIN="+apiURL,
 		"test/forge_runner_transport_admission_gate_e2e_test.dart")
-	command.Dir = consoleRoot
-	command.Env = append(
-		forgeConsoleTestEnvironment(inputPath, flutterHome),
-		"FORGE_RUNNER_TRANSPORT_ADMISSION_GATE_E2E_INPUT="+inputPath,
-	)
-	var stdoutBuffer, stderrBuffer boundedCLIOutput
-	command.Stdout = &stdoutBuffer
-	command.Stderr = &stderrBuffer
-	if err := command.Run(); err != nil {
-		t.Fatalf("Flutter Runner transport admission Gate E2E failed: stdout=%q stderr=%q err=%v", stdoutBuffer.String(), stderrBuffer.String(), err)
-	}
-	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-		t.Fatalf("Runner transport admission Gate Flutter output exceeded the size limit")
-	}
 }

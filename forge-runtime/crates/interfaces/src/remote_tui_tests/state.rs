@@ -171,7 +171,7 @@ fn mixed_client_instance_session_and_resource_views_fail_closed() {
         "../../../../../docs/contracts/fixtures/forge-client-instance-resource-view-v1.json"
     ))
     .unwrap();
-    resource["instances"][0]["observed_at_ms"] = json!(200501_u64);
+    resource["instances"][0]["observed_at_ms"] = json!(200_501_u64);
     let mut state = TuiState {
         conversations: vec![super::super::OwnedConversationEntry {
             conversation: json!({
@@ -234,6 +234,22 @@ fn nonconverged_client_instance_observations_render_a_blocking_status_and_retain
     assert!(output.contains("Existing observation metadata is retained for display only"));
 }
 
+fn completed_run_observation() -> crate::runtime_domain::run_observed::RunObserved {
+    crate::runtime_domain::run_observed::RunObserved {
+        api_version: "forge.run.observed.v1",
+        owner_ref: "owner-ref".into(),
+        conversation_id: "conversation-001".into(),
+        run_id: "run-001".into(),
+        prompt_id: "prompt-001".into(),
+        created_at_ms: 1,
+        latest_sequence: 1,
+        status: "completed",
+        metadata_observed: true,
+        content_included: false,
+        authority: crate::runtime_domain::run_observed::RunObservedAuthority::default(),
+    }
+}
+
 #[test]
 fn revoking_one_client_instance_view_preserves_the_filter_and_private_clear() {
     let view: Value = serde_json::from_str(include_str!(
@@ -261,19 +277,7 @@ fn revoking_one_client_instance_view_preserves_the_filter_and_private_clear() {
             "created_at_ms": 1
         })],
         selected_run_id: Some("run-001".into()),
-        selected_run_observed: Some(crate::runtime_domain::run_observed::RunObserved {
-            api_version: "forge.run.observed.v1",
-            owner_ref: "owner-ref".into(),
-            conversation_id: "conversation-001".into(),
-            run_id: "run-001".into(),
-            prompt_id: "prompt-001".into(),
-            created_at_ms: 1,
-            latest_sequence: 1,
-            status: "completed",
-            metadata_observed: true,
-            content_included: false,
-            authority: Default::default(),
-        }),
+        selected_run_observed: Some(completed_run_observation()),
         ..TuiState::default()
     };
 

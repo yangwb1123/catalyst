@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import locale
 import os
 import re
@@ -197,15 +198,50 @@ def _pytest_command(root: Path, harness: Path, arguments: Sequence[str]) -> list
     ]
 
 
+def _coverage_scope(root: Path) -> tuple[str, ...]:
+    """Project-owned pytest targets, supplied by the acceptance probe.
+
+    The harness is copied tooling in a generated project, so measuring THIS
+    runner's own suite there says nothing about the product and costs minutes.
+    The probe therefore sets FORGE_COVERAGE_SCOPE to the project's own test
+    files. Absent means "measure the whole repository" (the ForgeOS source
+    repository, where the harness is the code under test). Every entry must be
+    a canonical repository-relative path that still exists.
+    """
+    raw = os.environ.get("FORGE_COVERAGE_SCOPE")
+    if raw is None:
+        return ()
+    try:
+        values = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"coverage scope is not JSON: {error}") from error
+    if not isinstance(values, list) or not values:
+        raise ValueError("coverage scope must be a non-empty JSON array")
+    targets = []
+    for value in values:
+        if (not isinstance(value, str) or not value or value.startswith("/")
+                or "\\" in value or "\0" in value
+                or any(part in ("", ".", "..") for part in value.split("/"))):
+            raise ValueError("coverage scope entry is not a canonical relative path")
+        target = (root / value).resolve()
+        if target != root and root not in target.parents:
+            raise ValueError("coverage scope entry escapes the repository")
+        if not target.exists():
+            raise ValueError(f"coverage scope entry is missing: {value}")
+        targets.append(value)
+    return tuple(targets)
+
+
 def _collect_nodes(
-    arguments: Sequence[str], root: Path, harness: Path,
+    arguments: Sequence[str], root: Path, harness: Path, targets: Sequence[str] = (),
 ) -> list[str]:
     profile = [
         argument for argument in arguments
         if argument != "--cov" and not argument.startswith("--cov-report=")
     ]
     command = _pytest_command(
-        root, harness, [*profile, "--collect-only", "--rootdir", str(root)],
+        root, harness,
+        [*profile, "--collect-only", "--rootdir", str(root), *targets],
     )
     completed = _bounded_subprocess(command, cwd=root)
     if completed.returncode != 0:
@@ -246,10 +282,12 @@ def _shards(nodes: Sequence[str]) -> list[list[str]]:
     return shards
 
 
-def _worker_arguments(arguments: Sequence[str], targets: Sequence[str], root: Path) -> list[str]:
+def _worker_arguments(
+    arguments: Sequence[str], nodes: Sequence[str], root: Path,
+) -> list[str]:
     report = "--cov-report=json:coverage.json"
     profile = [argument if argument != report else "--cov-report=" for argument in arguments]
-    return [*profile, "--rootdir", str(root), *targets]
+    return [*profile, "--rootdir", str(root), *nodes]
 
 
 def _run_worker(
@@ -295,10 +333,12 @@ def _worker_data_parent(root: Path) -> Path:
     return system_temp
 
 
-def _run_parallel(arguments: Sequence[str], root: Path, harness: Path) -> int:
+def _run_parallel(
+    arguments: Sequence[str], root: Path, harness: Path, scope: Sequence[str] = (),
+) -> int:
     from concurrent.futures import ThreadPoolExecutor
 
-    shards = _shards(_collect_nodes(arguments, root, harness))
+    shards = _shards(_collect_nodes(arguments, root, harness, scope))
     if not shards:
         sys.stderr.write("python coverage rejected: pytest collected no test nodes\n")
         return 1
@@ -335,6 +375,7 @@ def run(
     try:
         pytest_arguments = _validated_arguments(arguments)
         root, harness = _repository_paths(script_path)
+        scope = _coverage_scope(root)
     except (OSError, ValueError) as error:
         sys.stderr.write(f"python coverage rejected: {error}\n")
         return 2
@@ -349,7 +390,7 @@ def run(
             raise
         sys.stderr.write(f"python coverage unavailable: No module named {error.name}\n")
         return 3
-    return _run_parallel(pytest_arguments, root, harness)
+    return _run_parallel(pytest_arguments, root, harness, scope)
 
 
 if __name__ == "__main__":

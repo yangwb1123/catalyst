@@ -83,9 +83,11 @@ async fn remote_session_runner_reconciliation_tui_rejects_a_different_selected_r
     .unwrap();
     std::fs::write(input.path(), serde_json::to_vec(&request).unwrap()).unwrap();
     let client = super::test_client("127.0.0.1:1".parse().unwrap());
-    let mut state = TuiState::default();
-    state.selected_id = Some("conversation-001".into());
-    state.selected_run_id = Some("run-other".into());
+    let mut state = TuiState {
+        selected_id: Some("conversation-001".into()),
+        selected_run_id: Some("run-other".into()),
+        ..TuiState::default()
+    };
     let mut writer = Vec::new();
 
     super::super::commands::dispatch_command(
@@ -108,6 +110,54 @@ async fn remote_session_runner_reconciliation_tui_rejects_a_different_selected_r
     );
 }
 
+fn reconciliation_conversation_page() -> Value {
+    json!({
+        "conversations": [{
+            "conversation": {
+                "id": "conversation-001",
+                "scope": {"kind": "global"},
+                "title": "Shared",
+                "created_at_ms": 1,
+                "updated_at_ms": 1
+            },
+            "aggregate_version": 1
+        }],
+        "next_after_id": null,
+        "has_more": false
+    })
+}
+
+fn serve_canonical_history_reconciliation(
+    listener: &TcpListener,
+    expected_request: &Value,
+    canonical_response: &Value,
+    response_for_server: &Value,
+) {
+    super::helpers::serve_conversation_page(listener, &reconciliation_conversation_page());
+    let (mut history_stream, history_request_line, history_headers, history_body) =
+        super::helpers::accept_request(listener);
+    assert!(history_request_line.starts_with(
+        "POST /api/v1/conversations/conversation-001/runs/run-001/runner-receipt-history/preview "
+    ));
+    assert!(history_headers.contains("authorization: bearer test-token"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&history_body).unwrap(),
+        *expected_request
+    );
+    super::helpers::respond(&mut history_stream, "200 OK", canonical_response);
+
+    let (mut stream, request_line, headers, body) = super::helpers::accept_request(listener);
+    assert!(request_line.starts_with(
+        "POST /api/v1/conversations/conversation-001/runs/run-001/runner-reconciliation/preview "
+    ));
+    assert!(headers.contains("authorization: bearer test-token"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        *expected_request
+    );
+    super::helpers::respond(&mut stream, "200 OK", response_for_server);
+}
+
 #[tokio::test]
 async fn remote_session_runner_reconciliation_tui_canonicalizes_history_before_projection() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -124,45 +174,12 @@ async fn remote_session_runner_reconciliation_tui_canonicalizes_history_before_p
     .unwrap();
     let response_for_server = expected_response.clone();
     let server = thread::spawn(move || {
-        super::helpers::serve_conversation_page(
+        serve_canonical_history_reconciliation(
             &listener,
-            &json!({
-                "conversations": [{
-                    "conversation": {
-                        "id": "conversation-001",
-                        "scope": {"kind": "global"},
-                        "title": "Shared",
-                        "created_at_ms": 1,
-                        "updated_at_ms": 1
-                    },
-                    "aggregate_version": 1
-                }],
-                "next_after_id": null,
-                "has_more": false
-            }),
+            &expected_request,
+            &canonical_response,
+            &response_for_server,
         );
-        let (mut history_stream, history_request_line, history_headers, history_body) =
-            super::helpers::accept_request(&listener);
-        assert!(history_request_line.starts_with(
-            "POST /api/v1/conversations/conversation-001/runs/run-001/runner-receipt-history/preview "
-        ));
-        assert!(history_headers.contains("authorization: bearer test-token"));
-        assert_eq!(
-            serde_json::from_slice::<Value>(&history_body).unwrap(),
-            expected_request
-        );
-        super::helpers::respond(&mut history_stream, "200 OK", &canonical_response);
-
-        let (mut stream, request_line, headers, body) = super::helpers::accept_request(&listener);
-        assert!(request_line.starts_with(
-            "POST /api/v1/conversations/conversation-001/runs/run-001/runner-reconciliation/preview "
-        ));
-        assert!(headers.contains("authorization: bearer test-token"));
-        assert_eq!(
-            serde_json::from_slice::<Value>(&body).unwrap(),
-            expected_request
-        );
-        super::helpers::respond(&mut stream, "200 OK", &response_for_server);
     });
     let input = NamedTempFile::new().unwrap();
     std::fs::write(input.path(), serde_json::to_vec(&request).unwrap()).unwrap();

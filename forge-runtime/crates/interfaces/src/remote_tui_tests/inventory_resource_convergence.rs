@@ -14,6 +14,49 @@ fn canonical() -> Value {
     .expect("device inventory/resource convergence fixture")
 }
 
+fn serve_inventory_resource_sync(listener: &TcpListener, inventory: &Value, resource: &Value) {
+    serve_conversation_page(listener, &conversation_page(1));
+
+    let (mut inventory_response, request, _, body) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/devices/observations/v2 "));
+    assert!(body.is_empty());
+    respond(&mut inventory_response, "200 OK", inventory);
+
+    let (mut resource_response, request, _, body) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/client-instances/resource-view "));
+    assert!(body.is_empty());
+    respond(&mut resource_response, "200 OK", resource);
+
+    let (mut changes, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversation-changes?after_cursor=0&limit=128 "));
+    respond(
+        &mut changes,
+        "200 OK",
+        &json!({
+            "after_cursor": 0,
+            "scanned_through_cursor": 0,
+            "has_more": false,
+            "changes": []
+        }),
+    );
+    serve_conversation_page(listener, &conversation_page(1));
+
+    let (mut history, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
+    respond(
+        &mut history,
+        "200 OK",
+        &json!({"conversation_id": "c-1", "prompts": [], "has_more": false}),
+    );
+
+    let (mut refreshed_inventory, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/devices/observations/v2 "));
+    respond(&mut refreshed_inventory, "200 OK", inventory);
+    let (mut refreshed_resource, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/client-instances/resource-view "));
+    respond(&mut refreshed_resource, "200 OK", resource);
+}
+
 #[tokio::test]
 async fn remote_tui_consumes_the_canonical_inventory_resource_pair_during_sync() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -22,46 +65,7 @@ async fn remote_tui_consumes_the_canonical_inventory_resource_pair_during_sync()
     let inventory = fixture["inventory"].clone();
     let resource = fixture["resource_view"].clone();
     let server = thread::spawn(move || {
-        serve_conversation_page(&listener, &conversation_page(1));
-
-        let (mut inventory_response, request, _, body) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/devices/observations/v2 "));
-        assert!(body.is_empty());
-        respond(&mut inventory_response, "200 OK", &inventory);
-
-        let (mut resource_response, request, _, body) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/client-instances/resource-view "));
-        assert!(body.is_empty());
-        respond(&mut resource_response, "200 OK", &resource);
-
-        let (mut changes, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversation-changes?after_cursor=0&limit=128 "));
-        respond(
-            &mut changes,
-            "200 OK",
-            &json!({
-                "after_cursor": 0,
-                "scanned_through_cursor": 0,
-                "has_more": false,
-                "changes": []
-            }),
-        );
-        serve_conversation_page(&listener, &conversation_page(1));
-
-        let (mut history, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
-        respond(
-            &mut history,
-            "200 OK",
-            &json!({"conversation_id": "c-1", "prompts": [], "has_more": false}),
-        );
-
-        let (mut refreshed_inventory, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/devices/observations/v2 "));
-        respond(&mut refreshed_inventory, "200 OK", &inventory);
-        let (mut refreshed_resource, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/client-instances/resource-view "));
-        respond(&mut refreshed_resource, "200 OK", &resource);
+        serve_inventory_resource_sync(&listener, &inventory, &resource);
     });
 
     let client = test_client(address);

@@ -44,8 +44,27 @@ func TestSnaplinkAuthenticatedRunAttemptLeaseDispatchPreflightWhenConfigured(t *
 	if err != nil {
 		t.Fatal(err)
 	}
+	serverHandler := serveRunAttemptPreflightHandler(t, authenticator)
+	if os.Getenv("FORGE_BROWSER_E2E") == "1" {
+		serverHandler = serveRunAttemptPreflightWebAssets(t, serverHandler)
+	}
+	server := httptest.NewServer(serverHandler)
+	t.Cleanup(server.Close)
+	path := "/api/v1/conversations/conversation-001/runs/run-001/attempt-lease-dispatch-preflight/preview"
+	assertRunAttemptLeaseDispatchPreflightResponse(t, server, token, path, body, owner, request)
+
+	requestPath := filepath.Join(t.TempDir(), "run-attempt-lease-dispatch-preflight-request.json")
+	if err := os.WriteFile(requestPath, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runRunAttemptLeaseDispatchPreflightClients(t, server.URL, token, requestPath, request)
+	assertRunAttemptLeaseDispatchPreflightProductionClosed(t, authenticator, server.URL, path, token, body)
+}
+
+func serveRunAttemptPreflightHandler(t *testing.T, authenticator *authn.Authenticator) http.Handler {
+	t.Helper()
 	candidate := newConversationRoutesWithInertExecutionAPI(nil, nil)
-	handler := authenticator.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return authenticator.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The Rust TUI performs its normal owner-scoped session refresh before
 		// the explicit preflight command. Keep those reads on the same JWT mux.
 		switch {
@@ -73,17 +92,22 @@ func TestSnaplinkAuthenticatedRunAttemptLeaseDispatchPreflightWhenConfigured(t *
 			candidate.ServeHTTP(w, r)
 		}
 	}))
-	serverHandler := http.Handler(handler)
-	if os.Getenv("FORGE_BROWSER_E2E") == "1" {
-		webBuildDir := os.Getenv("FORGE_WEB_BUILD_DIR")
-		if webBuildDir == "" {
-			t.Fatal("FORGE_WEB_BUILD_DIR is required for Run/Attempt/lease preflight Chromium E2E")
-		}
-		serverHandler = serveForgeConsoleWebAssets(webBuildDir, serverHandler)
+}
+
+func serveRunAttemptPreflightWebAssets(t *testing.T, handler http.Handler) http.Handler {
+	t.Helper()
+	webBuildDir := os.Getenv("FORGE_WEB_BUILD_DIR")
+	if webBuildDir == "" {
+		t.Fatal("FORGE_WEB_BUILD_DIR is required for Run/Attempt/lease preflight Chromium E2E")
 	}
-	server := httptest.NewServer(serverHandler)
-	t.Cleanup(server.Close)
-	path := "/api/v1/conversations/conversation-001/runs/run-001/attempt-lease-dispatch-preflight/preview"
+	return serveForgeConsoleWebAssets(webBuildDir, handler)
+}
+
+func assertRunAttemptLeaseDispatchPreflightResponse(
+	t *testing.T, server *httptest.Server, token, path string, body []byte,
+	owner deviceplacement.Owner, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+) {
+	t.Helper()
 	response := snaplinkConversationRequest(t, server.Client(), server.URL, token,
 		http.MethodPost, path, "", string(body))
 	if response.StatusCode != http.StatusOK {
@@ -104,33 +128,38 @@ func TestSnaplinkAuthenticatedRunAttemptLeaseDispatchPreflightWhenConfigured(t *
 	if strings.Contains(responseBody, request.DispatchPlan.Lease.FencingToken) {
 		t.Fatalf("Snaplink preflight leaked lease fencing material: %q", responseBody)
 	}
-	requestPath := filepath.Join(t.TempDir(), "run-attempt-lease-dispatch-preflight-request.json")
-	if err := os.WriteFile(requestPath, body, 0o600); err != nil {
-		t.Fatal(err)
-	}
+}
+
+func runRunAttemptLeaseDispatchPreflightClients(t *testing.T, serverURL, token, requestPath string, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest) {
+	t.Helper()
 	if executable := os.Getenv("FORGE_RUNTIME_BIN"); executable != "" {
 		runForgeRuntimeRunAttemptLeaseDispatchPreflightRemoteCLI(
-			t, executable, server.URL, token, requestPath, request,
+			t, executable, serverURL, token, requestPath, request,
 		)
 		runForgeRuntimeRunAttemptLeaseDispatchPreflightRemoteTUI(
-			t, executable, server.URL, token, requestPath, snaplinkForgeTestUser,
+			t, executable, serverURL, token, requestPath, snaplinkForgeTestUser,
 		)
 	}
 	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
 		runForgeConsoleRunAttemptLeaseDispatchPreflightE2EWithToken(
-			t, server.URL, token, request,
+			t, serverURL, token, request,
 		)
 		if os.Getenv("FORGE_BROWSER_E2E") == "1" {
 			runForgeConsoleRunAttemptLeaseDispatchPreflightBrowserE2EWithToken(
-				t, server.URL, token, request,
+				t, serverURL, token, request,
 			)
 		}
 	}
+}
 
+func assertRunAttemptLeaseDispatchPreflightProductionClosed(
+	t *testing.T, authenticator *authn.Authenticator, serverURL, path, token string, body []byte,
+) {
+	t.Helper()
 	// The same authenticated production constructor must remain closed even
 	// when it is placed behind the very same verifier and request body.
 	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
-	productionRequest := httptest.NewRequest(http.MethodPost, server.URL+path, strings.NewReader(string(body)))
+	productionRequest := httptest.NewRequest(http.MethodPost, serverURL+path, strings.NewReader(string(body)))
 	productionRequest.Header.Set("Authorization", "Bearer "+token)
 	productionRequest.Header.Set("Content-Type", "application/json")
 	productionResponse := httptest.NewRecorder()
@@ -155,15 +184,7 @@ func runForgeConsoleRunAttemptLeaseDispatchPreflightBrowserE2EWithToken(
 	if err != nil {
 		t.Fatalf("Python is required for Run/Attempt/lease preflight Chromium E2E: %v", err)
 	}
-	workingDirectory, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("resolve Forge Core repository: %v", err)
-	}
-	repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-	runnerPath := filepath.Join(repoRoot, "scripts", "forge_console_browser_e2e.py")
-	if _, err := os.Stat(runnerPath); err != nil {
-		t.Fatalf("Forge Web browser runner not found at %s: %v", runnerPath, err)
-	}
+	runnerPath := forgeCoreBrowserRunnerPath(t)
 	expected, err := deviceplacement.ObserveRunAttemptLeaseDispatchPreflight(request)
 	if err != nil {
 		t.Fatalf("observe Forge Web preflight fixture: %v", err)
@@ -190,6 +211,25 @@ func runForgeConsoleRunAttemptLeaseDispatchPreflightBrowserE2EWithToken(
 	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
 		t.Fatalf("write private Forge Web preflight input: %v", err)
 	}
+	runPreflightBrowserCommand(t, pythonExecutable, runnerPath, inputPath)
+}
+
+func forgeCoreBrowserRunnerPath(t *testing.T) string {
+	t.Helper()
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("resolve Forge Core repository: %v", err)
+	}
+	repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
+	runnerPath := filepath.Join(repoRoot, "scripts", "forge_console_browser_e2e.py")
+	if _, err := os.Stat(runnerPath); err != nil {
+		t.Fatalf("Forge Web browser runner not found at %s: %v", runnerPath, err)
+	}
+	return runnerPath
+}
+
+func runPreflightBrowserCommand(t *testing.T, pythonExecutable, runnerPath, inputPath string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, pythonExecutable, runnerPath, inputPath)
@@ -214,65 +254,20 @@ func runForgeConsoleRunAttemptLeaseDispatchPreflightE2EWithToken(
 	request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for the Run/Attempt/lease preflight E2E: %v", err)
-	}
+	consoleRoot := forgeConsoleE2ERoot(t)
+	flutterExecutable := forgeConsoleFlutterExecutable(t, "the Run/Attempt/lease preflight E2E")
 	input := struct {
 		APIURL      string                                                  `json:"api_url"`
 		AccessToken string                                                  `json:"access_token"`
 		Request     deviceplacement.RunAttemptLeaseDispatchPreflightRequest `json:"request"`
 	}{APIURL: apiURL, AccessToken: token, Request: request}
-	inputJSON, err := json.Marshal(input)
-	if err != nil {
-		t.Fatalf("encode Flutter Run/Attempt/lease preflight input: %v", err)
-	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "run-attempt-lease-dispatch-preflight-e2e-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private Flutter Run/Attempt/lease preflight input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, flutterExecutable,
-		"test", "--no-pub", "test/forge_run_attempt_lease_dispatch_preflight_api_e2e_test.dart")
-	command.Dir = consoleRoot
-	command.Env = append(
-		forgeConsoleTestEnvironment(inputPath, flutterHome),
+	inputPath, flutterHome := writeForgeConsoleE2EInput(t, input, "run-attempt-lease-dispatch-preflight-e2e-input.json",
+		"encode Flutter Run/Attempt/lease preflight input: %v", "write private Flutter Run/Attempt/lease preflight input: %v", "create isolated Flutter home: %v")
+	runForgeConsoleFlutterE2E(t, flutterExecutable, consoleRoot, inputPath, flutterHome,
 		"FORGE_RUN_ATTEMPT_LEASE_DISPATCH_PREFLIGHT_E2E_INPUT="+inputPath,
-	)
-	var stdoutBuffer, stderrBuffer boundedCLIOutput
-	command.Stdout = &stdoutBuffer
-	command.Stderr = &stderrBuffer
-	if err := command.Run(); err != nil {
-		t.Fatalf("Flutter Run/Attempt/lease preflight E2E failed: stdout=%q stderr=%q err=%v",
-			stdoutBuffer.String(), stderrBuffer.String(), err)
-	}
-	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-		t.Fatal("Flutter Run/Attempt/lease preflight E2E output exceeded the size limit")
-	}
+		"Flutter Run/Attempt/lease preflight E2E failed", "Flutter Run/Attempt/lease preflight E2E output exceeded the size limit",
+		"test", "--no-pub", "test/forge_run_attempt_lease_dispatch_preflight_api_e2e_test.dart")
 }
-
 func runForgeRuntimeRunAttemptLeaseDispatchPreflightRemoteCLI(
 	t *testing.T,
 	executable, apiURL, accessToken, inputPath string,

@@ -318,11 +318,20 @@ fn run_request_and_response_numbers_are_limited_to_json_safe_integer() {
         assert!(validate_run_page(&page, "conversation-1", 1, None, None).is_err());
     }
 
+    assert_run_page_structure_limits(&safe_run, &safe_page, MAX_SAFE_INTEGER);
+    assert_run_timeline_number_limits(MAX_SAFE_INTEGER);
+}
+
+fn assert_run_page_structure_limits(
+    safe_run: &OwnedRunSummaryResponse,
+    safe_page: &OwnedRunPageResponse,
+    max_safe_integer: u64,
+) {
     let mut duplicate_run_ids = safe_page.clone();
     duplicate_run_ids.has_more = false;
     duplicate_run_ids.next_cursor = None;
     duplicate_run_ids.runs.push(OwnedRunSummaryResponse {
-        created_at_ms: MAX_SAFE_INTEGER - 1,
+        created_at_ms: max_safe_integer - 1,
         ..safe_run.clone()
     });
     assert!(validate_run_page(&duplicate_run_ids, "conversation-1", 2, None, None).is_err());
@@ -334,14 +343,16 @@ fn run_request_and_response_numbers_are_limited_to_json_safe_integer() {
     assert!(validate_run_page(&zero_sequence, "conversation-1", 1, None, None).is_err());
 
     let mut oversized_cursor = safe_page.clone();
-    oversized_cursor.next_cursor.as_mut().unwrap().created_at_ms = MAX_SAFE_INTEGER + 1;
+    oversized_cursor.next_cursor.as_mut().unwrap().created_at_ms = max_safe_integer + 1;
     assert!(validate_run_page(&oversized_cursor, "conversation-1", 1, None, None).is_err());
+}
 
+fn assert_run_timeline_number_limits(max_safe_integer: u64) {
     let safe_timeline = OwnedRunTimelinePageResponse {
         conversation_id: "conversation-1".into(),
         run_id: "run-1".into(),
-        after_sequence: MAX_SAFE_INTEGER,
-        scanned_through_sequence: MAX_SAFE_INTEGER,
+        after_sequence: max_safe_integer,
+        scanned_through_sequence: max_safe_integer,
         has_more: false,
         events: vec![],
     };
@@ -350,19 +361,19 @@ fn run_request_and_response_numbers_are_limited_to_json_safe_integer() {
             &safe_timeline,
             "conversation-1",
             "run-1",
-            MAX_SAFE_INTEGER,
+            max_safe_integer,
             1,
         )
         .is_ok()
     );
     let mut oversized_timeline = safe_timeline;
-    oversized_timeline.scanned_through_sequence = MAX_SAFE_INTEGER + 1;
+    oversized_timeline.scanned_through_sequence = max_safe_integer + 1;
     assert!(
         validate_run_timeline(
             &oversized_timeline,
             "conversation-1",
             "run-1",
-            MAX_SAFE_INTEGER,
+            max_safe_integer,
             1,
         )
         .is_err()

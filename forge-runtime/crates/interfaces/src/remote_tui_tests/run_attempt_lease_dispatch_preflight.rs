@@ -67,6 +67,68 @@ async fn remote_tui_can_preview_run_attempt_lease_dispatch_preflight_without_a_d
     assert!(!output.contains("/api/v1/devices"));
 }
 
+fn serve_selected_attempt_lease_preflight(
+    listener: &TcpListener,
+    expected_request: &Value,
+    expected_response: &Value,
+) {
+    serve_conversation_page(
+        listener,
+        &json!({
+            "conversations": [{
+                "conversation": {
+                    "id": "conversation-001",
+                    "scope": {"kind": "global"},
+                    "title": "Shared",
+                    "created_at_ms": 1,
+                    "updated_at_ms": 1
+                },
+                "aggregate_version": 1
+            }],
+            "next_after_id": null,
+            "has_more": false
+        }),
+    );
+    let (mut stream, request_line, headers, body) = accept_request(listener);
+    assert!(request_line.starts_with(
+        "POST /api/v1/conversations/conversation-001/runs/run-001/attempt-lease-dispatch-preflight/preview "
+    ));
+    assert!(headers.contains("authorization: bearer test-token"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        *expected_request
+    );
+    respond(&mut stream, "200 OK", expected_response);
+}
+
+fn serve_refreshed_attempt_lease_preflight(
+    listener: &TcpListener,
+    inventory: &Value,
+    resource: &Value,
+    expected_request: &Value,
+    response: &Value,
+) {
+    let (mut stream, request_line, _, body) = accept_request(listener);
+    assert!(request_line.starts_with("GET /api/v1/devices/observations/v2 "));
+    assert!(body.is_empty());
+    respond(&mut stream, "200 OK", inventory);
+
+    let (mut stream, request_line, _, body) = accept_request(listener);
+    assert!(request_line.starts_with("GET /api/v1/client-instances/resource-view "));
+    assert!(body.is_empty());
+    respond(&mut stream, "200 OK", resource);
+
+    let (mut stream, request_line, _, body) = accept_request(listener);
+    assert!(request_line.starts_with(
+        "POST /api/v1/conversations/conversation-001/runs/run-001/attempt-lease-dispatch-preflight/preview "
+    ));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        *expected_request
+    );
+    respond(&mut stream, "200 OK", response);
+}
+
 #[tokio::test]
 async fn remote_tui_posts_authenticated_run_attempt_lease_dispatch_preflight_for_selected_session()
 {
@@ -80,33 +142,7 @@ async fn remote_tui_posts_authenticated_run_attempt_lease_dispatch_preflight_for
     .unwrap();
     let expected_response = response.clone();
     let server = thread::spawn(move || {
-        serve_conversation_page(
-            &listener,
-            &json!({
-                "conversations": [{
-                    "conversation": {
-                        "id": "conversation-001",
-                        "scope": {"kind": "global"},
-                        "title": "Shared",
-                        "created_at_ms": 1,
-                        "updated_at_ms": 1
-                    },
-                    "aggregate_version": 1
-                }],
-                "next_after_id": null,
-                "has_more": false
-            }),
-        );
-        let (mut stream, request_line, headers, body) = accept_request(&listener);
-        assert!(request_line.starts_with(
-            "POST /api/v1/conversations/conversation-001/runs/run-001/attempt-lease-dispatch-preflight/preview "
-        ));
-        assert!(headers.contains("authorization: bearer test-token"));
-        assert_eq!(
-            serde_json::from_slice::<Value>(&body).unwrap(),
-            expected_request
-        );
-        respond(&mut stream, "200 OK", &expected_response);
+        serve_selected_attempt_lease_preflight(&listener, &expected_request, &expected_response);
     });
     let input = NamedTempFile::new().unwrap();
     std::fs::write(input.path(), serde_json::to_vec(&request).unwrap()).unwrap();
@@ -193,25 +229,13 @@ async fn remote_tui_run_attempt_lease_preflight_refreshes_pair_before_post() {
     let expected_request = request.clone();
     let (inventory, resource) = canonical_inventory_resource_pair();
     let server = thread::spawn(move || {
-        let (mut stream, request_line, _, body) = accept_request(&listener);
-        assert!(request_line.starts_with("GET /api/v1/devices/observations/v2 "));
-        assert!(body.is_empty());
-        respond(&mut stream, "200 OK", &inventory);
-
-        let (mut stream, request_line, _, body) = accept_request(&listener);
-        assert!(request_line.starts_with("GET /api/v1/client-instances/resource-view "));
-        assert!(body.is_empty());
-        respond(&mut stream, "200 OK", &resource);
-
-        let (mut stream, request_line, _, body) = accept_request(&listener);
-        assert!(request_line.starts_with(
-            "POST /api/v1/conversations/conversation-001/runs/run-001/attempt-lease-dispatch-preflight/preview "
-        ));
-        assert_eq!(
-            serde_json::from_slice::<Value>(&body).unwrap(),
-            expected_request
+        serve_refreshed_attempt_lease_preflight(
+            &listener,
+            &inventory,
+            &resource,
+            &expected_request,
+            &response,
         );
-        respond(&mut stream, "200 OK", &response);
     });
     let input = NamedTempFile::new().unwrap();
     std::fs::write(input.path(), serde_json::to_vec(&request).unwrap()).unwrap();

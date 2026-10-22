@@ -53,7 +53,8 @@ func TestDeviceFabricActivationRequiresARealOwnerPrivateInventoryImage(t *testin
 	}
 }
 
-func TestAcceptedDeviceFabricActivationMountsOwnerScopedInventoryRead(t *testing.T) {
+func newActivationTestHandler(t *testing.T, activation devicefabricgate.Request) (*conversationTestIdentity, deviceidentity.Owner, http.Handler) {
+	t.Helper()
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	first := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
@@ -61,14 +62,16 @@ func TestAcceptedDeviceFabricActivationMountsOwnerScopedInventoryRead(t *testing
 	path := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{second, first})
 	clientInstancePath := writeClientInstanceSessionViewSourceFile(t, owner)
 	sessions, err := newAuthenticatedSessionRoutesWithDeviceFabricActivation(
-		nil, nil, ptrDeviceFabricRequest(acceptedInventoryActivation()), path,
-		clientInstancePath,
+		nil, nil, ptrDeviceFabricRequest(activation), path, clientInstancePath,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := authenticator.Handler(sessions)
+	return identity, owner, authenticator.Handler(sessions)
+}
 
+func assertActivationLifecycleReadSurface(t *testing.T, handler http.Handler, identity *conversationTestIdentity, owner deviceidentity.Owner) {
+	t.Helper()
 	response := requestConversationAPI(t, handler, identity, http.MethodGet,
 		lifecycleRegistryCandidatePath, lifecycleRegistryCandidateReadScope, "", "", "")
 	if response.Code != http.StatusOK {
@@ -87,8 +90,11 @@ func TestAcceptedDeviceFabricActivationMountsOwnerScopedInventoryRead(t *testing
 	if response.Code != http.StatusNotFound || response.Body.String() != string(notFoundBody) {
 		t.Fatalf("activated lifecycle write status=%d body=%q", response.Code, response.Body.String())
 	}
+}
 
-	response = requestConversationAPI(t, handler, identity, http.MethodGet,
+func assertActivationInventoryReadSurface(t *testing.T, handler http.Handler, identity *conversationTestIdentity, owner deviceidentity.Owner) {
+	t.Helper()
+	response := requestConversationAPI(t, handler, identity, http.MethodGet,
 		deviceInventoryReadCandidatePath, deviceInventoryReadCandidateScope, "", "", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("activated v1 status=%d body=%q", response.Code, response.Body.String())
@@ -123,8 +129,11 @@ func TestAcceptedDeviceFabricActivationMountsOwnerScopedInventoryRead(t *testing
 		v2.ExecutionAuthorized || v2.ReservationCreated || v2.DispatchPerformed {
 		t.Fatalf("activated v2 projection=%#v", v2)
 	}
+}
 
-	response = requestConversationAPI(t, handler, identity, http.MethodPost,
+func assertActivationPlacementSurface(t *testing.T, handler http.Handler, identity *conversationTestIdentity, owner deviceidentity.Owner) {
+	t.Helper()
+	response := requestConversationAPI(t, handler, identity, http.MethodPost,
 		devicePlacementRegistryCandidatePath, devicePlacementRegistryCandidateScope,
 		"application/json", "", registryPlacementRequirementsBody(t))
 	if response.Code != http.StatusOK {
@@ -140,20 +149,11 @@ func TestAcceptedDeviceFabricActivationMountsOwnerScopedInventoryRead(t *testing
 		placement.Authority != (deviceplacement.PersistedInventoryPlacementBatchAuthority{}) {
 		t.Fatalf("activated registry placement=%#v", placement)
 	}
+}
 
-	routes, err := newRoutesWithSessions(
-		BuildInfo{Version: "test"}, "127.0.0.1:7467", maxInFlightRequests, handler,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	response = requestConversationAPI(t, routes, identity, http.MethodGet,
-		deviceInventoryReadCandidatePath, deviceInventoryReadCandidateScope, "", "", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("activated outer route status=%d body=%q", response.Code, response.Body.String())
-	}
-
-	response = requestConversationAPI(t, handler, identity, http.MethodGet,
+func assertActivationClientInstanceViews(t *testing.T, handler http.Handler, identity *conversationTestIdentity, owner deviceidentity.Owner) {
+	t.Helper()
+	response := requestConversationAPI(t, handler, identity, http.MethodGet,
 		clientInstanceSessionViewCandidatePath, clientInstanceSessionViewCandidateScope, "", "", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("activated client-instance session view status=%d body=%q", response.Code, response.Body.String())
@@ -165,7 +165,6 @@ func TestAcceptedDeviceFabricActivationMountsOwnerScopedInventoryRead(t *testing
 	if err := sessionsView.Validate(); err != nil || sessionsView.Owner.Subject != owner.Subject || len(sessionsView.Instances) != 5 || !sessionsView.ReadOnly {
 		t.Fatalf("activated client-instance session view=%#v err=%v", sessionsView, err)
 	}
-
 	response = requestConversationAPI(t, handler, identity, http.MethodGet,
 		clientInstanceResourceViewCandidatePath, clientInstanceResourceViewCandidateScope, "", "", "")
 	if response.Code != http.StatusOK {
@@ -178,6 +177,152 @@ func TestAcceptedDeviceFabricActivationMountsOwnerScopedInventoryRead(t *testing
 	if err := resourceView.Validate(); err != nil || resourceView.Owner.Subject != owner.Subject || len(resourceView.Instances) != 5 || len(resourceView.Devices) != 2 || !resourceView.ReadOnly || resourceView.Authority.ExecutionAuthorized || resourceView.Authority.ReservationCreated || resourceView.Authority.DispatchPerformed {
 		t.Fatalf("activated client-instance resource view=%#v err=%v", resourceView, err)
 	}
+}
+
+func readActivationSessionView(t *testing.T, handler http.Handler, identity *conversationTestIdentity) deviceplacement.ClientInstanceSessionViewObservation {
+	t.Helper()
+	response := requestConversationAPI(t, handler, identity, http.MethodGet,
+		clientInstanceSessionViewCandidatePath, clientInstanceSessionViewCandidateScope, "", "", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("session view status=%d body=%q", response.Code, response.Body.String())
+	}
+	var view deviceplacement.ClientInstanceSessionViewObservation
+	if err := json.Unmarshal(response.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode session view: %v", err)
+	}
+	if err := view.Validate(); err != nil {
+		t.Fatalf("validate session view: %v", err)
+	}
+	return view
+}
+
+func readActivationResourceView(t *testing.T, handler http.Handler, identity *conversationTestIdentity) deviceplacement.ClientInstanceResourceViewObservation {
+	t.Helper()
+	response := requestConversationAPI(t, handler, identity, http.MethodGet,
+		clientInstanceResourceViewCandidatePath, clientInstanceResourceViewCandidateScope, "", "", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("resource view status=%d body=%q", response.Code, response.Body.String())
+	}
+	var view deviceplacement.ClientInstanceResourceViewObservation
+	if err := json.Unmarshal(response.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode resource view: %v", err)
+	}
+	if err := view.Validate(); err != nil {
+		t.Fatalf("validate resource view: %v", err)
+	}
+	return view
+}
+
+func assertObserveReadOnlyRoutes(t *testing.T, handler http.Handler, identity *conversationTestIdentity) {
+	t.Helper()
+	probes := []struct {
+		route, scope string
+		post         bool
+	}{
+		{lifecycleRegistryCandidatePath, lifecycleRegistryCandidateReadScope, false},
+		{deviceInventoryReadCandidatePath, deviceInventoryReadCandidateScope, false},
+		{deviceInventoryReadCandidateV2Path, deviceInventoryReadCandidateScope, false},
+		{devicePlacementRegistryCandidatePath, devicePlacementRegistryCandidateScope, true},
+	}
+	for _, probe := range probes {
+		method := http.MethodGet
+		body := ""
+		contentType := ""
+		if probe.post {
+			method = http.MethodPost
+			body = registryPlacementRequirementsBody(t)
+			contentType = "application/json"
+		}
+		response := requestConversationAPI(t, handler, identity, method, probe.route,
+			probe.scope, contentType, "", body)
+		if response.Code != http.StatusOK {
+			t.Fatalf("accepted observe route %s status=%d body=%q", probe.route, response.Code, response.Body.String())
+		}
+	}
+}
+
+func assertObserveExecutionRoutesClosed(t *testing.T, handler http.Handler, identity *conversationTestIdentity) {
+	t.Helper()
+	probes := []struct{ method, route, scope, contentType, body string }{
+		{http.MethodGet, conversationCollectionPath + "/conversation-1/execution-consents", "forge:conversations:read", "", ""},
+		{http.MethodGet, conversationCollectionPath + "/conversation-1/run-intents", "forge:conversations:read", "", ""},
+		{http.MethodPost, conversationCollectionPath + "/conversation-1/runs/run-1/runner-dispatch-plan-preview", "forge:conversations:read", "application/json", `{}`},
+		{http.MethodPost, schedulerSelectionPreviewPath, schedulerSelectionPreviewScope, "application/json", `{}`},
+	}
+	for _, probe := range probes {
+		response := requestConversationAPI(t, handler, identity, probe.method, probe.route,
+			probe.scope, probe.contentType, "", probe.body)
+		if response.Code != http.StatusNotFound || response.Body.String() != string(notFoundBody) {
+			t.Fatalf("accepted observe execution route %s status=%d body=%q", probe.route, response.Code, response.Body.String())
+		}
+	}
+}
+
+func executionAdmissionActivation() devicefabricgate.Request {
+	activation := acceptedInventoryActivation()
+	activation.Mode = devicefabricgate.ModeExecute
+	activation.P4 = devicefabricgate.Decision{
+		Status: "accepted", AcceptanceID: "p4-acceptance", AcceptedAtUnixMS: 1,
+	}
+	activation.Evidence.RunnerIsolation = true
+	activation.Evidence.LeaseFencing = true
+	activation.Evidence.CancellationAndUncertainWork = true
+	activation.Evidence.VaultArtifactAuthorization = true
+	activation.Evidence.AuditOutbox = true
+	return activation
+}
+
+func assertExecutionAdmissionInertSurface(t *testing.T, handler http.Handler, identity *conversationTestIdentity) {
+	t.Helper()
+	probes := []struct{ label, method, path, scope, idempotencyKey string }{
+		{"execution consent route", http.MethodGet, conversationCollectionPath + "/conversation-1/execution-consents", "forge:conversations:read", ""},
+		{"pending intent route", http.MethodGet, conversationCollectionPath + "/conversation-1/run-intents", "forge:conversations:read", ""},
+		{"execution consent revoke route", http.MethodDelete, "/api/v1/execution-consents/grant-1", "forge:conversations:write", "revoke-key"},
+	}
+	for _, probe := range probes {
+		response := requestConversationAPI(t, handler, identity, probe.method, probe.path, probe.scope, "", probe.idempotencyKey, "")
+		if response.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s status=%d body=%q", probe.label, response.Code, response.Body.String())
+		}
+	}
+
+	for _, route := range []string{
+		conversationCollectionPath + "/conversation-1/runs/run-1/device-observation/preview",
+		conversationCollectionPath + "/conversation-1/runs/run-1/runner-receipt-observation/preview",
+		conversationCollectionPath + "/conversation-1/runs/run-1/runner-receipt-history/preview",
+		conversationCollectionPath + "/conversation-1/runs/run-1/runner-reconciliation/preview",
+		conversationCollectionPath + "/conversation-1/runs/run-1/attempt-lease-dispatch-preflight/preview",
+		conversationCollectionPath + "/conversation-1/runs/run-1/runner-dispatch-plan-preview",
+		conversationCollectionPath + "/conversation-1/runs/run-1/execution-reconciliation/preview",
+	} {
+		response := requestConversationAPI(t, handler, identity, http.MethodPost, route,
+			"forge:conversations:read", "application/json", "", `{}`)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("execution preflight route %s status=%d body=%q", route, response.Code, response.Body.String())
+		}
+	}
+}
+
+func TestAcceptedDeviceFabricActivationMountsOwnerScopedInventoryRead(t *testing.T) {
+	identity, owner, handler := newActivationTestHandler(t, acceptedInventoryActivation())
+
+	assertActivationLifecycleReadSurface(t, handler, identity, owner)
+	assertActivationInventoryReadSurface(t, handler, identity, owner)
+	assertActivationPlacementSurface(t, handler, identity, owner)
+
+	routes, err := newRoutesWithSessions(
+		BuildInfo{Version: "test"}, "127.0.0.1:7467", maxInFlightRequests, handler,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := requestConversationAPI(t, routes, identity, http.MethodGet,
+		deviceInventoryReadCandidatePath, deviceInventoryReadCandidateScope, "", "", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("activated outer route status=%d body=%q", response.Code, response.Body.String())
+	}
+
+	assertActivationClientInstanceViews(t, handler, identity, owner)
 }
 
 func TestAcceptedDeviceFabricActivationReloadsObservationImagesPerRead(t *testing.T) {
@@ -194,44 +339,11 @@ func TestAcceptedDeviceFabricActivationReloadsObservationImagesPerRead(t *testin
 	}
 	handler := authenticator.Handler(sessions)
 
-	readSession := func() deviceplacement.ClientInstanceSessionViewObservation {
-		t.Helper()
-		response := requestConversationAPI(t, handler, identity, http.MethodGet,
-			clientInstanceSessionViewCandidatePath, clientInstanceSessionViewCandidateScope, "", "", "")
-		if response.Code != http.StatusOK {
-			t.Fatalf("session view status=%d body=%q", response.Code, response.Body.String())
-		}
-		var view deviceplacement.ClientInstanceSessionViewObservation
-		if err := json.Unmarshal(response.Body.Bytes(), &view); err != nil {
-			t.Fatalf("decode session view: %v", err)
-		}
-		if err := view.Validate(); err != nil {
-			t.Fatalf("validate session view: %v", err)
-		}
-		return view
-	}
-	readResource := func() deviceplacement.ClientInstanceResourceViewObservation {
-		t.Helper()
-		response := requestConversationAPI(t, handler, identity, http.MethodGet,
-			clientInstanceResourceViewCandidatePath, clientInstanceResourceViewCandidateScope, "", "", "")
-		if response.Code != http.StatusOK {
-			t.Fatalf("resource view status=%d body=%q", response.Code, response.Body.String())
-		}
-		var view deviceplacement.ClientInstanceResourceViewObservation
-		if err := json.Unmarshal(response.Body.Bytes(), &view); err != nil {
-			t.Fatalf("decode resource view: %v", err)
-		}
-		if err := view.Validate(); err != nil {
-			t.Fatalf("validate resource view: %v", err)
-		}
-		return view
-	}
-
-	initialSession := readSession()
+	initialSession := readActivationSessionView(t, handler, identity)
 	if len(initialSession.Instances) != 5 || initialSession.Instances[0].InstanceID != "client-app-001" {
 		t.Fatalf("initial session view=%#v", initialSession)
 	}
-	initialResource := readResource()
+	initialResource := readActivationResourceView(t, handler, identity)
 	if len(initialResource.Devices) != 1 || initialResource.Devices[0].DeviceID != "device-a" ||
 		initialResource.Devices[0].ObservedAtMS != int64(firstState.Inventory.Runner.ServerObservedAtMS) {
 		t.Fatalf("initial resource view=%#v", initialResource)
@@ -245,12 +357,12 @@ func TestAcceptedDeviceFabricActivationReloadsObservationImagesPerRead(t *testin
 	secondInstances[3].ObservedAtMS = 201_000
 	writeClientInstanceSessionViewSourceFileAtPath(t, clientPath, owner, secondInstances)
 
-	reloadedSession := readSession()
+	reloadedSession := readActivationSessionView(t, handler, identity)
 	if len(reloadedSession.Instances) != 5 || reloadedSession.Instances[0].InstanceID != "client-app-002" ||
 		reloadedSession.Instances[0].SessionIDs[0] != "conversation-reloaded" {
 		t.Fatalf("reloaded session view=%#v", reloadedSession)
 	}
-	reloadedResource := readResource()
+	reloadedResource := readActivationResourceView(t, handler, identity)
 	if len(reloadedResource.Devices) != 1 || reloadedResource.Devices[0].DeviceID != "device-b" ||
 		reloadedResource.Devices[0].RunnerInstanceID != "runner-b" ||
 		reloadedResource.Devices[0].ObservedAtMS != int64(secondState.Inventory.Runner.ServerObservedAtMS) ||
@@ -284,71 +396,13 @@ func TestAcceptedObserveActivationMountsTheSameOwnerScopedReadOnlyRoutes(t *test
 		t.Fatalf("accepted observe activation rejected: %v", err)
 	}
 	handler := authenticator.Handler(sessions)
-	for _, route := range []string{
-		lifecycleRegistryCandidatePath,
-		deviceInventoryReadCandidatePath,
-		deviceInventoryReadCandidateV2Path,
-		devicePlacementRegistryCandidatePath,
-	} {
-		method := http.MethodGet
-		body := ""
-		contentType := ""
-		if route == devicePlacementRegistryCandidatePath {
-			method = http.MethodPost
-			body = registryPlacementRequirementsBody(t)
-			contentType = "application/json"
-		}
-		response := requestConversationAPI(t, handler, identity, method, route,
-			map[string]string{
-				lifecycleRegistryCandidatePath:       lifecycleRegistryCandidateReadScope,
-				deviceInventoryReadCandidatePath:     deviceInventoryReadCandidateScope,
-				deviceInventoryReadCandidateV2Path:   deviceInventoryReadCandidateScope,
-				devicePlacementRegistryCandidatePath: devicePlacementRegistryCandidateScope,
-			}[route], contentType, "", body)
-		if response.Code != http.StatusOK {
-			t.Fatalf("accepted observe route %s status=%d body=%q", route, response.Code, response.Body.String())
-		}
-	}
-	for _, route := range []string{
-		conversationCollectionPath + "/conversation-1/execution-consents",
-		conversationCollectionPath + "/conversation-1/run-intents",
-		conversationCollectionPath + "/conversation-1/runs/run-1/runner-dispatch-plan-preview",
-		schedulerSelectionPreviewPath,
-	} {
-		method := http.MethodGet
-		contentType := ""
-		body := ""
-		scope := "forge:conversations:read"
-		if strings.HasSuffix(route, "runner-dispatch-plan-preview") {
-			method = http.MethodPost
-			contentType = "application/json"
-			body = `{}`
-		} else if route == schedulerSelectionPreviewPath {
-			method = http.MethodPost
-			contentType = "application/json"
-			scope = schedulerSelectionPreviewScope
-			body = `{}`
-		}
-		response := requestConversationAPI(t, handler, identity, method, route,
-			scope, contentType, "", body)
-		if response.Code != http.StatusNotFound || response.Body.String() != string(notFoundBody) {
-			t.Fatalf("accepted observe execution route %s status=%d body=%q", route, response.Code, response.Body.String())
-		}
-	}
+	assertObserveReadOnlyRoutes(t, handler, identity)
+	assertObserveExecutionRoutesClosed(t, handler, identity)
 }
 
 func TestExecutionAdmissionAssemblyMountsOnlyConsentAndIntentSurface(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	activation := acceptedInventoryActivation()
-	activation.Mode = devicefabricgate.ModeExecute
-	activation.P4 = devicefabricgate.Decision{
-		Status: "accepted", AcceptanceID: "p4-acceptance", AcceptedAtUnixMS: 1,
-	}
-	activation.Evidence.RunnerIsolation = true
-	activation.Evidence.LeaseFencing = true
-	activation.Evidence.CancellationAndUncertainWork = true
-	activation.Evidence.VaultArtifactAuthorization = true
-	activation.Evidence.AuditOutbox = true
+	activation := executionAdmissionActivation()
 	sessions, err := newAuthenticatedSessionRoutesWithDeviceFabricActivation(
 		nil, nil, ptrDeviceFabricRequest(activation), filepath.Join(t.TempDir(), "registry.json"), "",
 	)
@@ -356,37 +410,8 @@ func TestExecutionAdmissionAssemblyMountsOnlyConsentAndIntentSurface(t *testing.
 		t.Fatalf("execution admission route assembly error=%v", err)
 	}
 	handler := authenticator.Handler(sessions)
-	response := requestConversationAPI(t, handler, identity, http.MethodGet,
-		conversationCollectionPath+"/conversation-1/execution-consents", "forge:conversations:read", "", "", "")
-	if response.Code != http.StatusServiceUnavailable {
-		t.Fatalf("execution consent route status=%d body=%q", response.Code, response.Body.String())
-	}
-	response = requestConversationAPI(t, handler, identity, http.MethodGet,
-		conversationCollectionPath+"/conversation-1/run-intents", "forge:conversations:read", "", "", "")
-	if response.Code != http.StatusServiceUnavailable {
-		t.Fatalf("pending intent route status=%d body=%q", response.Code, response.Body.String())
-	}
-	response = requestConversationAPI(t, handler, identity, http.MethodDelete,
-		"/api/v1/execution-consents/grant-1", "forge:conversations:write", "", "revoke-key", "")
-	if response.Code != http.StatusServiceUnavailable {
-		t.Fatalf("execution consent revoke route status=%d body=%q", response.Code, response.Body.String())
-	}
-	for _, route := range []string{
-		conversationCollectionPath + "/conversation-1/runs/run-1/device-observation/preview",
-		conversationCollectionPath + "/conversation-1/runs/run-1/runner-receipt-observation/preview",
-		conversationCollectionPath + "/conversation-1/runs/run-1/runner-receipt-history/preview",
-		conversationCollectionPath + "/conversation-1/runs/run-1/runner-reconciliation/preview",
-		conversationCollectionPath + "/conversation-1/runs/run-1/attempt-lease-dispatch-preflight/preview",
-		conversationCollectionPath + "/conversation-1/runs/run-1/runner-dispatch-plan-preview",
-		conversationCollectionPath + "/conversation-1/runs/run-1/execution-reconciliation/preview",
-	} {
-		response := requestConversationAPI(t, handler, identity, http.MethodPost, route,
-			"forge:conversations:read", "application/json", "", `{}`)
-		if response.Code != http.StatusBadRequest {
-			t.Fatalf("execution preflight route %s status=%d body=%q", route, response.Code, response.Body.String())
-		}
-	}
-	response = requestConversationAPI(t, handler, identity, http.MethodPost,
+	assertExecutionAdmissionInertSurface(t, handler, identity)
+	response := requestConversationAPI(t, handler, identity, http.MethodPost,
 		schedulerSelectionPreviewPath, schedulerSelectionPreviewScope, "application/json", "", `{}`)
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("scheduler selection preview route status=%d body=%q", response.Code, response.Body.String())

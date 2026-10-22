@@ -47,6 +47,34 @@ fn request() -> Value {
     })
 }
 
+fn runner_intent_projection(intent: &Value) -> Value {
+    json!({
+        "schema_version": "forge.runner-execution-intent/v1",
+        "evaluation_mode": "pure_runner_binding_only",
+        "owner": intent["owner"].clone(),
+        "conversation_id": intent["conversation_id"].clone(),
+        "prompt_id": intent["prompt_receipt"]["prompt_id"].clone(),
+        "run_id": intent["run_reference"]["run_id"].clone(),
+        "attempt_id": intent["execution_intent"]["attempt_id"].clone(),
+        "command_id": intent["execution_intent"]["command_id"].clone(),
+        "target_id": intent["execution_intent"]["target_id"].clone(),
+        "command_sha256": intent["execution_intent"]["command_sha256"].clone(),
+        "idempotency_key": intent["execution_intent"]["idempotency_key"].clone(),
+        "prompt_run_binding_valid": true,
+        "runner_command_binding_valid": true,
+        "preview_only": true,
+        "selected_target_id": null,
+        "authority": {
+            "device_identity_verified": false,
+            "command_persisted": false,
+            "reservation_created": false,
+            "execution_authorized": false,
+            "dispatch_performed": false,
+            "audit_published": false
+        }
+    })
+}
+
 fn response() -> Value {
     let request = request();
     let intent = &request["intent"];
@@ -57,31 +85,7 @@ fn response() -> Value {
     json!({
         "schema_version": "forge.runner-local-execution-preview/v1",
         "evaluation_mode": "injected_local_runner_preview_only",
-        "runner_execution_intent": {
-            "schema_version": "forge.runner-execution-intent/v1",
-            "evaluation_mode": "pure_runner_binding_only",
-            "owner": intent["owner"].clone(),
-            "conversation_id": intent["conversation_id"].clone(),
-            "prompt_id": intent["prompt_receipt"]["prompt_id"].clone(),
-            "run_id": intent["run_reference"]["run_id"].clone(),
-            "attempt_id": intent["execution_intent"]["attempt_id"].clone(),
-            "command_id": intent["execution_intent"]["command_id"].clone(),
-            "target_id": intent["execution_intent"]["target_id"].clone(),
-            "command_sha256": intent["execution_intent"]["command_sha256"].clone(),
-            "idempotency_key": intent["execution_intent"]["idempotency_key"].clone(),
-            "prompt_run_binding_valid": true,
-            "runner_command_binding_valid": true,
-            "preview_only": true,
-            "selected_target_id": null,
-            "authority": {
-                "device_identity_verified": false,
-                "command_persisted": false,
-                "reservation_created": false,
-                "execution_authorized": false,
-                "dispatch_performed": false,
-                "audit_published": false
-            }
-        },
+        "runner_execution_intent": runner_intent_projection(intent),
         "session_runner_receipt": session,
         "command_id": "command-001",
         "attempt_id": "attempt-001",

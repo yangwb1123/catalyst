@@ -64,6 +64,38 @@ func runObservationTUI(t *testing.T, executable, apiURL, accessToken, conversati
 	}
 }
 
+func assertSessionRunnerReceiptTUIOutput(
+	t *testing.T, output, conversationID, promptID, runID, expectedDisposition string, expectedUncertain bool,
+) {
+	t.Helper()
+	expectedReceiptLine := fmt.Sprintf(
+		"receipt_command=command-1 attempt=attempt-1 target=runner-1 disposition=%s",
+		expectedDisposition,
+	)
+	expectedUncertainLine := fmt.Sprintf("receipt_valid=true uncertain=%t", expectedUncertain)
+	expectedFollowUp := "follow_up=none reconciliation_required=false manual_review_required=false automatic_retry=false"
+	if expectedUncertain {
+		expectedFollowUp = "follow_up=reconciliation_manual reconciliation_required=true manual_review_required=true automatic_retry=false"
+	}
+	for _, want := range []string{
+		"authenticated session Runner terminal receipt observation [forge.session-runner-receipt-observation/v1]",
+		"owner=" + snaplinkForgeTestUser + " conversation=" + conversationID + " prompt=" + promptID + " run=" + runID,
+		expectedReceiptLine,
+		expectedUncertainLine,
+		expectedFollowUp,
+		"selected_target=none",
+		"receipt_persisted=false execution_authorized=false",
+	} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("session Runner receipt TUI output omitted %q: %q", want, output)
+		}
+	}
+	if strings.Contains(output, "forge-task") || strings.Contains(output, "--prompt-ref") ||
+		strings.Contains(output, "private event payload") || strings.Contains(output, "/api/v1/devices") {
+		t.Fatalf("session Runner receipt TUI leaked command payload or device request: %q", output)
+	}
+}
+
 func runSessionRunnerReceiptTUI(
 	t *testing.T,
 	executable, apiURL, accessToken, conversationID, promptID, runID, receiptInput,
@@ -97,32 +129,7 @@ func runSessionRunnerReceiptTUI(
 		t.Fatal("session Runner receipt TUI output exceeded the size limit")
 	}
 	output := stdoutBuffer.String()
-	expectedReceiptLine := fmt.Sprintf(
-		"receipt_command=command-1 attempt=attempt-1 target=runner-1 disposition=%s",
-		expectedDisposition,
-	)
-	expectedUncertainLine := fmt.Sprintf("receipt_valid=true uncertain=%t", expectedUncertain)
-	expectedFollowUp := "follow_up=none reconciliation_required=false manual_review_required=false automatic_retry=false"
-	if expectedUncertain {
-		expectedFollowUp = "follow_up=reconciliation_manual reconciliation_required=true manual_review_required=true automatic_retry=false"
-	}
-	for _, want := range []string{
-		"authenticated session Runner terminal receipt observation [forge.session-runner-receipt-observation/v1]",
-		"owner=" + snaplinkForgeTestUser + " conversation=" + conversationID + " prompt=" + promptID + " run=" + runID,
-		expectedReceiptLine,
-		expectedUncertainLine,
-		expectedFollowUp,
-		"selected_target=none",
-		"receipt_persisted=false execution_authorized=false",
-	} {
-		if !strings.Contains(output, want) {
-			t.Fatalf("session Runner receipt TUI output omitted %q: %q", want, output)
-		}
-	}
-	if strings.Contains(output, "forge-task") || strings.Contains(output, "--prompt-ref") ||
-		strings.Contains(output, "private event payload") || strings.Contains(output, "/api/v1/devices") {
-		t.Fatalf("session Runner receipt TUI leaked command payload or device request: %q", output)
-	}
+	assertSessionRunnerReceiptTUIOutput(t, output, conversationID, promptID, runID, expectedDisposition, expectedUncertain)
 }
 
 func runSessionRunnerReceiptPreviewE2E(
@@ -170,6 +177,14 @@ func runSessionRunnerReceiptPreviewE2E(
 		t.Fatalf("session Runner receipt CLI requests=%#v", cliRequests)
 	}
 
+	assertSessionRunnerReceiptTUIRequests(t, recorder, executable, apiURL, accessToken, conversationID, promptID, runID, inputPath, previewPath, expectedDisposition, expectedUncertain)
+}
+
+func assertSessionRunnerReceiptTUIRequests(
+	t *testing.T, recorder *conversationHTTPRecorder, executable, apiURL, accessToken, conversationID, promptID, runID, inputPath, previewPath, expectedDisposition string,
+	expectedUncertain bool,
+) {
+	t.Helper()
 	firstTUIRequest := len(recorder.snapshot())
 	runSessionRunnerReceiptTUI(t, executable, apiURL, accessToken, conversationID, promptID, runID, inputPath,
 		expectedDisposition, expectedUncertain)
@@ -202,16 +217,10 @@ func assertNoDeviceOrDispatchRequests(t *testing.T, requests []recordedConversat
 	}
 }
 
-func marshalSessionRunnerReceiptObservation(
-	t *testing.T,
-	owner deviceplacement.Owner,
-	conversationID, promptID, runID string,
-	intent deviceplacement.RunnerExecutionIntentObservation,
-	command deviceplacement.RunnerTerminalCommand,
-	proof deviceplacement.RunnerTerminalLeaseProof,
-	commandSHA256 string,
-	disposition deviceplacement.RunnerTerminalDisposition,
-) ([]byte, error) {
+func observeRunnerTerminalReceiptFixture(
+	t *testing.T, command deviceplacement.RunnerTerminalCommand, proof deviceplacement.RunnerTerminalLeaseProof,
+	commandSHA256 string, disposition deviceplacement.RunnerTerminalDisposition,
+) deviceplacement.RunnerTerminalReceiptObservation {
 	t.Helper()
 	receiptObservation, err := deviceplacement.ObserveRunnerTerminalReceipt(
 		deviceplacement.RunnerTerminalReceiptRequest{
@@ -239,6 +248,21 @@ func marshalSessionRunnerReceiptObservation(
 		receiptObservation.Authority != (deviceplacement.RunnerTerminalReceiptAuthority{}) {
 		t.Fatalf("Runner terminal receipt observation=%#v err=%v", receiptObservation, err)
 	}
+	return receiptObservation
+}
+
+func marshalSessionRunnerReceiptObservation(
+	t *testing.T,
+	owner deviceplacement.Owner,
+	conversationID, promptID, runID string,
+	intent deviceplacement.RunnerExecutionIntentObservation,
+	command deviceplacement.RunnerTerminalCommand,
+	proof deviceplacement.RunnerTerminalLeaseProof,
+	commandSHA256 string,
+	disposition deviceplacement.RunnerTerminalDisposition,
+) ([]byte, error) {
+	t.Helper()
+	receiptObservation := observeRunnerTerminalReceiptFixture(t, command, proof, commandSHA256, disposition)
 	sessionObservation, err := deviceplacement.ObserveSessionRunnerReceipt(
 		deviceplacement.SessionRunnerReceiptObservationRequest{
 			Owner: owner, ConversationID: conversationID, PromptID: promptID,

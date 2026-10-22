@@ -80,45 +80,78 @@ async fn sync_reads_owner_changes_and_refreshes_the_selected_history() {
 }
 
 #[cfg(unix)]
+fn serve_two_process_owner_sync(listener: &TcpListener) {
+    serve_owner_sync(listener);
+
+    // A second TUI process must load the checkpoint before its first sync.
+    // Keep the same owner/coordinator fixture and return an empty page at
+    // the committed head, proving that the first change is not replayed.
+    serve_conversation_page(listener, &conversation_page(2));
+    let (mut changes, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversation-changes?after_cursor=1&limit=128 "));
+    respond(
+        &mut changes,
+        "200 OK",
+        &json!({
+            "after_cursor": 1,
+            "scanned_through_cursor": 1,
+            "has_more": false,
+            "changes": []
+        }),
+    );
+    serve_conversation_page(listener, &conversation_page(2));
+    let (mut history, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
+    respond(
+        &mut history,
+        "200 OK",
+        &json!({
+            "conversation_id": "c-1",
+            "prompts": [],
+            "has_more": false
+        }),
+    );
+}
+
+#[cfg(unix)]
+fn serve_drained_owner_change_pages(listener: &TcpListener) {
+    serve_conversation_page(listener, &conversation_page(1));
+
+    let (mut first, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversation-changes?after_cursor=0&limit=128 "));
+    respond(&mut first, "200 OK", &dense_change_page(0, 128, true));
+
+    let (mut second, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversation-changes?after_cursor=128&limit=128 "));
+    respond(&mut second, "200 OK", &dense_change_page(128, 1, false));
+
+    serve_conversation_page(listener, &conversation_page(2));
+    let (mut history, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
+    respond(
+        &mut history,
+        "200 OK",
+        &json!({
+            "conversation_id": "c-1",
+            "prompts": [{
+                "id": "p-129",
+                "conversation_id": "c-1",
+                "role": "user",
+                "content": "from another client",
+                "created_at_ms": 129
+            }],
+            "has_more": false
+        }),
+    );
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn sync_restores_owner_change_cursor_for_a_second_tui_process() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let (_config_root, cursor_store) = tui_checkpoint_store(address);
-    let server = thread::spawn(move || {
-        serve_owner_sync(&listener);
-
-        // A second TUI process must load the checkpoint before its first sync.
-        // Keep the same owner/coordinator fixture and return an empty page at
-        // the committed head, proving that the first change is not replayed.
-        serve_conversation_page(&listener, &conversation_page(2));
-        let (mut changes, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with(
-            "GET /api/v1/conversation-changes?after_cursor=1&limit=128 "
-        ));
-        respond(
-            &mut changes,
-            "200 OK",
-            &json!({
-                "after_cursor": 1,
-                "scanned_through_cursor": 1,
-                "has_more": false,
-                "changes": []
-            }),
-        );
-        serve_conversation_page(&listener, &conversation_page(2));
-        let (mut history, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
-        respond(
-            &mut history,
-            "200 OK",
-            &json!({
-                "conversation_id": "c-1",
-                "prompts": [],
-                "has_more": false
-            }),
-        );
-    });
+    let server = thread::spawn(move || serve_two_process_owner_sync(&listener));
 
     let mut first_client = test_client(address);
     first_client.change_cursor = Some(cursor_store.clone());
@@ -154,38 +187,7 @@ async fn sync_drains_bounded_owner_change_pages_before_committing_cursor() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let (_config_root, cursor_store) = tui_checkpoint_store(address);
-    let server = thread::spawn(move || {
-        serve_conversation_page(&listener, &conversation_page(1));
-
-        let (mut first, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversation-changes?after_cursor=0&limit=128 "));
-        respond(&mut first, "200 OK", &dense_change_page(0, 128, true));
-
-        let (mut second, request, _, _) = accept_request(&listener);
-        assert!(
-            request.starts_with("GET /api/v1/conversation-changes?after_cursor=128&limit=128 ")
-        );
-        respond(&mut second, "200 OK", &dense_change_page(128, 1, false));
-
-        serve_conversation_page(&listener, &conversation_page(2));
-        let (mut history, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
-        respond(
-            &mut history,
-            "200 OK",
-            &json!({
-                "conversation_id": "c-1",
-                "prompts": [{
-                    "id": "p-129",
-                    "conversation_id": "c-1",
-                    "role": "user",
-                    "content": "from another client",
-                    "created_at_ms": 129
-                }],
-                "has_more": false
-            }),
-        );
-    });
+    let server = thread::spawn(move || serve_drained_owner_change_pages(&listener));
 
     let mut client = test_client(address);
     client.change_cursor = Some(cursor_store.clone());
@@ -361,9 +363,7 @@ async fn sync_drops_selected_session_when_prompt_history_is_rejected() {
 
     let output = String::from_utf8(writer).unwrap();
     assert!(
-        output.contains(
-            "Selected session was removed after its owner Prompt read was rejected."
-        ),
+        output.contains("Selected session was removed after its owner Prompt read was rejected."),
         "{output}"
     );
     assert_eq!(cursor_store.load().unwrap(), 0);

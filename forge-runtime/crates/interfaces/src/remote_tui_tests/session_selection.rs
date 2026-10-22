@@ -53,52 +53,136 @@ async fn remote_tui_filtered_out_selected_session_remains_openable_without_permi
     assert!(!output.to_lowercase().contains("permission"));
 }
 
+fn initial_outside_page_listing() -> serde_json::Value {
+    json!({
+        "conversations": [{
+            "conversation": conversation_projection("c-first", "First page"),
+            "aggregate_version": 1
+        }],
+        "next_after_id": null,
+        "has_more": false
+    })
+}
+
+fn serve_linked_session_open(listener: &TcpListener) {
+    serve_conversation_page(listener, &initial_outside_page_listing());
+
+    let (mut detail, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/c-linked "));
+    respond(
+        &mut detail,
+        "200 OK",
+        &json!({
+            "conversation": conversation_projection("c-linked", "Linked session"),
+            "aggregate_version": 4
+        }),
+    );
+
+    let (mut history, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/c-linked/prompts?"));
+    respond(
+        &mut history,
+        "200 OK",
+        &json!({
+            "conversation_id": "c-linked",
+            "prompts": [{
+                "id": "p-linked",
+                "conversation_id": "c-linked",
+                "role": "user",
+                "content": "prompt from linked session",
+                "created_at_ms": 10
+            }],
+            "has_more": false
+        }),
+    );
+}
+
+fn serve_failed_outside_page_lookups(listener: &TcpListener) {
+    serve_conversation_page(listener, &initial_outside_page_listing());
+
+    let (mut history, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/c-first/prompts?"));
+    respond(
+        &mut history,
+        "200 OK",
+        &json!({
+            "conversation_id": "c-first",
+            "prompts": [{
+                "id": "p-first",
+                "conversation_id": "c-first",
+                "role": "user",
+                "content": "current session prompt",
+                "created_at_ms": 10
+            }],
+            "has_more": false
+        }),
+    );
+
+    let (mut missing, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/c-missing "));
+    respond(
+        &mut missing,
+        "404 Not Found",
+        &json!({"code": "not_found", "detail": "private missing-session detail"}),
+    );
+
+    let (mut foreign, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/c-foreign "));
+    respond(
+        &mut foreign,
+        "200 OK",
+        &json!({
+            "conversation": conversation_projection("c-other", "Foreign session"),
+            "aggregate_version": 9
+        }),
+    );
+}
+
+fn serve_later_history_rejection(listener: &TcpListener) {
+    serve_conversation_page(
+        listener,
+        &json!({
+            "conversations": [{
+                "conversation": conversation_projection("c-1", "Deleted later"),
+                "aggregate_version": 1
+            }],
+            "next_after_id": null,
+            "has_more": false
+        }),
+    );
+
+    let (mut initial_history, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
+    respond(
+        &mut initial_history,
+        "200 OK",
+        &json!({
+            "conversation_id": "c-1",
+            "prompts": [{
+                "id": "p-private",
+                "conversation_id": "c-1",
+                "role": "user",
+                "content": "private prompt before deletion",
+                "created_at_ms": 10
+            }],
+            "has_more": false
+        }),
+    );
+
+    let (mut rejected_history, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
+    respond(
+        &mut rejected_history,
+        "404 Not Found",
+        &json!({"code": "not_found", "message": "deleted"}),
+    );
+}
+
 #[tokio::test]
 async fn remote_tui_opens_owner_session_outside_loaded_page_via_detail_fallback() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let server = thread::spawn(move || {
-        serve_conversation_page(
-            &listener,
-            &json!({
-                "conversations": [{
-                    "conversation": conversation_projection("c-first", "First page"),
-                    "aggregate_version": 1
-                }],
-                "next_after_id": null,
-                "has_more": false
-            }),
-        );
-
-        let (mut detail, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-linked "));
-        respond(
-            &mut detail,
-            "200 OK",
-            &json!({
-                "conversation": conversation_projection("c-linked", "Linked session"),
-                "aggregate_version": 4
-            }),
-        );
-
-        let (mut history, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-linked/prompts?"));
-        respond(
-            &mut history,
-            "200 OK",
-            &json!({
-                "conversation_id": "c-linked",
-                "prompts": [{
-                    "id": "p-linked",
-                    "conversation_id": "c-linked",
-                    "role": "user",
-                    "content": "prompt from linked session",
-                    "created_at_ms": 10
-                }],
-                "has_more": false
-            }),
-        );
-    });
+    let server = thread::spawn(move || serve_linked_session_open(&listener));
 
     let client = test_client(address);
     let mut reader = Cursor::new("open c-linked\nquit\n");
@@ -164,56 +248,7 @@ async fn remote_tui_shows_owner_session_detail_outside_loaded_page_via_detail_fa
 async fn remote_tui_failed_outside_page_lookup_preserves_current_session() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let server = thread::spawn(move || {
-        serve_conversation_page(
-            &listener,
-            &json!({
-                "conversations": [{
-                    "conversation": conversation_projection("c-first", "First page"),
-                    "aggregate_version": 1
-                }],
-                "next_after_id": null,
-                "has_more": false
-            }),
-        );
-
-        let (mut history, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-first/prompts?"));
-        respond(
-            &mut history,
-            "200 OK",
-            &json!({
-                "conversation_id": "c-first",
-                "prompts": [{
-                    "id": "p-first",
-                    "conversation_id": "c-first",
-                    "role": "user",
-                    "content": "current session prompt",
-                    "created_at_ms": 10
-                }],
-                "has_more": false
-            }),
-        );
-
-        let (mut missing, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-missing "));
-        respond(
-            &mut missing,
-            "404 Not Found",
-            &json!({"code": "not_found", "detail": "private missing-session detail"}),
-        );
-
-        let (mut foreign, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-foreign "));
-        respond(
-            &mut foreign,
-            "200 OK",
-            &json!({
-                "conversation": conversation_projection("c-other", "Foreign session"),
-                "aggregate_version": 9
-            }),
-        );
-    });
+    let server = thread::spawn(move || serve_failed_outside_page_lookups(&listener));
 
     let client = test_client(address);
     let mut reader = Cursor::new("open c-first\nopen c-missing\nopen c-foreign\nquit\n");
@@ -241,45 +276,7 @@ async fn remote_tui_failed_outside_page_lookup_preserves_current_session() {
 async fn remote_tui_drops_selected_session_after_a_later_history_rejection() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let server = thread::spawn(move || {
-        serve_conversation_page(
-            &listener,
-            &json!({
-                "conversations": [{
-                    "conversation": conversation_projection("c-1", "Deleted later"),
-                    "aggregate_version": 1
-                }],
-                "next_after_id": null,
-                "has_more": false
-            }),
-        );
-
-        let (mut initial_history, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
-        respond(
-            &mut initial_history,
-            "200 OK",
-            &json!({
-                "conversation_id": "c-1",
-                "prompts": [{
-                    "id": "p-private",
-                    "conversation_id": "c-1",
-                    "role": "user",
-                    "content": "private prompt before deletion",
-                    "created_at_ms": 10
-                }],
-                "has_more": false
-            }),
-        );
-
-        let (mut rejected_history, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
-        respond(
-            &mut rejected_history,
-            "404 Not Found",
-            &json!({"code": "not_found", "message": "deleted"}),
-        );
-    });
+    let server = thread::spawn(move || serve_later_history_rejection(&listener));
 
     let client = test_client(address);
     let mut state = TuiState::default();

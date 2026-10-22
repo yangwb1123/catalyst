@@ -60,10 +60,7 @@ async fn remote_tui_runner_attempt_boundary_requires_a_file_path() {
     );
 }
 
-#[tokio::test]
-async fn remote_tui_runner_attempt_boundary_rejects_wire_and_derived_drift() {
-    let original = fixture();
-    let mut value: Value = serde_json::from_slice(&original).unwrap();
+async fn assert_boundary_field_mutations_rejected(value: &Value) {
     let cases = [
         ("unexpected", Value::Bool(true)),
         ("attempt_boundary_ready", Value::Bool(false)),
@@ -86,6 +83,13 @@ async fn remote_tui_runner_attempt_boundary_rejects_wire_and_derived_drift() {
             "{key}: {output}"
         );
     }
+}
+
+#[tokio::test]
+async fn remote_tui_runner_attempt_boundary_rejects_wire_and_derived_drift() {
+    let original = fixture();
+    let mut value: Value = serde_json::from_slice(&original).unwrap();
+    assert_boundary_field_mutations_rejected(&value).await;
 
     let duplicate = NamedTempFile::new().unwrap();
     fs::write(

@@ -17,11 +17,11 @@ fn projection_fixture() -> Value {
     serde_json::from_str(FIXTURE).expect("session Runner reconciliation projection fixture")
 }
 
-#[tokio::test]
-async fn session_runner_reconciliation_remote_preview_canonicalizes_history_before_projection() {
-    let request = history_fixture();
-    let response = projection_fixture();
-    let (client, server) = super::spawn_mock_server(vec![
+fn canonical_history_preview_requests(
+    request: &Value,
+    response: &Value,
+) -> Vec<super::ExpectedRequest> {
+    vec![
         super::ExpectedRequest {
             request_prefix: "POST /api/v1/conversations/conversation-001/runs/run-001/runner-receipt-history/preview ",
             required_headers: &[],
@@ -52,7 +52,15 @@ async fn session_runner_reconciliation_remote_preview_canonicalizes_history_befo
             response_status: "200 OK",
             response: response.clone(),
         },
-    ]);
+    ]
+}
+
+#[tokio::test]
+async fn session_runner_reconciliation_remote_preview_canonicalizes_history_before_projection() {
+    let request = history_fixture();
+    let response = projection_fixture();
+    let (client, server) =
+        super::spawn_mock_server(canonical_history_preview_requests(&request, &response));
     let (canonical, returned) = client
         .preview_session_runner_reconciliation_from_history("conversation-001", "run-001", &request)
         .await

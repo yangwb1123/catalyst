@@ -130,6 +130,24 @@ class PythonCoverageRunnerTests(unittest.TestCase):
             self.assertEqual(runner.run(("--cov",), flags=flags, pytest_main=unexpected), 2)
         self.assertFalse(called)
 
+    def test_coverage_scope_is_bounded_to_existing_repository_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            (root / "tests").mkdir()
+            (root / "tests" / "test_a.py").write_text("", encoding="utf-8")
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("FORGE_COVERAGE_SCOPE", None)
+                self.assertEqual(runner._coverage_scope(root), ())
+            with patch.dict(os.environ, {"FORGE_COVERAGE_SCOPE": '["tests/test_a.py"]'}):
+                self.assertEqual(runner._coverage_scope(root), ("tests/test_a.py",))
+            for bad in ('["../escape.py"]', '["/absolute.py"]', '[""]', "[]",
+                        "not-json", '["missing.py"]', '[1]'):
+                with self.subTest(scope=bad), patch.dict(
+                    os.environ, {"FORGE_COVERAGE_SCOPE": bad}
+                ):
+                    with self.assertRaises(ValueError):
+                        runner._coverage_scope(root)
+
     def test_measured_long_suites_shard_without_splitting_other_files(self) -> None:
         long_file = "harness/test_agent_engineering_check.py"
         long_nodes = [

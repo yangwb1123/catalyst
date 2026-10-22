@@ -11,26 +11,10 @@
 // (run/result/splitCmd/PASS/FAIL/NA/ROOT) and from adapters.mjs (the declarative
 // command maps + their pure judges) — never from acceptance.mjs, which imports
 // these probes. Behaviour is byte-for-byte identical to the pre-split code.
-import {
-  closeSync,
-  constants as fsConstants,
-  existsSync,
-  fstatSync,
-  fsyncSync,
-  linkSync,
-  lstatSync,
-  mkdtempSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  rmdirSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { extname, join, relative } from 'node:path';
 import { PASS, FAIL, NA, ROOT, run, result, splitCmd } from './acceptance-kernel.mjs';
+import { runPreservingCoverageArtifacts } from './acceptance/coverage-lock.mjs';
 import {
   detectLanguages,
   loadAdapter,
@@ -120,8 +104,8 @@ function probeLintLang(lang, root, exec) {
 // one missing/unconfigured tool keeps the aggregate N/A so a green ecosystem
 // cannot mask a production-blocking tool gap in another.
 export function probeLint(root = ROOT, exec = run) {
-  const langs = detectLanguages(root);
-  if (langs.length === 0) return result('lint', NA, 'no source languages detected');
+  const langs = projectLanguages(root);
+  if (langs.length === 0) return result('lint', NA, 'no source languages owned by this project detected');
   // Manifest-aware languages are planned below so each command receives the
   // project root as cwd instead of an arbitrary repository root.
   const per = langs
@@ -144,250 +128,84 @@ export function probeLint(root = ROOT, exec = run) {
 // cannot mask a missing coverage command/tool in another; only all-real results
 // aggregate to PASS or FAIL.
 
-// probeCoverageLang: I/O wrapper around judgeCoverage for one language. Loads the
-// adapter's coverage command, probes whether its tool is installed (`<bin>
-// --version`), and (only then) shells the coverage command — deferring the
-// verdict to the pure judgeCoverage. Reuses splitCmd + the same no-shell run().
-//
-const COVERAGE_LOCK_API = 'forgeos.coverage-artifact-transaction-lock/v1';
-const COVERAGE_LOCK_FILE = '.forge-coverage-artifact.lock';
-const COVERAGE_LOCK_WAIT_MS = 30_000;
-const COVERAGE_LOCK_POLL_MS = 25;
-const COVERAGE_LOCK_MAX_BYTES = 1_024;
-const COVERAGE_LOCK_FIELDS = new Set([
-  'api_version', 'created_at_unix_ms', 'pid', 'token',
+// Directories that are copier-owned or generated: a scaffold's harness/ is
+// TOOLING, not the product, so its own suite must not define project coverage.
+const PROJECT_SCOPE_SKIP = new Set([
+  'harness', 'skills', 'scripts', 'docs', 'examples', '.git', '.forge', '.agent',
+  '.github', 'node_modules', 'dist', 'build', 'coverage', 'target', 'vendor',
+  '__pycache__',
 ]);
-const coverageLockWaitCell = new Int32Array(new SharedArrayBuffer(4));
+const PROJECT_SCOPE_MAX_FILES = 200;
+const PROJECT_SCOPE_MAX_ENTRIES = 4000;
+const SCOPE_TEST_FILE = /^(?:test_.*|.*_test)\.py$/;
 
-function createCoverageLockCandidate(root) {
-  if (!Number.isInteger(fsConstants.O_NOFOLLOW)) {
-    throw new Error('coverage lock requires no-follow file support');
-  }
-  const token = randomUUID().replaceAll('-', '');
-  const candidate = join(root, `.forge-coverage-lock-candidate-${process.pid}-${token}`);
-  const record = {
-    api_version: COVERAGE_LOCK_API,
-    created_at_unix_ms: Date.now(),
-    pid: process.pid,
-    token,
-  };
-  const flags = fsConstants.O_WRONLY | fsConstants.O_CREAT
-    | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW;
-  const descriptor = openSync(candidate, flags, 0o600);
-  const errors = [];
+// Language -> source extensions for the "does the project itself own any code
+// in this language?" question (the adapter detector also counts .mjs as
+// typescript, which is why a scaffold looks like a TypeScript project).
+const COVERAGE_SOURCE_EXT = {
+  python: ['.py'], go: ['.go'], rust: ['.rs'], java: ['.java'],
+  typescript: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'],
+};
+
+function projectFlavor(root) {
   try {
-    writeFileSync(descriptor, JSON.stringify(record), 'utf8');
-    fsyncSync(descriptor);
-  } catch (error) { errors.push(error); }
-  try { closeSync(descriptor); } catch (error) { errors.push(error); }
-  if (errors.length > 0) {
-    const cleanupError = removeCandidate(candidate);
-    if (cleanupError) errors.push(cleanupError);
-    throw new AggregateError(errors, 'coverage lock candidate creation failed closed');
+    const match = /^repository_flavor:\s*(\S+)/m.exec(
+      readFileSync(join(root, '.agent', 'project.yml'), 'utf8'));
+    return match ? match[1] : '';
+  } catch {
+    return '';
   }
-  return { candidate, record };
 }
 
-function parseCoverageLock(raw, path) {
-  let value;
-  try { value = JSON.parse(raw); } catch (error) {
-    throw new Error(`invalid coverage lock JSON at ${path}: ${error.message}`);
-  }
-  if (!value || Array.isArray(value) || typeof value !== 'object'
-      || value.api_version !== COVERAGE_LOCK_API
-      || !Number.isSafeInteger(value.created_at_unix_ms) || value.created_at_unix_ms < 0
-      || !Number.isSafeInteger(value.pid) || value.pid <= 0
-      || typeof value.token !== 'string' || !/^[a-f0-9]{32}$/.test(value.token)
-      || Object.keys(value).length !== COVERAGE_LOCK_FIELDS.size
-      || Object.keys(value).some((field) => !COVERAGE_LOCK_FIELDS.has(field))) {
-    throw new Error(`invalid coverage lock metadata at ${path}; manual recovery required`);
-  }
-  return value;
-}
-
-function readCoverageLock(path) {
-  const before = lstatSync(path);
-  if (!before.isFile() || before.isSymbolicLink()) {
-    throw new Error(`unsafe coverage lock path is not a regular file: ${path}`);
-  }
-  const descriptor = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
-  try {
-    const actual = fstatSync(descriptor);
-    if (!actual.isFile() || actual.dev !== before.dev || actual.ino !== before.ino
-        || actual.size <= 0 || actual.size > COVERAGE_LOCK_MAX_BYTES) {
-      throw new Error(`unsafe or oversized coverage lock at ${path}`);
+// projectOwnedPaths: what a GENERATED project owns outside the copied tooling.
+//   null  -> not a scaffold (ForgeOS source repo, plain directory, fixtures):
+//            keep the historical whole-repository behavior;
+//   { tests, extensions } -> the scaffold's own Python test files and source
+//            extensions (harness/, skills/, scripts/, examples/ are tooling).
+export function projectOwnedPaths(root) {
+  if (projectFlavor(root) !== 'scaffolded_project') return null;
+  const tests = [];
+  const extensions = new Set();
+  let visited = 0;
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
     }
-    return parseCoverageLock(readFileSync(descriptor, 'utf8'), path);
-  } finally {
-    closeSync(descriptor);
-  }
-}
-
-function coverageLockOwnerAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if (error?.code === 'ESRCH') return false;
-    if (error?.code === 'EPERM') return true;
-    throw error;
-  }
-}
-
-function removeCandidate(path) {
-  try {
-    unlinkSync(path);
-    return null;
-  } catch (error) {
-    if (error?.code === 'ENOENT') return null;
-    return error;
-  }
-}
-
-function releaseCoverageLock(lock) {
-  const current = readCoverageLock(lock.path);
-  if (current.pid !== lock.record.pid || current.token !== lock.record.token) {
-    throw new Error(`coverage lock ownership changed; refusing removal: ${lock.path}`);
-  }
-  unlinkSync(lock.path);
-}
-
-function acquireCoverageLock(root) {
-  const path = join(root, COVERAGE_LOCK_FILE);
-  const owner = createCoverageLockCandidate(root);
-  const deadline = Date.now() + COVERAGE_LOCK_WAIT_MS;
-  let acquired = false;
-  try {
-    while (!acquired) {
-      try {
-        linkSync(owner.candidate, path);
-        acquired = true;
-      } catch (error) {
-        if (error?.code !== 'EEXIST') throw error;
-        let current;
-        try { current = readCoverageLock(path); } catch (readError) {
-          if (readError?.code === 'ENOENT') continue;
-          throw readError;
+    for (const entry of entries) {
+      if (++visited > PROJECT_SCOPE_MAX_ENTRIES
+          || tests.length >= PROJECT_SCOPE_MAX_FILES) return;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!PROJECT_SCOPE_SKIP.has(entry.name)) walk(full);
+      } else if (entry.isFile()) {
+        const ext = extname(entry.name);
+        extensions.add(ext);
+        if (SCOPE_TEST_FILE.test(entry.name)) {
+          tests.push(relative(root, full).split('\\').join('/'));
         }
-        if (!coverageLockOwnerAlive(current.pid)) {
-          throw new Error(`stale coverage lock retained for manual recovery: ${path}`);
-        }
-        if (Date.now() >= deadline) {
-          throw new Error(`timed out waiting for live coverage lock owner ${current.pid}`);
-        }
-        Atomics.wait(coverageLockWaitCell, 0, 0, COVERAGE_LOCK_POLL_MS);
       }
     }
-    const cleanupError = removeCandidate(owner.candidate);
-    if (cleanupError) throw cleanupError;
-    return { path, record: owner.record };
-  } catch (error) {
-    const cleanupError = removeCandidate(owner.candidate);
-    if (acquired) {
-      try { releaseCoverageLock({ path, record: owner.record }); }
-      catch (releaseError) { throw new AggregateError([error, releaseError], error.message); }
-    }
-    if (cleanupError) throw new AggregateError([error, cleanupError], error.message);
-    throw error;
-  }
+  };
+  walk(root);
+  return { tests: tests.sort(), extensions };
 }
 
-function restoreCoverageArtifacts(entries, root) {
-  const errors = [];
-  for (const entry of [...entries].reverse()) {
-    try {
-      assertCoveragePathParents(root, entry.path, 'coverage artifact path');
-      if (existsSync(entry.path)) throw new Error(`restore target exists: ${entry.path}`);
-      renameSync(entry.backup, entry.path);
-    } catch (error) {
-      errors.push(error);
-    }
-  }
-  return errors;
+// projectLanguages: the detected languages this project actually owns. In a
+// generated project the copied harness/ tree is tooling, so its .mjs/.py files
+// must not make lint/coverage look applicable to the product.
+function projectLanguages(root) {
+  const detected = detectLanguages(root);
+  const owned = projectOwnedPaths(root);
+  if (!owned) return detected;
+  return detected.filter((lang) => COVERAGE_SOURCE_EXT[lang]
+    ?.some((ext) => owned.extensions.has(ext)));
 }
 
-function coverageArtifactExists(path, root) {
-  try {
-    assertCoveragePathParents(root, path, 'coverage artifact path');
-    lstatSync(path);
-    return true;
-  } catch (error) {
-    if (error?.code === 'ENOENT') return false;
-    throw error;
-  }
-}
-
-function preserveCoverageArtifacts(paths, root) {
-  const present = paths.filter((path) => coverageArtifactExists(path, root));
-  if (present.length === 0) return { directory: null, entries: [] };
-  const directory = mkdtempSync(join(root, '.forge-coverage-backup-'));
-  const entries = [];
-  try {
-    for (const [index, path] of present.entries()) {
-      const backup = join(directory, `artifact-${index}`);
-      renameSync(path, backup);
-      entries.push({ path, backup });
-    }
-  } catch (error) {
-    const errors = [error, ...restoreCoverageArtifacts(entries, root)];
-    try { rmdirSync(directory); } catch (cleanupError) { errors.push(cleanupError); }
-    throw new AggregateError(errors, `coverage artifact preservation failed; inspect ${directory}`);
-  }
-  return { directory, entries };
-}
-
-function finalizeCoverageArtifacts(paths, preserved, root) {
-  const errors = [];
-  for (const path of paths) {
-    try {
-      assertCoveragePathParents(root, path, 'coverage artifact path');
-      rmSync(path, { recursive: true, force: true });
-    } catch (error) { errors.push(error); }
-  }
-  errors.push(...restoreCoverageArtifacts(preserved.entries, root));
-  if (preserved.directory && errors.length === 0) {
-    try { rmdirSync(preserved.directory); } catch (error) { errors.push(error); }
-  }
-  return errors;
-}
-
-function runCoverageArtifactTransaction(paths, root, operation) {
-  const preserved = preserveCoverageArtifacts(paths, root);
-  let value;
-  let operationError;
-  try {
-    value = operation();
-  } catch (error) {
-    operationError = error;
-  }
-  const errors = finalizeCoverageArtifacts(paths, preserved, root);
-  if (!operationError && errors.length === 0) return value;
-  if (operationError && errors.length === 0) throw operationError;
-  if (operationError) errors.unshift(operationError);
-  const location = preserved.directory ? `; inspect ${preserved.directory}` : '';
-  throw new AggregateError(errors, `coverage artifact restoration failed closed${location}`);
-}
-
-function runPreservingCoverageArtifacts(paths, root, operation) {
-  const lock = acquireCoverageLock(root);
-  let value;
-  let transactionError;
-  try {
-    value = runCoverageArtifactTransaction(paths, root, operation);
-  } catch (error) {
-    transactionError = error;
-  }
-  let releaseError;
-  try { releaseCoverageLock(lock); } catch (error) { releaseError = error; }
-  if (transactionError && releaseError) {
-    throw new AggregateError(
-      [transactionError, releaseError], 'coverage transaction and lock release failed closed');
-  }
-  if (transactionError) throw transactionError;
-  if (releaseError) throw releaseError;
-  return value;
-}
-
+// withGoCoverageTotal: append `go tool cover -func` totals so the machine
+// percentage comes from the tool, not from a hand-parsed table.
 function withGoCoverageTotal(lang, runResult, artifactRels, paths, root, exec) {
   if (lang !== 'go' || !runResult?.ok || paths.length !== 1) return runResult;
   let info;
@@ -413,20 +231,33 @@ function withMachineCoverage(lang, runResult, report, root) {
   }
 }
 
-// Side-effect discipline: coverage commands WRITE report artifacts into the
-// working tree (pytest-cov writes both .coverage and coverage.json). Existing
-// files or directories are atomically moved into a private sibling directory,
-// the real command runs, and only its known outputs are removed before the
-// originals are renamed back. Any preservation/cleanup/restore error throws,
-// preventing an incomplete probe from becoming an accepting N/A verdict.
+// probeCoverageLang: I/O wrapper around judgeCoverage for one language. It loads
+// the adapter's coverage command, probes whether that tool is installed, and only
+// then shells it — deferring the verdict to the pure judgeCoverage.
 function probeCoverageLang(lang, threshold, root, exec) {
   const { coverage } = loadAdapter(lang);
   const reportRel = loadAdapterDocument(lang)?.commands?.coverage?.report;
   const bin = coverageBinary(coverage);
   if (!bin) return judgeCoverage(lang, null, false, null, threshold);
+  const owned = projectOwnedPaths(root);
+  if (owned && !COVERAGE_SOURCE_EXT[lang]?.some((ext) => owned.extensions.has(ext))) {
+    return {
+      status: NA,
+      detail: `${lang}: no project-owned sources outside copied tooling — nothing to measure`,
+    };
+  }
+  const scope = owned && lang === 'python' ? owned.tests : null;
+  if (scope && scope.length === 0) {
+    return { status: NA, detail: 'python: no project-owned tests outside harness/' };
+  }
   // Tool-aware install probe: `go version`, else `<bin> --version` (see
   // versionProbeArgs — `go --version` would falsely read as "not installed").
-  const environment = lang === 'python' ? { PYTHONDONTWRITEBYTECODE: '1' } : {};
+  const environment = lang === 'python'
+    ? {
+      PYTHONDONTWRITEBYTECODE: '1',
+      ...(scope ? { FORGE_COVERAGE_SCOPE: JSON.stringify(scope) } : {}),
+    }
+    : {};
   const installed = exec(bin, versionProbeArgs(bin), environment, root).ok;
   if (!installed) return judgeCoverage(lang, bin, false, null, threshold);
   const artifactRels = coverageArtifacts(coverage);
@@ -450,8 +281,8 @@ function probeCoverageLang(lang, threshold, root, exec) {
 // every detected language is N/A (no installed/runnable coverage tool). FAIL if
 // any language is below threshold. Otherwise PASS.
 export function probeCoverage(root = ROOT, exec = run) {
-  const langs = detectLanguages(root);
-  if (langs.length === 0) return result('coverage', NA, 'no source languages detected');
+  const langs = projectLanguages(root);
+  if (langs.length === 0) return result('coverage', NA, 'no source languages owned by this project detected');
   // The line-coverage floor is the project's mode×lifecycle threshold (central knob:
   // .agent/project.yml × modes.yml — see resolveCoverageThreshold for the resolution,
   // its missing-file FAIL-SAFE, and why an N/A here is unaffected), NOT a hardcoded 60.

@@ -13,3 +13,6 @@ coverage/
 forge-core/forge
 .pi-batch/
 .coverage
+
+# autonomous campaign materialization (324 GB of per-direction repo copies)
+ai-campaign/worktrees/

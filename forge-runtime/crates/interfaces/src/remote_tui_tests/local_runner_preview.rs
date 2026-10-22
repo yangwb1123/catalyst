@@ -13,6 +13,34 @@ use super::{
     run_with_io,
 };
 
+fn runner_intent_projection(intent: &Value) -> Value {
+    json!({
+        "schema_version": "forge.runner-execution-intent/v1",
+        "evaluation_mode": "pure_runner_binding_only",
+        "owner": intent["owner"].clone(),
+        "conversation_id": "c-1",
+        "prompt_id": intent["prompt_receipt"]["prompt_id"].clone(),
+        "run_id": intent["run_reference"]["run_id"].clone(),
+        "attempt_id": intent["execution_intent"]["attempt_id"].clone(),
+        "command_id": intent["execution_intent"]["command_id"].clone(),
+        "target_id": intent["execution_intent"]["target_id"].clone(),
+        "command_sha256": intent["execution_intent"]["command_sha256"].clone(),
+        "idempotency_key": intent["execution_intent"]["idempotency_key"].clone(),
+        "prompt_run_binding_valid": true,
+        "runner_command_binding_valid": true,
+        "preview_only": true,
+        "selected_target_id": null,
+        "authority": {
+            "device_identity_verified": false,
+            "command_persisted": false,
+            "reservation_created": false,
+            "execution_authorized": false,
+            "dispatch_performed": false,
+            "audit_published": false
+        }
+    })
+}
+
 fn local_preview_fixture() -> (Value, Value) {
     let mut intent: Value = serde_json::from_str(include_str!(
         "../../../../../docs/contracts/fixtures/forge-runner-execution-intent-v1.json"
@@ -40,40 +68,21 @@ fn local_preview_fixture() -> (Value, Value) {
         },
         "observed_at_ms": 300
     });
+    let response = local_preview_response(&request);
+    (request, response)
+}
+
+fn local_preview_response(request: &Value) -> Value {
     let intent = &request["intent"];
     let mut session: Value = serde_json::from_str(include_str!(
         "../../../../../docs/contracts/fixtures/forge-session-runner-receipt-observation-v1.json"
     ))
     .expect("session receipt fixture");
     session["conversation_id"] = json!("c-1");
-    let response = json!({
+    json!({
         "schema_version": "forge.runner-local-execution-preview/v1",
         "evaluation_mode": "injected_local_runner_preview_only",
-        "runner_execution_intent": {
-            "schema_version": "forge.runner-execution-intent/v1",
-            "evaluation_mode": "pure_runner_binding_only",
-            "owner": intent["owner"].clone(),
-            "conversation_id": "c-1",
-            "prompt_id": intent["prompt_receipt"]["prompt_id"].clone(),
-            "run_id": intent["run_reference"]["run_id"].clone(),
-            "attempt_id": intent["execution_intent"]["attempt_id"].clone(),
-            "command_id": intent["execution_intent"]["command_id"].clone(),
-            "target_id": intent["execution_intent"]["target_id"].clone(),
-            "command_sha256": intent["execution_intent"]["command_sha256"].clone(),
-            "idempotency_key": intent["execution_intent"]["idempotency_key"].clone(),
-            "prompt_run_binding_valid": true,
-            "runner_command_binding_valid": true,
-            "preview_only": true,
-            "selected_target_id": null,
-            "authority": {
-                "device_identity_verified": false,
-                "command_persisted": false,
-                "reservation_created": false,
-                "execution_authorized": false,
-                "dispatch_performed": false,
-                "audit_published": false
-            }
-        },
+        "runner_execution_intent": runner_intent_projection(intent),
         "session_runner_receipt": session,
         "command_id": "command-001",
         "attempt_id": "attempt-001",
@@ -93,8 +102,7 @@ fn local_preview_fixture() -> (Value, Value) {
             "dispatch_performed": false,
             "audit_published": false
         }
-    });
-    (request, response)
+    })
 }
 
 fn resource_view_with_local_conversation() -> Value {

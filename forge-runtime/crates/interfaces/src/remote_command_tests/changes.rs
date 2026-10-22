@@ -193,6 +193,29 @@ async fn conversation_changes_stream_rejects_wrong_content_type() {
     server.join().unwrap();
 }
 
+fn advanced_watch_poll() -> ExpectedRequest {
+    ExpectedRequest {
+        request_prefix: "GET /api/v1/conversation-changes?after_cursor=4&limit=128 ",
+        required_headers: &[],
+        body_fields: Value::Null,
+        response_status: "200 OK",
+        response: json!({
+            "after_cursor": 4,
+            "scanned_through_cursor": 5,
+            "has_more": false,
+            "changes": [{
+                "cursor": 5,
+                "schema_version": 1,
+                "conversation_id": "c-1",
+                "entity_id": "p-1",
+                "aggregate_version": 2,
+                "kind": "prompt_appended",
+                "created_at_ms": 10
+            }]
+        }),
+    }
+}
+
 #[tokio::test]
 async fn conversation_changes_watch_backoffs_on_empty_pages_and_observes_later_change() {
     let (client, server) = spawn_mock_server(vec![
@@ -220,26 +243,7 @@ async fn conversation_changes_watch_backoffs_on_empty_pages_and_observes_later_c
                 "changes": []
             }),
         },
-        ExpectedRequest {
-            request_prefix: "GET /api/v1/conversation-changes?after_cursor=4&limit=128 ",
-            required_headers: &[],
-            body_fields: Value::Null,
-            response_status: "200 OK",
-            response: json!({
-                "after_cursor": 4,
-                "scanned_through_cursor": 5,
-                "has_more": false,
-                "changes": [{
-                    "cursor": 5,
-                    "schema_version": 1,
-                    "conversation_id": "c-1",
-                    "entity_id": "p-1",
-                    "aggregate_version": 2,
-                    "kind": "prompt_appended",
-                    "created_at_ms": 10
-                }]
-            }),
-        },
+        advanced_watch_poll(),
     ]);
     let result = client
         .watch_conversation_changes(Some(4), 3, 0, 0)
@@ -258,26 +262,7 @@ async fn conversation_changes_watch_backoffs_on_empty_pages_and_observes_later_c
 #[tokio::test]
 async fn conversation_changes_watch_advances_saved_cursor_before_following_poll() {
     let (client, server) = spawn_mock_server(vec![
-        ExpectedRequest {
-            request_prefix: "GET /api/v1/conversation-changes?after_cursor=4&limit=128 ",
-            required_headers: &[],
-            body_fields: Value::Null,
-            response_status: "200 OK",
-            response: json!({
-                "after_cursor": 4,
-                "scanned_through_cursor": 5,
-                "has_more": false,
-                "changes": [{
-                    "cursor": 5,
-                    "schema_version": 1,
-                    "conversation_id": "c-1",
-                    "entity_id": "p-1",
-                    "aggregate_version": 2,
-                    "kind": "prompt_appended",
-                    "created_at_ms": 10
-                }]
-            }),
-        },
+        advanced_watch_poll(),
         ExpectedRequest {
             request_prefix: "GET /api/v1/conversation-changes?after_cursor=5&limit=128 ",
             required_headers: &[],

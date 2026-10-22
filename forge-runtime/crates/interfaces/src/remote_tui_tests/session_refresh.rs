@@ -8,40 +8,109 @@ fn client_instance_session_view() -> serde_json::Value {
     .unwrap()
 }
 
+fn instance_filter_conversation_page() -> Value {
+    json!({
+        "conversations": [
+            {
+                "conversation": {
+                    "id": "conversation-001",
+                    "scope": {"kind": "global"},
+                    "title": "Shared",
+                    "created_at_ms": 1,
+                    "updated_at_ms": 1
+                },
+                "aggregate_version": 1
+            },
+            {
+                "conversation": {
+                    "id": "conversation-002",
+                    "scope": {"kind": "global"},
+                    "title": "CLI only",
+                    "created_at_ms": 2,
+                    "updated_at_ms": 2
+                },
+                "aggregate_version": 1
+            }
+        ],
+        "next_after_id": null,
+        "has_more": false
+    })
+}
+
+fn hidden_selection_state() -> TuiState {
+    let hidden = json!({
+        "id": "conversation-002",
+        "scope": {"kind": "global"},
+        "title": "Hidden",
+        "created_at_ms": 1,
+        "updated_at_ms": 1
+    });
+    TuiState {
+        conversations: vec![OwnedConversationEntry {
+            conversation: hidden.clone(),
+            aggregate_version: 1,
+        }],
+        selected_id: Some("conversation-002".into()),
+        selected_entry: Some(OwnedConversationEntry {
+            conversation: hidden,
+            aggregate_version: 1,
+        }),
+        client_instance_filter: Some("client-web-001".into()),
+        client_instance_session_view_observed: Some(client_instance_session_view()),
+        ..TuiState::default()
+    }
+}
+
+fn serve_deleted_session_refresh(listener: &std::net::TcpListener) {
+    super::serve_conversation_page(
+        listener,
+        &json!({
+            "conversations": [{
+                "conversation": {
+                    "id": "conversation-old",
+                    "scope": {"kind": "global"},
+                    "title": "Deleted session",
+                    "created_at_ms": 1,
+                    "updated_at_ms": 1
+                },
+                "aggregate_version": 1
+            }],
+            "next_after_id": null,
+            "has_more": false
+        }),
+    );
+    super::serve_conversation_page(
+        listener,
+        &json!({
+            "conversations": [{
+                "conversation": {
+                    "id": "conversation-new",
+                    "scope": {"kind": "global"},
+                    "title": "Remaining session",
+                    "created_at_ms": 2,
+                    "updated_at_ms": 2
+                },
+                "aggregate_version": 1
+            }],
+            "next_after_id": null,
+            "has_more": false
+        }),
+    );
+    let (mut detail, request, _, _) = super::accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/conversation-old "));
+    super::respond(
+        &mut detail,
+        "404 Not Found",
+        &json!({"code": "not_found", "message": "deleted"}),
+    );
+}
+
 #[tokio::test]
 async fn remote_tui_instance_filter_commits_only_declared_sessions_to_state() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let server = std::thread::spawn(move || {
-        super::serve_conversation_page(
-            &listener,
-            &json!({
-                "conversations": [
-                    {
-                        "conversation": {
-                            "id": "conversation-001",
-                            "scope": {"kind": "global"},
-                            "title": "Shared",
-                            "created_at_ms": 1,
-                            "updated_at_ms": 1
-                        },
-                        "aggregate_version": 1
-                    },
-                    {
-                        "conversation": {
-                            "id": "conversation-002",
-                            "scope": {"kind": "global"},
-                            "title": "CLI only",
-                            "created_at_ms": 2,
-                            "updated_at_ms": 2
-                        },
-                        "aggregate_version": 1
-                    }
-                ],
-                "next_after_id": null,
-                "has_more": false
-            }),
-        );
+        super::serve_conversation_page(&listener, &instance_filter_conversation_page());
     });
     let client = super::test_client(address);
     let mut state = TuiState {
@@ -86,27 +155,7 @@ async fn remote_tui_instance_refresh_does_not_detail_read_a_hidden_selection() {
         );
     });
     let client = super::test_client(address);
-    let hidden = json!({
-        "id": "conversation-002",
-        "scope": {"kind": "global"},
-        "title": "Hidden",
-        "created_at_ms": 1,
-        "updated_at_ms": 1
-    });
-    let mut state = TuiState {
-        conversations: vec![OwnedConversationEntry {
-            conversation: hidden.clone(),
-            aggregate_version: 1,
-        }],
-        selected_id: Some("conversation-002".into()),
-        selected_entry: Some(OwnedConversationEntry {
-            conversation: hidden,
-            aggregate_version: 1,
-        }),
-        client_instance_filter: Some("client-web-001".into()),
-        client_instance_session_view_observed: Some(client_instance_session_view()),
-        ..TuiState::default()
-    };
+    let mut state = hidden_selection_state();
 
     super::super::state::refresh_sessions(&client, &mut state, false)
         .await
@@ -140,49 +189,7 @@ async fn remote_tui_instance_filter_without_a_view_fails_before_session_request(
 async fn remote_tui_refresh_drops_deleted_selected_session_after_owner_page_omits_it() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let server = std::thread::spawn(move || {
-        super::serve_conversation_page(
-            &listener,
-            &json!({
-                "conversations": [{
-                    "conversation": {
-                        "id": "conversation-old",
-                        "scope": {"kind": "global"},
-                        "title": "Deleted session",
-                        "created_at_ms": 1,
-                        "updated_at_ms": 1
-                    },
-                    "aggregate_version": 1
-                }],
-                "next_after_id": null,
-                "has_more": false
-            }),
-        );
-        super::serve_conversation_page(
-            &listener,
-            &json!({
-                "conversations": [{
-                    "conversation": {
-                        "id": "conversation-new",
-                        "scope": {"kind": "global"},
-                        "title": "Remaining session",
-                        "created_at_ms": 2,
-                        "updated_at_ms": 2
-                    },
-                    "aggregate_version": 1
-                }],
-                "next_after_id": null,
-                "has_more": false
-            }),
-        );
-        let (mut detail, request, _, _) = super::accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/conversation-old "));
-        super::respond(
-            &mut detail,
-            "404 Not Found",
-            &json!({"code": "not_found", "message": "deleted"}),
-        );
-    });
+    let server = std::thread::spawn(move || serve_deleted_session_refresh(&listener));
 
     let client = super::test_client(address);
     let mut state = TuiState::default();

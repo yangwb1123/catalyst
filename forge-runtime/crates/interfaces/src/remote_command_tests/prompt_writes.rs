@@ -46,6 +46,24 @@ async fn prompt_receipt_binds_backend_prompt_before_projection() {
     );
     server.join().unwrap();
 
+    let cases = prompt_receipt_response_mutations();
+
+    for response in cases {
+        let (client, server) = spawn_prompt_receipt_server(&token, response);
+        let error = client
+            .append_prompt_receipt("conversation-1", 2, "send this", "prompt-key")
+            .await
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("Forge API returned an invalid Prompt")
+        );
+        server.join().unwrap();
+    }
+}
+
+fn prompt_receipt_response_mutations() -> Vec<Value> {
     let mut cases = Vec::new();
     let mut foreign_conversation = prompt_receipt_response();
     foreign_conversation["prompt"]["conversation_id"] =
@@ -69,20 +87,7 @@ async fn prompt_receipt_binds_backend_prompt_before_projection() {
     let mut replay_marker_drift = prompt_receipt_response();
     replay_marker_drift["replayed"] = Value::String("false".into());
     cases.push(replay_marker_drift);
-
-    for response in cases {
-        let (client, server) = spawn_prompt_receipt_server(&token, response);
-        let error = client
-            .append_prompt_receipt("conversation-1", 2, "send this", "prompt-key")
-            .await
-            .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("Forge API returned an invalid Prompt")
-        );
-        server.join().unwrap();
-    }
+    cases
 }
 
 fn prompt_receipt_response() -> Value {

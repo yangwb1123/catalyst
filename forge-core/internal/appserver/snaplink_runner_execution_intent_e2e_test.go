@@ -41,65 +41,93 @@ func TestRunAcceptedExecuteRunnerExecutionIntentAcrossClients(t *testing.T) {
 	if err := os.Mkdir(runtimeStateDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	runtimeExecutable := runnerExecutionIntentRuntimeExecutable(t, root, runtimeStateDir, configuredRuntime)
+	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+	conversationID, promptID, runID := seedRunnerExecutionIntentRun(t, root, runtimeStateDir, runtimeExecutable, owner)
+	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-execution-intent-e2e", 1)
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	config := runnerExecutionIntentServerConfig(t, issuer, ssoClient, stateDir, runtimeStateDir, runtimeExecutable, registryPath)
+	ready := startRunnerExecutionIntentServer(t, config)
+
+	request := acceptedRunnerExecutionIntentRequest(owner, conversationID, promptID, runID)
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	post := newRunnerExecutionIntentPost(t, client, token, ready.Listen, conversationID, runID)
+	status, responseBody := post(body)
+	assertRunnerExecutionIntentResponse(t, status, responseBody, request, owner)
+	runRunnerExecutionIntentClients(t, configuredRuntime, runtimeExecutable, ready.Listen, token, body, request, owner)
+}
+
+func runnerExecutionIntentRuntimeExecutable(t *testing.T, root, runtimeStateDir, configuredRuntime string) string {
+	t.Helper()
 	runtimeExecutable := filepath.Join(root, "forge-runtime-runner-execution-intent-e2e")
 	runtimeExecutable = configuredRuntime
 	initializeRuntimeHubForIntegration(t, runtimeExecutable, runtimeStateDir)
+	return runtimeExecutable
+}
 
-	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
-	conversationID := "conversation-runner-execution-intent-e2e"
-	promptID := "prompt-runner-execution-intent-e2e"
-	runID := "run-runner-execution-intent-e2e"
-	if configuredRuntime != "" {
-		projectPath, projectID, _ := seedRuntimeConversationScopes(t, runtimeExecutable, runtimeStateDir)
-		if err := os.WriteFile(filepath.Join(projectPath, "README.md"), []byte("deterministic Runner execution-intent fixture\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		bridgeStateDir := filepath.Join(root, "bridge-state-runner-execution-intent-e2e")
-		if err := os.Mkdir(bridgeStateDir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		bridge, err := runtimebridge.New(runtimebridge.Config{
-			Executable: runtimeExecutable, AppServerStateDir: bridgeStateDir, RuntimeStateDir: runtimeStateDir,
-			Timeout: 5 * time.Second,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		conversation, err := bridge.CreateOwnedConversation(context.Background(),
-			model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			model.ConversationScope{Kind: "project", ID: projectID}, "Runner execution-intent E2E", "runner-execution-intent-e2e-create")
-		if err != nil {
-			t.Fatalf("create Runtime conversation for Runner execution-intent E2E: %v", err)
-		}
-		conversationID = conversation.ID
-		prompt, _, replayed, err := bridge.AppendOwnedPrompt(context.Background(),
-			model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			conversationID, "review this Runner execution intent", "runner-execution-intent-e2e-prompt", 1)
-		if err != nil || replayed || prompt.ID == "" {
-			t.Fatalf("append Runtime Prompt for Runner execution-intent E2E: prompt=%#v replayed=%v err=%v", prompt, replayed, err)
-		}
-		promptID = prompt.ID
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		command := exec.CommandContext(ctx, runtimeExecutable,
-			"--state-dir", runtimeStateDir, "--json", "--idempotency-key", "runner-execution-intent-e2e-start",
-			"-C", projectPath, "run", "start", conversationID, prompt.ID, "--read", "README.md")
-		command.Env = []string{}
-		output, err := command.CombinedOutput()
-		cancel()
-		if err != nil || len(output) == 0 {
-			t.Fatalf("seed deterministic Runner execution-intent Run: %v: %s", err, output)
-		}
-		bridgeRuns, err := bridge.OwnedConversationRuns(context.Background(),
-			model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			conversationID, nil, 25)
-		if err != nil || len(bridgeRuns.Runs) != 1 || bridgeRuns.Runs[0].PromptID != prompt.ID {
-			t.Fatalf("read seeded Runner execution-intent Run page=%#v err=%v", bridgeRuns, err)
-		}
-		runID = bridgeRuns.Runs[0].RunID
+func executionIntentRuntimeBridge(t *testing.T, root, runtimeStateDir, runtimeExecutable string) (*runtimebridge.Client, string, string) {
+	t.Helper()
+	projectPath, projectID, _ := seedRuntimeConversationScopes(t, runtimeExecutable, runtimeStateDir)
+	if err := os.WriteFile(filepath.Join(projectPath, "README.md"), []byte("deterministic Runner execution-intent fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	bridgeStateDir := filepath.Join(root, "bridge-state-runner-execution-intent-e2e")
+	if err := os.Mkdir(bridgeStateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bridge, err := runtimebridge.New(runtimebridge.Config{
+		Executable: runtimeExecutable, AppServerStateDir: bridgeStateDir, RuntimeStateDir: runtimeStateDir,
+		Timeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bridge, projectPath, projectID
+}
 
-	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-execution-intent-e2e", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+func seedRunnerExecutionIntentRun(t *testing.T, root, runtimeStateDir, runtimeExecutable string, owner deviceidentity.Owner) (string, string, string) {
+	t.Helper()
+	bridge, projectPath, projectID := executionIntentRuntimeBridge(t, root, runtimeStateDir, runtimeExecutable)
+	conversation, err := bridge.CreateOwnedConversation(context.Background(),
+		model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		model.ConversationScope{Kind: "project", ID: projectID}, "Runner execution-intent E2E", "runner-execution-intent-e2e-create")
+	if err != nil {
+		t.Fatalf("create Runtime conversation for Runner execution-intent E2E: %v", err)
+	}
+	conversationID := conversation.ID
+	prompt, _, replayed, err := bridge.AppendOwnedPrompt(context.Background(),
+		model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		conversationID, "review this Runner execution intent", "runner-execution-intent-e2e-prompt", 1)
+	if err != nil || replayed || prompt.ID == "" {
+		t.Fatalf("append Runtime Prompt for Runner execution-intent E2E: prompt=%#v replayed=%v err=%v", prompt, replayed, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	command := exec.CommandContext(ctx, runtimeExecutable,
+		"--state-dir", runtimeStateDir, "--json", "--idempotency-key", "runner-execution-intent-e2e-start",
+		"-C", projectPath, "run", "start", conversationID, prompt.ID, "--read", "README.md")
+	command.Env = []string{}
+	output, err := command.CombinedOutput()
+	cancel()
+	if err != nil || len(output) == 0 {
+		t.Fatalf("seed deterministic Runner execution-intent Run: %v: %s", err, output)
+	}
+	bridgeRuns, err := bridge.OwnedConversationRuns(context.Background(),
+		model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		conversationID, nil, 25)
+	if err != nil || len(bridgeRuns.Runs) != 1 || bridgeRuns.Runs[0].PromptID != prompt.ID {
+		t.Fatalf("read seeded Runner execution-intent Run page=%#v err=%v", bridgeRuns, err)
+	}
+	return conversationID, prompt.ID, bridgeRuns.Runs[0].RunID
+}
+
+func runnerExecutionIntentServerConfig(
+	t *testing.T, issuer string, ssoClient *http.Client, stateDir, runtimeStateDir, runtimeExecutable, registryPath string,
+) Config {
+	t.Helper()
 	activation := acceptedInventoryActivation()
 	activation.Mode = devicefabricgate.ModeExecute
 	activation.P4 = devicefabricgate.Decision{
@@ -110,7 +138,7 @@ func TestRunAcceptedExecuteRunnerExecutionIntentAcrossClients(t *testing.T) {
 	activation.Evidence.CancellationAndUncertainWork = true
 	activation.Evidence.VaultArtifactAuthorization = true
 	activation.Evidence.AuditOutbox = true
-	config := Config{
+	return Config{
 		ListenAddress: "127.0.0.1:0", StateDir: stateDir, Build: BuildInfo{Version: "test"},
 		RuntimeExecutable: runtimeExecutable, RuntimeStateDir: runtimeStateDir,
 		SnaplinkIssuer: issuer, SnaplinkAudience: snaplinkForgeTestAudience,
@@ -119,8 +147,11 @@ func TestRunAcceptedExecuteRunnerExecutionIntentAcrossClients(t *testing.T) {
 		JWKSRefreshInterval: 24 * time.Hour, DeviceFabricActivation: ptrDeviceFabricRequest(activation),
 		DeviceInventoryLifecycleRegistryFile: registryPath,
 	}
+}
+
+func startRunnerExecutionIntentServer(t *testing.T, config Config) Ready {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	readyChannel := make(chan Ready, 1)
 	result := make(chan error, 1)
 	go func() {
@@ -140,17 +171,15 @@ func TestRunAcceptedExecuteRunnerExecutionIntentAcrossClients(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	return ready
+}
 
-	request := acceptedRunnerExecutionIntentRequest(owner, conversationID, promptID, runID)
-	body, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := &http.Client{Timeout: 5 * time.Second}
-	post := func(payload []byte) (int, []byte) {
+func newRunnerExecutionIntentPost(t *testing.T, client *http.Client, token, listen, conversationID, runID string) func([]byte) (int, []byte) {
+	t.Helper()
+	return func(payload []byte) (int, []byte) {
 		t.Helper()
 		req, err := http.NewRequest(http.MethodPost,
-			ready.Listen+runnerExecutionIntentPreviewPathURL(conversationID, runID), strings.NewReader(string(payload)))
+			listen+runnerExecutionIntentPreviewPathURL(conversationID, runID), strings.NewReader(string(payload)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,8 +196,10 @@ func TestRunAcceptedExecuteRunnerExecutionIntentAcrossClients(t *testing.T) {
 		}
 		return response.StatusCode, value
 	}
+}
 
-	status, responseBody := post(body)
+func assertRunnerExecutionIntentResponse(t *testing.T, status int, responseBody []byte, request deviceplacement.RunnerExecutionIntentRequest, owner deviceidentity.Owner) {
+	t.Helper()
 	if status != http.StatusOK {
 		t.Fatalf("Runner execution-intent status=%d body=%q", status, responseBody)
 	}
@@ -182,15 +213,21 @@ func TestRunAcceptedExecuteRunnerExecutionIntentAcrossClients(t *testing.T) {
 			t.Fatalf("Runner execution-intent leaked %q: %q", forbidden, responseBody)
 		}
 	}
+}
 
+func runRunnerExecutionIntentClients(
+	t *testing.T, configuredRuntime, runtimeExecutable, listen, token string, body []byte,
+	request deviceplacement.RunnerExecutionIntentRequest, owner deviceidentity.Owner,
+) {
+	t.Helper()
 	if configuredRuntime != "" {
-		runForgeRuntimeRunnerExecutionIntentRemoteCLI(t, runtimeExecutable, ready.Listen, token, body, request, owner)
-		runForgeRuntimeRunnerExecutionIntentRemoteTUI(t, runtimeExecutable, ready.Listen, token, body, request)
+		runForgeRuntimeRunnerExecutionIntentRemoteCLI(t, runtimeExecutable, listen, token, body, request, owner)
+		runForgeRuntimeRunnerExecutionIntentRemoteTUI(t, runtimeExecutable, listen, token, body, request)
 	}
 	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
-		runForgeConsoleRunnerExecutionIntentE2EWithToken(t, ready.Listen, token, body, request)
+		runForgeConsoleRunnerExecutionIntentE2EWithToken(t, listen, token, body, request)
 		if configuredRuntime != "" {
-			runForgeConsoleRunnerExecutionIntentGateE2EWithToken(t, ready.Listen, token, request)
+			runForgeConsoleRunnerExecutionIntentGateE2EWithToken(t, listen, token, request)
 		}
 	}
 }
@@ -304,106 +341,28 @@ func runForgeRuntimeRunnerExecutionIntentRemoteTUI(t *testing.T, executable, api
 
 func runForgeConsoleRunnerExecutionIntentE2EWithToken(t *testing.T, apiURL, token string, body []byte, request deviceplacement.RunnerExecutionIntentRequest) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatal(err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for Runner execution-intent E2E: %v", err)
-	}
-	inputJSON, err := json.Marshal(map[string]any{
+	consoleRoot := forgeConsoleE2ERoot(t)
+	flutterExecutable := forgeConsoleFlutterExecutable(t, "Runner execution-intent E2E")
+	inputPath, flutterHome := writeForgeConsoleE2EInput(t, map[string]any{
 		"api_url": apiURL, "access_token": token, "request": request,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "runner-execution-intent-e2e-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, flutterExecutable, "test", "--no-pub", "--dart-define=FORGE_CONVERSATIONS_API_ORIGIN="+apiURL, "test/forge_runner_execution_intent_api_e2e_test.dart")
-	command.Dir = consoleRoot
-	command.Env = append(forgeConsoleTestEnvironment(inputPath, flutterHome), "FORGE_RUNNER_EXECUTION_INTENT_E2E_INPUT="+inputPath)
-	var stdoutBuffer, stderrBuffer boundedCLIOutput
-	command.Stdout = &stdoutBuffer
-	command.Stderr = &stderrBuffer
-	if err := command.Run(); err != nil {
-		t.Fatalf("Flutter Runner execution-intent E2E failed: stdout=%q stderr=%q err=%v", stdoutBuffer.String(), stderrBuffer.String(), err)
-	}
-	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-		t.Fatalf("Runner execution-intent Flutter output exceeded the size limit")
-	}
+	}, "runner-execution-intent-e2e-input.json", "", "", "")
+	runForgeConsoleFlutterE2E(t, flutterExecutable, consoleRoot, inputPath, flutterHome,
+		"FORGE_RUNNER_EXECUTION_INTENT_E2E_INPUT="+inputPath,
+		"Flutter Runner execution-intent E2E failed", "Runner execution-intent Flutter output exceeded the size limit",
+		"test", "--no-pub", "--dart-define=FORGE_CONVERSATIONS_API_ORIGIN="+apiURL,
+		"test/forge_runner_execution_intent_api_e2e_test.dart")
 }
 
 func runForgeConsoleRunnerExecutionIntentGateE2EWithToken(t *testing.T, apiURL, token string, request deviceplacement.RunnerExecutionIntentRequest) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatal(err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for Runner execution-intent Gate E2E: %v", err)
-	}
-	inputJSON, err := json.Marshal(map[string]any{
+	consoleRoot := forgeConsoleE2ERoot(t)
+	flutterExecutable := forgeConsoleFlutterExecutable(t, "Runner execution-intent Gate E2E")
+	inputPath, flutterHome := writeForgeConsoleE2EInput(t, map[string]any{
 		"api_url": apiURL, "access_token": token, "request": request,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "runner-execution-intent-gate-e2e-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, flutterExecutable, "test", "--no-pub", "--dart-define=FORGE_CONVERSATIONS_API_ORIGIN="+apiURL, "test/forge_runner_execution_intent_gate_e2e_test.dart")
-	command.Dir = consoleRoot
-	command.Env = append(forgeConsoleTestEnvironment(inputPath, flutterHome), "FORGE_RUNNER_EXECUTION_INTENT_GATE_E2E_INPUT="+inputPath)
-	var stdoutBuffer, stderrBuffer boundedCLIOutput
-	command.Stdout = &stdoutBuffer
-	command.Stderr = &stderrBuffer
-	if err := command.Run(); err != nil {
-		t.Fatalf("Flutter Runner execution-intent Gate E2E failed: stdout=%q stderr=%q err=%v", stdoutBuffer.String(), stderrBuffer.String(), err)
-	}
-	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-		t.Fatalf("Runner execution-intent Gate Flutter output exceeded the size limit")
-	}
+	}, "runner-execution-intent-gate-e2e-input.json", "", "", "")
+	runForgeConsoleFlutterE2E(t, flutterExecutable, consoleRoot, inputPath, flutterHome,
+		"FORGE_RUNNER_EXECUTION_INTENT_GATE_E2E_INPUT="+inputPath,
+		"Flutter Runner execution-intent Gate E2E failed", "Runner execution-intent Gate Flutter output exceeded the size limit",
+		"test", "--no-pub", "--dart-define=FORGE_CONVERSATIONS_API_ORIGIN="+apiURL,
+		"test/forge_runner_execution_intent_gate_e2e_test.dart")
 }
