@@ -43,6 +43,21 @@ func TestSessionPlacementObservationContractFixture(t *testing.T) {
 	if path == "" {
 		t.Skip("FORGE_SESSION_PLACEMENT_CONTRACT_FIXTURE is set by the cross-repository contract test")
 	}
+	fixture := readSessionPlacementFixture(t, path)
+	request, candidates := sessionPlacementContractRequest(fixture)
+	observation, err := ObserveSessionPlacement(SessionPlacementObservationRequest{
+		Owner: fixture.Owner, ConversationID: fixture.ConversationID, RunID: fixture.RunID,
+		Placement: request, Candidates: candidates,
+	})
+	if err != nil {
+		t.Fatalf("observe session placement: %v", err)
+	}
+	assertSessionPlacementObservation(t, fixture, observation)
+	assertSessionPlacementDecisions(t, fixture, observation)
+}
+
+func readSessionPlacementFixture(t *testing.T, path string) sessionPlacementFixture {
+	t.Helper()
 	encoded, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +77,12 @@ func TestSessionPlacementObservationContractFixture(t *testing.T) {
 		fixture.Owner != fixture.Placement.Owner {
 		t.Fatalf("unexpected session placement binding: %#v", fixture)
 	}
+	return fixture
+}
 
+func sessionPlacementContractRequest(
+	fixture sessionPlacementFixture,
+) (Request, []SessionPlacementCandidate) {
 	request := Request{
 		SchemaVersion: RequestSchemaVersion, EvaluatedAtMS: fixture.Placement.EvaluatedAtMS,
 		Owner: fixture.Placement.Owner, MaxSnapshotAgeMS: fixture.Placement.MaxSnapshotAgeMS,
@@ -76,13 +96,15 @@ func TestSessionPlacementObservationContractFixture(t *testing.T) {
 			InstanceID: candidate.InstanceID, Device: candidate.Device,
 		})
 	}
-	observation, err := ObserveSessionPlacement(SessionPlacementObservationRequest{
-		Owner: fixture.Owner, ConversationID: fixture.ConversationID, RunID: fixture.RunID,
-		Placement: request, Candidates: candidates,
-	})
-	if err != nil {
-		t.Fatalf("observe session placement: %v", err)
-	}
+	return request, candidates
+}
+
+func assertSessionPlacementObservation(
+	t *testing.T,
+	fixture sessionPlacementFixture,
+	observation SessionPlacementObservation,
+) {
+	t.Helper()
 	if observation.SchemaVersion != SessionPlacementObservationSchemaVersion ||
 		observation.EvaluationMode != fixture.Expected.EvaluationMode ||
 		observation.Owner != fixture.Owner || observation.ConversationID != fixture.ConversationID ||
@@ -93,6 +115,14 @@ func TestSessionPlacementObservationContractFixture(t *testing.T) {
 		observation.Authority != fixture.Expected.Authority {
 		t.Fatalf("unexpected session placement observation: %#v", observation)
 	}
+}
+
+func assertSessionPlacementDecisions(
+	t *testing.T,
+	fixture sessionPlacementFixture,
+	observation SessionPlacementObservation,
+) {
+	t.Helper()
 	want := make([]sessionPlacementDecision, 0, len(fixture.Expected.Decisions))
 	for _, decision := range fixture.Expected.Decisions {
 		want = append(want, decision)

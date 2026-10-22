@@ -76,23 +76,9 @@ func ObserveSessionPlacement(input SessionPlacementObservationRequest) (SessionP
 		return SessionPlacementObservation{}, errInvalidRequest
 	}
 
-	devices := make([]Device, 0, len(input.Candidates))
-	instances := make(map[string]string, len(input.Candidates))
-	for _, candidate := range input.Candidates {
-		if !validToken(candidate.InstanceID) || candidate.InstanceID == "" ||
-			candidate.Device.DeviceID == "" {
-			return SessionPlacementObservation{}, errInvalidRequest
-		}
-		if _, exists := instances[candidate.Device.DeviceID]; exists {
-			return SessionPlacementObservation{}, errInvalidRequest
-		}
-		for _, existing := range instances {
-			if existing == candidate.InstanceID {
-				return SessionPlacementObservation{}, errInvalidRequest
-			}
-		}
-		instances[candidate.Device.DeviceID] = candidate.InstanceID
-		devices = append(devices, candidate.Device)
+	devices, instances, err := sessionPlacementCandidates(input.Candidates)
+	if err != nil {
+		return SessionPlacementObservation{}, err
 	}
 
 	placement := input.Placement
@@ -101,18 +87,7 @@ func ObserveSessionPlacement(input SessionPlacementObservationRequest) (SessionP
 	if err != nil {
 		return SessionPlacementObservation{}, err
 	}
-	decisions := make([]SessionPlacementDecision, 0, len(result.DeviceResults))
-	for _, decision := range result.DeviceResults {
-		decisions = append(decisions, SessionPlacementDecision{
-			DeviceID:            decision.DeviceID,
-			InstanceID:          instances[decision.DeviceID],
-			MatchesRequirements: decision.MatchesRequirements,
-			ExclusionReasons:    append([]string{}, decision.ExclusionReasons...),
-		})
-	}
-	sort.Slice(decisions, func(left, right int) bool {
-		return decisions[left].DeviceID < decisions[right].DeviceID
-	})
+	decisions := sessionPlacementDecisions(result, instances)
 	return SessionPlacementObservation{
 		SchemaVersion:              SessionPlacementObservationSchemaVersion,
 		EvaluationMode:             EvaluationMode,
@@ -127,6 +102,44 @@ func ObserveSessionPlacement(input SessionPlacementObservationRequest) (SessionP
 		SelectedInstanceID:         nil,
 		Authority:                  SessionPlacementAuthority{},
 	}, nil
+}
+
+func sessionPlacementCandidates(candidates []SessionPlacementCandidate) ([]Device, map[string]string, error) {
+	devices := make([]Device, 0, len(candidates))
+	instances := make(map[string]string, len(candidates))
+	for _, candidate := range candidates {
+		if !validToken(candidate.InstanceID) || candidate.InstanceID == "" ||
+			candidate.Device.DeviceID == "" {
+			return nil, nil, errInvalidRequest
+		}
+		if _, exists := instances[candidate.Device.DeviceID]; exists {
+			return nil, nil, errInvalidRequest
+		}
+		for _, existing := range instances {
+			if existing == candidate.InstanceID {
+				return nil, nil, errInvalidRequest
+			}
+		}
+		instances[candidate.Device.DeviceID] = candidate.InstanceID
+		devices = append(devices, candidate.Device)
+	}
+	return devices, instances, nil
+}
+
+func sessionPlacementDecisions(result Result, instances map[string]string) []SessionPlacementDecision {
+	decisions := make([]SessionPlacementDecision, 0, len(result.DeviceResults))
+	for _, decision := range result.DeviceResults {
+		decisions = append(decisions, SessionPlacementDecision{
+			DeviceID:            decision.DeviceID,
+			InstanceID:          instances[decision.DeviceID],
+			MatchesRequirements: decision.MatchesRequirements,
+			ExclusionReasons:    append([]string{}, decision.ExclusionReasons...),
+		})
+	}
+	sort.Slice(decisions, func(left, right int) bool {
+		return decisions[left].DeviceID < decisions[right].DeviceID
+	})
+	return decisions
 }
 
 func validSessionIdentifier(value string) bool {

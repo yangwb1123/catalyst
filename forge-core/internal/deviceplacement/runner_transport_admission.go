@@ -85,17 +85,8 @@ type RunnerTransportAdmissionObservation struct {
 func ObserveRunnerTransportAdmission(
 	input RunnerTransportAdmissionRequest,
 ) (RunnerTransportAdmissionObservation, error) {
-	if !validOwner(input.Owner) ||
-		!validSessionIdentifier(input.ConversationID) ||
-		!validSessionIdentifier(input.RunID) ||
-		!validSessionIdentifier(input.AttemptID) ||
-		!validDispatchAttemptState(input.AttemptState) ||
-		input.EvaluatedAtMS == 0 || input.EvaluatedAtMS > uint64(MaxSafeIntegerMS) ||
-		!validRunnerDigest(input.ExpectedPayloadSHA256) {
-		return RunnerTransportAdmissionObservation{}, errInvalidRequest
-	}
-	if err := input.Transport.Validate(); err != nil {
-		return RunnerTransportAdmissionObservation{}, errInvalidRequest
+	if err := validateRunnerTransportAdmissionRequest(input); err != nil {
+		return RunnerTransportAdmissionObservation{}, err
 	}
 	admission, err := ObserveRunnerDispatchAdmission(
 		RunnerDispatchAdmissionRequest{
@@ -108,14 +99,43 @@ func ObserveRunnerTransportAdmission(
 	if err != nil {
 		return RunnerTransportAdmissionObservation{}, err
 	}
-	transportBindingValid := input.Transport.Method == "POST" &&
-		input.Transport.Path == runnerDispatchTransportPath(input.Command.LeaseProof.TargetID) &&
-		input.Transport.PayloadSHA256 == input.ExpectedPayloadSHA256
+	transportBindingValid := runnerTransportBindingValid(input)
 	reasons := append([]string{}, admission.RejectionReasons...)
 	if !transportBindingValid {
 		reasons = append(reasons, "transport_binding_invalid")
 	}
 	reasons = sortedUniqueStrings(reasons)
+	return newRunnerTransportAdmissionObservation(input, admission, transportBindingValid, reasons), nil
+}
+
+func validateRunnerTransportAdmissionRequest(input RunnerTransportAdmissionRequest) error {
+	if !validOwner(input.Owner) ||
+		!validSessionIdentifier(input.ConversationID) ||
+		!validSessionIdentifier(input.RunID) ||
+		!validSessionIdentifier(input.AttemptID) ||
+		!validDispatchAttemptState(input.AttemptState) ||
+		input.EvaluatedAtMS == 0 || input.EvaluatedAtMS > uint64(MaxSafeIntegerMS) ||
+		!validRunnerDigest(input.ExpectedPayloadSHA256) {
+		return errInvalidRequest
+	}
+	if err := input.Transport.Validate(); err != nil {
+		return errInvalidRequest
+	}
+	return nil
+}
+
+func runnerTransportBindingValid(input RunnerTransportAdmissionRequest) bool {
+	return input.Transport.Method == "POST" &&
+		input.Transport.Path == runnerDispatchTransportPath(input.Command.LeaseProof.TargetID) &&
+		input.Transport.PayloadSHA256 == input.ExpectedPayloadSHA256
+}
+
+func newRunnerTransportAdmissionObservation(
+	input RunnerTransportAdmissionRequest,
+	admission RunnerDispatchAdmissionObservation,
+	transportBindingValid bool,
+	reasons []string,
+) RunnerTransportAdmissionObservation {
 	return RunnerTransportAdmissionObservation{
 		SchemaVersion:  RunnerTransportAdmissionSchemaVersion,
 		EvaluationMode: RunnerTransportAdmissionEvaluationMode,
@@ -137,7 +157,7 @@ func ObserveRunnerTransportAdmission(
 		AdmissionReady:        admission.AdmissionReady && transportBindingValid,
 		RejectionReasons:      reasons, PreviewOnly: true,
 		Authority: RunnerTransportAdmissionAuthority{},
-	}, nil
+	}
 }
 
 // Validate rejects any transported value that could be mistaken for a live

@@ -18,6 +18,23 @@ func multiInstancePlacementRequest(
 	issuer, subject, tenant string,
 ) (map[string]any, []string) {
 	t.Helper()
+	fixturePlacement, rawCandidates := readMultiInstancePlacementFixture(t)
+	owner := map[string]any{
+		"issuer": issuer, "subject": subject, "tenant_id": tenant,
+	}
+	devices, instanceIDs := multiInstanceFixtureDevices(t, rawCandidates, owner)
+	return map[string]any{
+		"schema_version":      deviceplacement.RequestSchemaVersion,
+		"evaluated_at_ms":     fixturePlacement["evaluated_at_ms"],
+		"owner":               owner,
+		"max_snapshot_age_ms": fixturePlacement["max_snapshot_age_ms"],
+		"requirements":        fixturePlacement["requirements"],
+		"devices":             devices,
+	}, instanceIDs
+}
+
+func readMultiInstancePlacementFixture(t *testing.T) (map[string]any, []any) {
+	t.Helper()
 	_, source, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("resolve multi-instance fixture source")
@@ -42,9 +59,11 @@ func multiInstancePlacementRequest(
 	if !ok || len(rawCandidates) != 9 {
 		t.Fatalf("multi-instance placement candidates=%T/%d, want 9", fixturePlacement["candidates"], len(rawCandidates))
 	}
-	owner := map[string]any{
-		"issuer": issuer, "subject": subject, "tenant_id": tenant,
-	}
+	return fixturePlacement, rawCandidates
+}
+
+func multiInstanceFixtureDevices(t *testing.T, rawCandidates []any, owner map[string]any) ([]any, []string) {
+	t.Helper()
 	devices := make([]any, 0, len(rawCandidates))
 	instanceIDs := make([]string, 0, len(rawCandidates))
 	for index, raw := range rawCandidates {
@@ -64,14 +83,7 @@ func multiInstancePlacementRequest(
 		devices = append(devices, device)
 		instanceIDs = append(instanceIDs, instanceID)
 	}
-	return map[string]any{
-		"schema_version":      deviceplacement.RequestSchemaVersion,
-		"evaluated_at_ms":     fixturePlacement["evaluated_at_ms"],
-		"owner":               owner,
-		"max_snapshot_age_ms": fixturePlacement["max_snapshot_age_ms"],
-		"requirements":        fixturePlacement["requirements"],
-		"devices":             devices,
-	}, instanceIDs
+	return devices, instanceIDs
 }
 
 func multiInstanceDevicePlacementPreviewBody(

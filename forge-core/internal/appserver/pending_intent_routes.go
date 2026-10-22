@@ -88,33 +88,9 @@ func (routes executionRoutes) listPendingIntents(w http.ResponseWriter, r *http.
 		return
 	}
 	conversationID, _ := r.Context().Value(conversationIDContextKey{}).(string)
-	query, err := parseConversationQuery(r, "limit", "before_submitted_at_ms", "before_intent_id")
-	if err != nil {
-		writeConversationRequestError(w, r, err)
+	before, limit, ok := pendingIntentListQuery(w, r)
+	if !ok {
 		return
-	}
-	limit := pendingIntentPageMax
-	if _, hasLimit := query["limit"]; hasLimit {
-		limit, err = parseConversationLimit(query)
-		if err != nil || limit > pendingIntentPageMax {
-			writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "pagination query is invalid")
-			return
-		}
-	}
-	var before *intentmodel.PendingRunIntentCursor
-	times, hasTime := query["before_submitted_at_ms"]
-	ids, hasID := query["before_intent_id"]
-	if hasTime != hasID {
-		writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "pagination query is invalid")
-		return
-	}
-	if hasTime {
-		at, parseErr := parseUnsignedDecimal(times[0])
-		if parseErr != nil || at > maxSafeJSONInteger || !validExecutionRouteID(ids[0]) {
-			writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "pagination query is invalid")
-			return
-		}
-		before = &intentmodel.PendingRunIntentCursor{SubmittedAtMS: at, IntentID: ids[0]}
 	}
 	owner, ok := conversationOwner(r)
 	if !ok {
@@ -135,6 +111,38 @@ func (routes executionRoutes) listPendingIntents(w http.ResponseWriter, r *http.
 		return
 	}
 	writeConversationJSON(w, r, http.StatusOK, page)
+}
+
+func pendingIntentListQuery(w http.ResponseWriter, r *http.Request) (*intentmodel.PendingRunIntentCursor, int, bool) {
+	query, err := parseConversationQuery(r, "limit", "before_submitted_at_ms", "before_intent_id")
+	if err != nil {
+		writeConversationRequestError(w, r, err)
+		return nil, 0, false
+	}
+	limit := pendingIntentPageMax
+	if _, hasLimit := query["limit"]; hasLimit {
+		limit, err = parseConversationLimit(query)
+		if err != nil || limit > pendingIntentPageMax {
+			writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "pagination query is invalid")
+			return nil, 0, false
+		}
+	}
+	var before *intentmodel.PendingRunIntentCursor
+	times, hasTime := query["before_submitted_at_ms"]
+	ids, hasID := query["before_intent_id"]
+	if hasTime != hasID {
+		writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "pagination query is invalid")
+		return nil, 0, false
+	}
+	if hasTime {
+		at, parseErr := parseUnsignedDecimal(times[0])
+		if parseErr != nil || at > maxSafeJSONInteger || !validExecutionRouteID(ids[0]) {
+			writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "pagination query is invalid")
+			return nil, 0, false
+		}
+		before = &intentmodel.PendingRunIntentCursor{SubmittedAtMS: at, IntentID: ids[0]}
+	}
+	return before, limit, true
 }
 
 func (routes executionRoutes) pendingIntentTimeline(w http.ResponseWriter, r *http.Request) {

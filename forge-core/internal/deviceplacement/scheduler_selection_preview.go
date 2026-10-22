@@ -64,19 +64,8 @@ type SchedulerSelectionPreviewObservation struct {
 func SelectSchedulerCandidate(
 	input SchedulerSelectionPreviewRequest,
 ) (SchedulerSelectionPreviewObservation, error) {
-	if !validOwner(input.Owner) || !validSessionIdentifier(input.ConversationID) ||
-		!validSessionIdentifier(input.RunID) || !validSessionIdentifier(input.AttemptID) ||
-		input.Placement.Owner != input.Owner ||
-		input.Placement.SelectedDeviceID != nil || input.Placement.SelectedInstanceID != nil ||
-		input.Placement.Authority != (PersistedInventoryPlacementBatchAuthority{}) ||
-		input.Placement.SchemaVersion != PersistedInventoryPlacementV2SchemaVersion ||
-		input.Placement.EvaluationMode != PersistedInventoryPlacementV2EvaluationMode ||
-		input.Placement.SourceSchemaVersion != SessionDeviceObservationInventoryV2SchemaVersion ||
-		input.Placement.Notice != PersistedInventoryPlacementV2Notice ||
-		input.Placement.EvaluatedAtMS <= 0 || input.Placement.EvaluatedAtMS > MaxSafeIntegerMS ||
-		len(input.Placement.Decisions) > MaxDevices ||
-		input.Placement.EligibleCandidateCount < 0 || input.Placement.EligibleCandidateCount > len(input.Placement.Decisions) {
-		return SchedulerSelectionPreviewObservation{}, errInvalidRequest
+	if err := validateSchedulerSelectionPreviewRequest(input); err != nil {
+		return SchedulerSelectionPreviewObservation{}, err
 	}
 	decisions := append([]PersistedInventoryPlacementV2Decision(nil), input.Placement.Decisions...)
 	sort.Slice(decisions, func(left, right int) bool {
@@ -88,25 +77,8 @@ func SelectSchedulerCandidate(
 	eligible := 0
 	var selectedDeviceID, selectedInstanceID *string
 	for index, decision := range decisions {
-		if !validSessionIdentifier(decision.DeviceID) || !validSessionIdentifier(decision.InstanceID) ||
-			decision.Revision == 0 || decision.Revision > uint64(MaxSafeIntegerMS) ||
-			decision.Generation == 0 || decision.Generation > uint64(MaxSafeIntegerMS) ||
-			decision.HeartbeatSequence == 0 || decision.HeartbeatSequence > uint64(MaxSafeIntegerMS) ||
-			(decision.ReservationState != "none" && decision.ReservationState != "reserved") ||
-			decision.GPUCount < 0 || decision.GPUCount > MaxDevices ||
-			decision.AvailableGPUMemoryBytes > uint64(MaxSafeIntegerMS) ||
-			!decision.OwnerDeclarationUnverified || !decision.DeviceAttributesUnverified ||
-			decision.MatchesRequirements != (len(decision.ExclusionReasons) == 0) {
-			return SchedulerSelectionPreviewObservation{}, errInvalidRequest
-		}
-		for reasonIndex, reason := range decision.ExclusionReasons {
-			if !validToken(reason) || (reasonIndex > 0 && decision.ExclusionReasons[reasonIndex-1] >= reason) {
-				return SchedulerSelectionPreviewObservation{}, errInvalidRequest
-			}
-		}
-		if index > 0 && (decisions[index-1].DeviceID > decision.DeviceID ||
-			decisions[index-1].DeviceID == decision.DeviceID && decisions[index-1].InstanceID >= decision.InstanceID) {
-			return SchedulerSelectionPreviewObservation{}, errInvalidRequest
+		if err := validateSchedulerSelectionDecision(decisions, index); err != nil {
+			return SchedulerSelectionPreviewObservation{}, err
 		}
 		if decision.MatchesRequirements {
 			eligible++
@@ -119,6 +91,62 @@ func SelectSchedulerCandidate(
 	if eligible != input.Placement.EligibleCandidateCount {
 		return SchedulerSelectionPreviewObservation{}, errInvalidRequest
 	}
+	return newSchedulerSelectionPreviewObservation(
+		input, len(decisions), eligible, selectedDeviceID, selectedInstanceID,
+	), nil
+}
+
+func validateSchedulerSelectionPreviewRequest(input SchedulerSelectionPreviewRequest) error {
+	placement := input.Placement
+	if !validOwner(input.Owner) || !validSessionIdentifier(input.ConversationID) ||
+		!validSessionIdentifier(input.RunID) || !validSessionIdentifier(input.AttemptID) ||
+		placement.Owner != input.Owner ||
+		placement.SelectedDeviceID != nil || placement.SelectedInstanceID != nil ||
+		placement.Authority != (PersistedInventoryPlacementBatchAuthority{}) ||
+		placement.SchemaVersion != PersistedInventoryPlacementV2SchemaVersion ||
+		placement.EvaluationMode != PersistedInventoryPlacementV2EvaluationMode ||
+		placement.SourceSchemaVersion != SessionDeviceObservationInventoryV2SchemaVersion ||
+		placement.Notice != PersistedInventoryPlacementV2Notice ||
+		placement.EvaluatedAtMS <= 0 || placement.EvaluatedAtMS > MaxSafeIntegerMS ||
+		len(placement.Decisions) > MaxDevices ||
+		placement.EligibleCandidateCount < 0 || placement.EligibleCandidateCount > len(placement.Decisions) {
+		return errInvalidRequest
+	}
+	return nil
+}
+
+func validateSchedulerSelectionDecision(decisions []PersistedInventoryPlacementV2Decision, index int) error {
+	decision := decisions[index]
+	if !validSessionIdentifier(decision.DeviceID) || !validSessionIdentifier(decision.InstanceID) ||
+		decision.Revision == 0 || decision.Revision > uint64(MaxSafeIntegerMS) ||
+		decision.Generation == 0 || decision.Generation > uint64(MaxSafeIntegerMS) ||
+		decision.HeartbeatSequence == 0 || decision.HeartbeatSequence > uint64(MaxSafeIntegerMS) ||
+		(decision.ReservationState != "none" && decision.ReservationState != "reserved") ||
+		decision.GPUCount < 0 || decision.GPUCount > MaxDevices ||
+		decision.AvailableGPUMemoryBytes > uint64(MaxSafeIntegerMS) ||
+		!decision.OwnerDeclarationUnverified || !decision.DeviceAttributesUnverified ||
+		decision.MatchesRequirements != (len(decision.ExclusionReasons) == 0) {
+		return errInvalidRequest
+	}
+	for reasonIndex, reason := range decision.ExclusionReasons {
+		if !validToken(reason) || (reasonIndex > 0 && decision.ExclusionReasons[reasonIndex-1] >= reason) {
+			return errInvalidRequest
+		}
+	}
+	if index > 0 && (decisions[index-1].DeviceID > decision.DeviceID ||
+		decisions[index-1].DeviceID == decision.DeviceID && decisions[index-1].InstanceID >= decision.InstanceID) {
+		return errInvalidRequest
+	}
+	return nil
+}
+
+func newSchedulerSelectionPreviewObservation(
+	input SchedulerSelectionPreviewRequest,
+	candidateCount int,
+	eligible int,
+	selectedDeviceID *string,
+	selectedInstanceID *string,
+) SchedulerSelectionPreviewObservation {
 	reason := "no_eligible_candidate"
 	available := selectedDeviceID != nil
 	if available {
@@ -130,11 +158,11 @@ func SelectSchedulerCandidate(
 		Owner:          input.Owner, ConversationID: input.ConversationID,
 		RunID: input.RunID, AttemptID: input.AttemptID,
 		EvaluatedAtMS:  input.Placement.EvaluatedAtMS,
-		CandidateCount: len(decisions), EligibleCandidateCount: eligible,
+		CandidateCount: candidateCount, EligibleCandidateCount: eligible,
 		SelectionAvailable: available, SelectionReason: reason,
 		SelectedDeviceID: selectedDeviceID, SelectedInstanceID: selectedInstanceID,
 		PreviewOnly: true, Authority: SchedulerSelectionPreviewAuthority{},
-	}, nil
+	}
 }
 
 // Validate checks an observation before a client renders its proposed target.

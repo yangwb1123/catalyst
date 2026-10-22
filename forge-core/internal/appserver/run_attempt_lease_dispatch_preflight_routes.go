@@ -47,19 +47,8 @@ func serveRunAttemptLeaseDispatchPreflight(w http.ResponseWriter, r *http.Reques
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Run/Attempt/lease preflight request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := runAttemptLeaseDispatchPreflightBinding(w, r, request, conversationID, runID)
 	if !ok {
-		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
-		return
-	}
-	if !samePreflightOwner(request.Owner, owner) || !samePreflightOwner(request.DispatchPlan.Intent.Owner, owner) {
-		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "Run/Attempt/lease preflight owner must match the authenticated principal")
-		return
-	}
-	if request.ConversationID != conversationID || request.RunID != runID ||
-		request.DispatchPlan.Intent.ConversationID != conversationID ||
-		request.DispatchPlan.Intent.RunID != runID {
-		writeConversationError(w, r, http.StatusBadRequest, "invalid_binding", "Run/Attempt/lease preflight identities must match the path")
 		return
 	}
 	observation, err := deviceplacement.ObserveRunAttemptLeaseDispatchPreflight(request)
@@ -72,6 +61,29 @@ func serveRunAttemptLeaseDispatchPreflight(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeConversationJSON(w, r, http.StatusOK, observation)
+}
+
+func runAttemptLeaseDispatchPreflightBinding(
+	w http.ResponseWriter, r *http.Request,
+	request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	conversationID, runID string,
+) (model.Owner, bool) {
+	owner, ok := conversationOwner(r)
+	if !ok {
+		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
+		return model.Owner{}, false
+	}
+	if !samePreflightOwner(request.Owner, owner) || !samePreflightOwner(request.DispatchPlan.Intent.Owner, owner) {
+		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "Run/Attempt/lease preflight owner must match the authenticated principal")
+		return model.Owner{}, false
+	}
+	if request.ConversationID != conversationID || request.RunID != runID ||
+		request.DispatchPlan.Intent.ConversationID != conversationID ||
+		request.DispatchPlan.Intent.RunID != runID {
+		writeConversationError(w, r, http.StatusBadRequest, "invalid_binding", "Run/Attempt/lease preflight identities must match the path")
+		return model.Owner{}, false
+	}
+	return owner, true
 }
 
 func validRunAttemptLeaseDispatchPreflightObservation(

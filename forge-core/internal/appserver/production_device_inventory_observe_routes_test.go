@@ -21,6 +21,23 @@ func TestRunAcceptedObserveActivationMountsReadOnlyDeviceRoutes(t *testing.T) {
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
 
+	config := acceptedObserveRouteConfig(t, issuer, ssoClient)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ready := startActivatedDeviceRouteServer(t, ctx, cancel, config, "accepted observe")
+	request := activatedDeviceRouteRequester(t, ready.Listen, token)
+	assertAcceptedObserveLifecycle(t, request)
+	assertAcceptedObserveInventories(t, request)
+	assertAcceptedObservePlacement(t, request, issuer)
+	assertAcceptedObserveClientViews(t, request)
+	status, body := request(http.MethodPut, lifecycleRegistryCandidatePath, `{"states":[]}`, "")
+	if status != http.StatusNotFound || string(body) != string(notFoundBody) {
+		t.Fatalf("accepted observe lifecycle mutation status=%d body=%q", status, body)
+	}
+}
+
+func acceptedObserveRouteConfig(t *testing.T, issuer string, ssoClient *http.Client) Config {
+	t.Helper()
 	root := privateTestParent(t)
 	stateDir := filepath.Join(root, "app-state-observe-activated")
 	runtimeStateDir := filepath.Join(root, "runtime-state-observe-activated")
@@ -41,7 +58,7 @@ func TestRunAcceptedObserveActivationMountsReadOnlyDeviceRoutes(t *testing.T) {
 	clientInstancePath := writeClientInstanceSessionViewSourceFile(t, owner)
 	activation := acceptedInventoryActivation()
 	activation.Mode = devicefabricgate.ModeObserve
-	config := Config{
+	return Config{
 		ListenAddress:                        "127.0.0.1:0",
 		StateDir:                             stateDir,
 		Build:                                BuildInfo{Version: "test"},
@@ -58,8 +75,10 @@ func TestRunAcceptedObserveActivationMountsReadOnlyDeviceRoutes(t *testing.T) {
 		DeviceInventoryLifecycleRegistryFile: registryPath,
 		DeviceClientInstanceSessionViewFile:  clientInstancePath,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+}
+
+func startActivatedDeviceRouteServer(t *testing.T, ctx context.Context, cancel context.CancelFunc, config Config, label string) Ready {
+	t.Helper()
 	readyChannel := make(chan Ready, 1)
 	result := make(chan error, 1)
 	go func() {
@@ -72,9 +91,9 @@ func TestRunAcceptedObserveActivationMountsReadOnlyDeviceRoutes(t *testing.T) {
 	select {
 	case ready = <-readyChannel:
 	case err := <-result:
-		t.Fatalf("accepted observe server failed before readiness: %v", err)
+		t.Fatalf("%s server failed before readiness: %v", label, err)
 	case <-time.After(5 * time.Second):
-		t.Fatal("accepted observe server did not announce readiness")
+		t.Fatalf("%s server did not announce readiness", label)
 	}
 	t.Cleanup(func() {
 		cancel()
@@ -82,21 +101,30 @@ func TestRunAcceptedObserveActivationMountsReadOnlyDeviceRoutes(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	return ready
+}
 
+type activatedDeviceRouteRequest func(method, path, body, idempotencyKey string) (int, []byte)
+
+func activatedDeviceRouteRequester(t *testing.T, apiURL, token string) activatedDeviceRouteRequest {
+	t.Helper()
 	client := &http.Client{Timeout: 5 * time.Second}
-	request := func(method, path, body string) (int, []byte) {
+	return func(method, path, body, idempotencyKey string) (int, []byte) {
 		t.Helper()
 		var reader io.Reader
 		if body != "" {
 			reader = strings.NewReader(body)
 		}
-		req, err := http.NewRequest(method, ready.Listen+path, reader)
+		req, err := http.NewRequest(method, apiURL+path, reader)
 		if err != nil {
 			t.Fatal(err)
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		if body != "" {
 			req.Header.Set("Content-Type", "application/json")
+		}
+		if idempotencyKey != "" {
+			req.Header.Set("Idempotency-Key", idempotencyKey)
 		}
 		response, err := client.Do(req)
 		if err != nil {
@@ -109,8 +137,11 @@ func TestRunAcceptedObserveActivationMountsReadOnlyDeviceRoutes(t *testing.T) {
 		}
 		return response.StatusCode, payload
 	}
+}
 
-	status, body := request(http.MethodGet, lifecycleRegistryCandidatePath, "")
+func assertAcceptedObserveLifecycle(t *testing.T, request activatedDeviceRouteRequest) {
+	t.Helper()
+	status, body := request(http.MethodGet, lifecycleRegistryCandidatePath, "", "")
 	if status != http.StatusOK {
 		t.Fatalf("accepted observe lifecycle status=%d body=%q", status, body)
 	}
@@ -121,8 +152,11 @@ func TestRunAcceptedObserveActivationMountsReadOnlyDeviceRoutes(t *testing.T) {
 	if lifecycle.Owner.Subject != snaplinkForgeTestUser || len(lifecycle.States) != 1 {
 		t.Fatalf("accepted observe lifecycle=%#v", lifecycle)
 	}
+}
 
-	status, body = request(http.MethodGet, deviceInventoryReadCandidatePath, "")
+func assertAcceptedObserveInventories(t *testing.T, request activatedDeviceRouteRequest) {
+	t.Helper()
+	status, body := request(http.MethodGet, deviceInventoryReadCandidatePath, "", "")
 	if status != http.StatusOK {
 		t.Fatalf("accepted observe v1 status=%d body=%q", status, body)
 	}
@@ -138,7 +172,7 @@ func TestRunAcceptedObserveActivationMountsReadOnlyDeviceRoutes(t *testing.T) {
 		t.Fatalf("accepted observe v1=%#v", inventory)
 	}
 
-	status, body = request(http.MethodGet, deviceInventoryReadCandidateV2Path, "")
+	status, body = request(http.MethodGet, deviceInventoryReadCandidateV2Path, "", "")
 	if status != http.StatusOK {
 		t.Fatalf("accepted observe v2 status=%d body=%q", status, body)
 	}
@@ -153,8 +187,11 @@ func TestRunAcceptedObserveActivationMountsReadOnlyDeviceRoutes(t *testing.T) {
 		inventoryV2.ExecutionAuthorized || inventoryV2.ReservationCreated || inventoryV2.DispatchPerformed {
 		t.Fatalf("accepted observe v2=%#v", inventoryV2)
 	}
+}
 
-	status, body = request(http.MethodPost, devicePlacementRegistryCandidatePath, registryPlacementRequirementsBody(t))
+func assertAcceptedObservePlacement(t *testing.T, request activatedDeviceRouteRequest, issuer string) {
+	t.Helper()
+	status, body := request(http.MethodPost, devicePlacementRegistryCandidatePath, registryPlacementRequirementsBody(t), "")
 	if status != http.StatusOK {
 		t.Fatalf("accepted observe placement status=%d body=%q", status, body)
 	}
@@ -170,8 +207,11 @@ func TestRunAcceptedObserveActivationMountsReadOnlyDeviceRoutes(t *testing.T) {
 		placement.Authority != (deviceplacement.PersistedInventoryPlacementBatchAuthority{}) {
 		t.Fatalf("accepted observe placement=%#v", placement)
 	}
+}
 
-	status, body = request(http.MethodGet, clientInstanceSessionViewCandidatePath, "")
+func assertAcceptedObserveClientViews(t *testing.T, request activatedDeviceRouteRequest) {
+	t.Helper()
+	status, body := request(http.MethodGet, clientInstanceSessionViewCandidatePath, "", "")
 	if status != http.StatusOK {
 		t.Fatalf("accepted observe client-instance session status=%d body=%q", status, body)
 	}
@@ -183,7 +223,7 @@ func TestRunAcceptedObserveActivationMountsReadOnlyDeviceRoutes(t *testing.T) {
 		t.Fatalf("accepted observe client-instance session=%#v err=%v", sessionView, err)
 	}
 
-	status, body = request(http.MethodGet, clientInstanceResourceViewCandidatePath, "")
+	status, body = request(http.MethodGet, clientInstanceResourceViewCandidatePath, "", "")
 	if status != http.StatusOK {
 		t.Fatalf("accepted observe client-instance resource status=%d body=%q", status, body)
 	}
@@ -193,10 +233,5 @@ func TestRunAcceptedObserveActivationMountsReadOnlyDeviceRoutes(t *testing.T) {
 	}
 	if err := resourceView.Validate(); err != nil || len(resourceView.Instances) != 5 || len(resourceView.Devices) != 1 || !resourceView.ReadOnly || resourceView.Authority != (deviceplacement.ClientInstanceResourceViewAuthority{}) {
 		t.Fatalf("accepted observe client-instance resource=%#v err=%v", resourceView, err)
-	}
-
-	status, body = request(http.MethodPut, lifecycleRegistryCandidatePath, `{"states":[]}`)
-	if status != http.StatusNotFound || string(body) != string(notFoundBody) {
-		t.Fatalf("accepted observe lifecycle mutation status=%d body=%q", status, body)
 	}
 }

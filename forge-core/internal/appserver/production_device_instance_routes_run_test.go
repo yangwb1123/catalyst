@@ -22,61 +22,10 @@ func TestRunConfiguredServerKeepsDeviceAndClientInstanceCandidatesClosed(t *test
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
 
-	root := privateTestParent(t)
-	stateDir := filepath.Join(root, "app-state")
-	runtimeStateDir := filepath.Join(root, "runtime-state")
-	if err := os.Mkdir(runtimeStateDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	runtimeExecutable := filepath.Join(root, "forge-runtime")
-	if err := os.WriteFile(runtimeExecutable, []byte("test runtime"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	config := Config{
-		ListenAddress:       "127.0.0.1:0",
-		StateDir:            stateDir,
-		Build:               BuildInfo{Version: "test"},
-		RuntimeExecutable:   runtimeExecutable,
-		RuntimeStateDir:     runtimeStateDir,
-		SnaplinkIssuer:      issuer,
-		SnaplinkAudience:    snaplinkForgeTestAudience,
-		SnaplinkJWKSURL:     issuer + "/.well-known/jwks.json",
-		ExpectedTenantID:    snaplinkForgeTestTenant,
-		ExpectedSubjectID:   snaplinkForgeTestUser,
-		JWKSHTTPClient:      ssoClient,
-		JWKSRefreshInterval: 24 * time.Hour,
-	}
+	config := closedProductionCandidateConfig(t, issuer, ssoClient)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	readyChannel := make(chan Ready, 1)
-	result := make(chan error, 1)
-	resultConsumed := false
-	go func() {
-		result <- Run(ctx, config, func(ready Ready) error {
-			readyChannel <- ready
-			return nil
-		})
-	}()
-	var ready Ready
-	select {
-	case ready = <-readyChannel:
-	case err := <-result:
-		resultConsumed = true
-		t.Fatalf("configured server failed before readiness: %v", err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("configured server did not announce readiness")
-	}
-	client := &http.Client{Timeout: 5 * time.Second}
-	t.Cleanup(func() {
-		cancel()
-		if resultConsumed {
-			return
-		}
-		if err := waitResult(t, result); err != nil {
-			t.Error(err)
-		}
-	})
+	ready, client := startClosedProductionCandidateServer(t, ctx, cancel, config)
 
 	tests := []struct {
 		name, method, path string
@@ -111,4 +60,65 @@ func TestRunConfiguredServerKeepsDeviceAndClientInstanceCandidatesClosed(t *test
 			assertContractHeaders(t, response.Header, len(notFoundBody), "")
 		})
 	}
+}
+
+func closedProductionCandidateConfig(t *testing.T, issuer string, ssoClient *http.Client) Config {
+	t.Helper()
+	root := privateTestParent(t)
+	stateDir := filepath.Join(root, "app-state")
+	runtimeStateDir := filepath.Join(root, "runtime-state")
+	if err := os.Mkdir(runtimeStateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runtimeExecutable := filepath.Join(root, "forge-runtime")
+	if err := os.WriteFile(runtimeExecutable, []byte("test runtime"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return Config{
+		ListenAddress:       "127.0.0.1:0",
+		StateDir:            stateDir,
+		Build:               BuildInfo{Version: "test"},
+		RuntimeExecutable:   runtimeExecutable,
+		RuntimeStateDir:     runtimeStateDir,
+		SnaplinkIssuer:      issuer,
+		SnaplinkAudience:    snaplinkForgeTestAudience,
+		SnaplinkJWKSURL:     issuer + "/.well-known/jwks.json",
+		ExpectedTenantID:    snaplinkForgeTestTenant,
+		ExpectedSubjectID:   snaplinkForgeTestUser,
+		JWKSHTTPClient:      ssoClient,
+		JWKSRefreshInterval: 24 * time.Hour,
+	}
+}
+
+func startClosedProductionCandidateServer(t *testing.T, ctx context.Context, cancel context.CancelFunc, config Config) (Ready, *http.Client) {
+	t.Helper()
+	readyChannel := make(chan Ready, 1)
+	result := make(chan error, 1)
+	resultConsumed := false
+	go func() {
+		result <- Run(ctx, config, func(ready Ready) error {
+			readyChannel <- ready
+			return nil
+		})
+	}()
+	var ready Ready
+	select {
+	case ready = <-readyChannel:
+	case err := <-result:
+		resultConsumed = true
+		t.Fatalf("configured server failed before readiness: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("configured server did not announce readiness")
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	t.Cleanup(func() {
+		cancel()
+		if resultConsumed {
+			return
+		}
+		if err := waitResult(t, result); err != nil {
+			t.Error(err)
+		}
+	})
+	return ready, client
 }

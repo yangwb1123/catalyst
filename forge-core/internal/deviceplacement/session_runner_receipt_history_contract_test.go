@@ -51,12 +51,7 @@ func TestSessionRunnerReceiptHistoryContractFixture(t *testing.T) {
 
 func TestSessionRunnerReceiptHistoryRejectsWireAndLifecycleDrift(t *testing.T) {
 	encoded := readSessionRunnerReceiptHistoryFixture(t)
-	mutations := map[string][]byte{
-		"unknown root field":   append(bytes.TrimSuffix(bytes.TrimSpace(encoded), []byte("}")), []byte(`,"unexpected":true}`)...),
-		"duplicate root field": append(bytes.TrimSuffix(bytes.TrimSpace(encoded), []byte("}")), []byte(`,"schema_version":"forge.session-runner-receipt-history/v1"}`)...),
-		"trailing value":       append(bytes.TrimSpace(encoded), []byte(" {}")...),
-	}
-	for name, mutation := range mutations {
+	for name, mutation := range sessionRunnerReceiptHistoryWireDriftMutations(encoded) {
 		t.Run(name, func(t *testing.T) {
 			if _, err := decodeSessionRunnerReceiptHistory(mutation); err == nil {
 				t.Fatal("wire drift was accepted")
@@ -68,7 +63,28 @@ func TestSessionRunnerReceiptHistoryRejectsWireAndLifecycleDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, mutate := range map[string]func(*SessionRunnerReceiptHistoryObservation){
+	for name, mutate := range sessionRunnerReceiptHistoryLifecycleMutations() {
+		t.Run(name, func(t *testing.T) {
+			candidate := base
+			candidate.Receipts = append([]SessionRunnerReceiptObservation(nil), base.Receipts...)
+			mutate(&candidate)
+			if err := candidate.Validate(); err == nil {
+				t.Fatal("history drift was accepted")
+			}
+		})
+	}
+}
+
+func sessionRunnerReceiptHistoryWireDriftMutations(encoded []byte) map[string][]byte {
+	return map[string][]byte{
+		"unknown root field":   append(bytes.TrimSuffix(bytes.TrimSpace(encoded), []byte("}")), []byte(`,"unexpected":true}`)...),
+		"duplicate root field": append(bytes.TrimSuffix(bytes.TrimSpace(encoded), []byte("}")), []byte(`,"schema_version":"forge.session-runner-receipt-history/v1"}`)...),
+		"trailing value":       append(bytes.TrimSpace(encoded), []byte(" {}")...),
+	}
+}
+
+func sessionRunnerReceiptHistoryLifecycleMutations() map[string]func(*SessionRunnerReceiptHistoryObservation) {
+	return map[string]func(*SessionRunnerReceiptHistoryObservation){
 		"duplicate attempt": func(value *SessionRunnerReceiptHistoryObservation) {
 			value.Receipts[1].ReceiptObservation.AttemptID = value.Receipts[0].ReceiptObservation.AttemptID
 		},
@@ -92,15 +108,6 @@ func TestSessionRunnerReceiptHistoryRejectsWireAndLifecycleDrift(t *testing.T) {
 		"authority": func(value *SessionRunnerReceiptHistoryObservation) {
 			value.Authority.ReceiptPersisted = true
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			candidate := base
-			candidate.Receipts = append([]SessionRunnerReceiptObservation(nil), base.Receipts...)
-			mutate(&candidate)
-			if err := candidate.Validate(); err == nil {
-				t.Fatal("history drift was accepted")
-			}
-		})
 	}
 }
 

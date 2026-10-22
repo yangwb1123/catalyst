@@ -86,27 +86,7 @@ func runForgeRuntimeClientInstanceCLIPromptAfterRefreshE2EWithToken(
 		clientInstanceLiveRefreshRowsForConversations("004", conversationID, conversationID+"-other"),
 	)
 
-	sessionOutput, sessionStderr, err := runForgeRuntimeCLI(
-		t, executable, apiURL, accessToken, t.TempDir(),
-		"--json", "remote", "sessions", "list", "--instance", "client-cli-live-004",
-	)
-	if err != nil {
-		t.Fatalf("live client-instance CLI Prompt session read failed: stderr=%q stdout=%q err=%v", sessionStderr, sessionOutput, err)
-	}
-	var sessions model.OwnedConversationPage
-	if err := json.Unmarshal([]byte(sessionOutput), &sessions); err != nil {
-		t.Fatalf("decode live client-instance CLI Prompt sessions: %v stdout=%q", err, sessionOutput)
-	}
-	var expectedVersion uint64
-	for _, entry := range sessions.Conversations {
-		if entry.Conversation.ID == conversationID {
-			expectedVersion = entry.AggregateVersion
-			break
-		}
-	}
-	if expectedVersion == 0 {
-		t.Fatalf("live client-instance CLI Prompt session page omitted %q: %#v", conversationID, sessions)
-	}
+	expectedVersion := clientInstanceRefreshPromptVersion(t, executable, apiURL, accessToken, conversationID)
 	promptOutput, promptStderr, err := runForgeRuntimeCLI(
 		t, executable, apiURL, accessToken, t.TempDir(),
 		"--json", "--idempotency-key", "accepted-production-live-cli-prompt",
@@ -129,6 +109,32 @@ func runForgeRuntimeClientInstanceCLIPromptAfterRefreshE2EWithToken(
 		!promptPageContains(history, prompt) {
 		t.Fatalf("live client-instance CLI Prompt history=%#v stdout=%q decode=%v", history, historyOutput, err)
 	}
+}
+
+func clientInstanceRefreshPromptVersion(t *testing.T, executable, apiURL, accessToken, conversationID string) uint64 {
+	t.Helper()
+	sessionOutput, sessionStderr, err := runForgeRuntimeCLI(
+		t, executable, apiURL, accessToken, t.TempDir(),
+		"--json", "remote", "sessions", "list", "--instance", "client-cli-live-004",
+	)
+	if err != nil {
+		t.Fatalf("live client-instance CLI Prompt session read failed: stderr=%q stdout=%q err=%v", sessionStderr, sessionOutput, err)
+	}
+	var sessions model.OwnedConversationPage
+	if err := json.Unmarshal([]byte(sessionOutput), &sessions); err != nil {
+		t.Fatalf("decode live client-instance CLI Prompt sessions: %v stdout=%q", err, sessionOutput)
+	}
+	var expectedVersion uint64
+	for _, entry := range sessions.Conversations {
+		if entry.Conversation.ID == conversationID {
+			expectedVersion = entry.AggregateVersion
+			break
+		}
+	}
+	if expectedVersion == 0 {
+		t.Fatalf("live client-instance CLI Prompt session page omitted %q: %#v", conversationID, sessions)
+	}
+	return expectedVersion
 }
 
 func lifecycleRegistrySourceStateRevision(

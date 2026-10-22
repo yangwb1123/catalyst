@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/executionprofile"
 )
 
@@ -113,6 +114,27 @@ func TestPendingIntentHTTPUsesJSONSafeNumericBoundaries(t *testing.T) {
 func TestPendingIntentHTTPRejectsUnsafeBackendResponses(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	const maximum = uint64(9_007_199_254_740_991)
+	assertUnsafePendingIntentPages(t, identity, authenticator, maximum)
+	profiles, unsafeSubmission := unsafePendingIntentSubmission(t, maximum)
+	submissionBackend := &pendingIntentHTTPBackend{
+		fakeConversationBackend: fakeConversationBackend{projectIdentity: model.OwnedProjectConversationIdentity{
+			ConversationID: "conversation-1", ProjectID: "project-1",
+		}},
+		submission: unsafeSubmission,
+	}
+	submissionHandler := authenticator.Handler(newConversationRoutesWithInertExecutionAPI(submissionBackend, profiles))
+	submissionResponse := requestConversationAPI(t, submissionHandler, identity, http.MethodPost,
+		conversationCollectionPath+"/conversation-1/run-intents",
+		"forge:conversations:write", "application/json", "pending-unsafe-response",
+		`{"content":"prompt","expected_version":1}`)
+	if submissionResponse.Code != http.StatusBadGateway || !strings.Contains(submissionResponse.Body.String(), "conversation_service_error") {
+		t.Fatalf("unsafe pending intent submission status=%d body=%q", submissionResponse.Code, submissionResponse.Body.String())
+	}
+	assertPendingIntentVersionDrift(t, identity, authenticator, profiles, unsafeSubmission)
+}
+
+func assertUnsafePendingIntentPages(t *testing.T, identity *conversationTestIdentity, authenticator *authn.Authenticator, maximum uint64) {
+	t.Helper()
 	unsafePage := &intentmodel.OwnedPendingRunIntentPage{
 		ConversationID: "conversation-1",
 		Intents: []intentmodel.PendingRunIntent{{
@@ -147,7 +169,10 @@ func TestPendingIntentHTTPRejectsUnsafeBackendResponses(t *testing.T) {
 	if timelineResponse.Code != http.StatusBadGateway || !strings.Contains(timelineResponse.Body.String(), "conversation_service_error") {
 		t.Fatalf("unsafe pending intent timeline status=%d body=%q", timelineResponse.Code, timelineResponse.Body.String())
 	}
+}
 
+func unsafePendingIntentSubmission(t *testing.T, maximum uint64) (*executionprofile.Catalog, *intentmodel.PendingRunIntentSubmissionResult) {
+	t.Helper()
 	var digest [32]byte
 	profiles, err := executionprofile.New([]executionprofile.Binding{{
 		ProjectID: "project-1",
@@ -170,21 +195,11 @@ func TestPendingIntentHTTPRejectsUnsafeBackendResponses(t *testing.T) {
 			EventID: "event-1", Sequence: 1, EmittedAtMS: maximum, Type: "submitted",
 		},
 	}
-	submissionBackend := &pendingIntentHTTPBackend{
-		fakeConversationBackend: fakeConversationBackend{projectIdentity: model.OwnedProjectConversationIdentity{
-			ConversationID: "conversation-1", ProjectID: "project-1",
-		}},
-		submission: unsafeSubmission,
-	}
-	submissionHandler := authenticator.Handler(newConversationRoutesWithInertExecutionAPI(submissionBackend, profiles))
-	submissionResponse := requestConversationAPI(t, submissionHandler, identity, http.MethodPost,
-		conversationCollectionPath+"/conversation-1/run-intents",
-		"forge:conversations:write", "application/json", "pending-unsafe-response",
-		`{"content":"prompt","expected_version":1}`)
-	if submissionResponse.Code != http.StatusBadGateway || !strings.Contains(submissionResponse.Body.String(), "conversation_service_error") {
-		t.Fatalf("unsafe pending intent submission status=%d body=%q", submissionResponse.Code, submissionResponse.Body.String())
-	}
+	return profiles, unsafeSubmission
+}
 
+func assertPendingIntentVersionDrift(t *testing.T, identity *conversationTestIdentity, authenticator *authn.Authenticator, profiles *executionprofile.Catalog, unsafeSubmission *intentmodel.PendingRunIntentSubmissionResult) {
+	t.Helper()
 	versionDriftSubmission := *unsafeSubmission
 	versionDriftSubmission.Prompt.CreatedAtMS = 20
 	versionDriftSubmission.Intent.SubmittedAtMS = 20

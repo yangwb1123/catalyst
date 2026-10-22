@@ -47,6 +47,11 @@ func TestRunAttemptLeaseDispatchPreflightCandidateBindsOwnerAndPath(t *testing.T
 	}
 	assertContractHeaders(t, response.Header(), response.Body.Len(), "")
 
+	assertRunAttemptPreflightBindingRejections(t, routes, identity, path, body)
+}
+
+func assertRunAttemptPreflightBindingRejections(t *testing.T, routes http.Handler, identity *conversationTestIdentity, path string, body []byte) {
+	t.Helper()
 	foreign := requestConversationAPIAs(t, routes, identity, http.MethodPost, path,
 		"forge:conversations:read", "account-foreign", "tenant-slate", "application/json", "", string(body))
 	if foreign.Code != http.StatusForbidden {
