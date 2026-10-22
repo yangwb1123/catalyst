@@ -160,7 +160,6 @@ fn shared_gpu_policy_fixture_matches_offline_go_projection() {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
 fn shared_session_placement_fixture_binds_run_without_authority() {
     let fixture: SessionFixture = serde_json::from_str(SESSION_FIXTURE).unwrap();
     assert_eq!(
@@ -168,6 +167,13 @@ fn shared_session_placement_fixture_binds_run_without_authority() {
         "forgeos.session-placement-observation-contract/v1"
     );
     assert_eq!(fixture.placement.owner.tenant_id, fixture.owner.tenant_id);
+    let observation = build_session_observation(&fixture);
+    assert_session_envelope(&observation, &fixture);
+    assert_session_authority(&observation, &fixture.expected.authority);
+    assert_session_decisions(&observation, &fixture.expected.decisions);
+}
+
+fn build_session_observation(fixture: &SessionFixture) -> SessionPlacementObservation {
     let requirements = build_requirements(&fixture.placement.requirements);
     let candidates = fixture
         .placement
@@ -182,8 +188,8 @@ fn shared_session_placement_fixture_binds_run_without_authority() {
         subject: fixture.owner.subject.clone(),
         tenant_id: TenantId::parse(fixture.owner.tenant_id.clone()).unwrap(),
     };
-    let observation = observe_session_placement(SessionPlacementObservationRequest {
-        owner: owner.clone(),
+    observe_session_placement(SessionPlacementObservationRequest {
+        owner,
         placement_owner: SessionPlacementOwner {
             issuer: fixture.placement.owner.issuer.clone(),
             subject: fixture.placement.owner.subject.clone(),
@@ -198,8 +204,10 @@ fn shared_session_placement_fixture_binds_run_without_authority() {
         evaluated_at_ms: fixture.placement.evaluated_at_ms,
         candidates,
     })
-    .unwrap();
+    .unwrap()
+}
 
+fn assert_session_envelope(observation: &SessionPlacementObservation, fixture: &SessionFixture) {
     assert_eq!(
         observation.schema_version,
         SESSION_PLACEMENT_OBSERVATION_SCHEMA_VERSION
@@ -236,15 +244,21 @@ fn shared_session_placement_fixture_binds_run_without_authority() {
         observation.selected_instance_id,
         fixture.expected.selected_instance_id
     );
+}
+
+fn assert_session_authority(
+    observation: &SessionPlacementObservation,
+    expected: &SessionAuthorityFixture,
+) {
     assert_eq!(
         observation.authority,
         SessionPlacementAuthority {
-            identity_verified: fixture.expected.authority.identity_verified,
-            heartbeat_persisted: fixture.expected.authority.heartbeat_persisted,
-            inventory_authoritative: fixture.expected.authority.inventory_authoritative,
-            reservation_created: fixture.expected.authority.reservation_created,
-            execution_authorized: fixture.expected.authority.execution_authorized,
-            dispatch_performed: fixture.expected.authority.dispatch_performed,
+            identity_verified: expected.identity_verified,
+            heartbeat_persisted: expected.heartbeat_persisted,
+            inventory_authoritative: expected.inventory_authoritative,
+            reservation_created: expected.reservation_created,
+            execution_authorized: expected.execution_authorized,
+            dispatch_performed: expected.dispatch_performed,
         }
     );
     assert!(
@@ -255,15 +269,14 @@ fn shared_session_placement_fixture_binds_run_without_authority() {
             && !observation.authority.execution_authorized
             && !observation.authority.dispatch_performed
     );
-    assert_eq!(
-        observation.decisions.len(),
-        fixture.expected.decisions.len()
-    );
-    for (actual, expected) in observation
-        .decisions
-        .iter()
-        .zip(&fixture.expected.decisions)
-    {
+}
+
+fn assert_session_decisions(
+    observation: &SessionPlacementObservation,
+    expected: &[SessionDecisionFixture],
+) {
+    assert_eq!(observation.decisions.len(), expected.len());
+    for (actual, expected) in observation.decisions.iter().zip(expected) {
         assert_eq!(actual.device_id, expected.device_id);
         assert_eq!(actual.instance_id, expected.instance_id);
         assert_eq!(actual.matches_requirements, expected.matches_requirements);

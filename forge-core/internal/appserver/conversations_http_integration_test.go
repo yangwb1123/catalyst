@@ -35,12 +35,7 @@ func TestConversationHTTPToRustRPCWhenConfigured(t *testing.T) {
 	if err := os.Mkdir(appState, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	client, err := runtimebridge.New(runtimebridge.Config{
-		Executable: executable, AppServerStateDir: appState, RuntimeStateDir: runtimeState,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := newConversationIntegrationBridge(t, executable, appState, runtimeState)
 	identity, auth := newConversationTestIdentity(t)
 	handler := auth.Handler(newConversationRoutes(client))
 	created := createIntegrationConversations(t, handler, identity, projectPath, projectID, groupID)
@@ -54,12 +49,7 @@ func TestConversationHTTPToRustRPCWhenConfigured(t *testing.T) {
 	// Construct a new bridge and HTTP route over the same durable state. Each
 	// bridge call launches a fresh Runtime process; replaying through this new
 	// route proves the persisted receipt remains stable across bridge objects.
-	restartedClient, err := runtimebridge.New(runtimebridge.Config{
-		Executable: executable, AppServerStateDir: appState, RuntimeStateDir: runtimeState,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	restartedClient := newConversationIntegrationBridge(t, executable, appState, runtimeState)
 	restartedHandler := auth.Handler(newConversationRoutes(restartedClient))
 	assertIntegrationPromptReplayAndConflicts(
 		t, restartedHandler, identity,
@@ -70,6 +60,17 @@ func TestConversationHTTPToRustRPCWhenConfigured(t *testing.T) {
 	restartedHistory := assertIntegrationPromptHistory(t, restartedHandler, identity, conversation.ID, promptID)
 	assertIntegrationChangeFeed(t, restartedHandler, identity, conversation.ID, restartedHistory)
 	assertIntegrationOwnerList(t, restartedHandler, identity, created, projectPath)
+}
+
+func newConversationIntegrationBridge(t *testing.T, executable, appState, runtimeState string) *runtimebridge.Client {
+	t.Helper()
+	client, err := runtimebridge.New(runtimebridge.Config{
+		Executable: executable, AppServerStateDir: appState, RuntimeStateDir: runtimeState,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
 }
 
 func createIntegrationConversations(
@@ -254,6 +255,11 @@ func assertIntegrationChangeFeed(
 		t.Fatalf("first change does not identify the created conversation: %#v", changes.Changes[0])
 	}
 	owner := model.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	assertIntegrationPromptAuditProjections(t, owner, conversationID, history, changes)
+}
+
+func assertIntegrationPromptAuditProjections(t *testing.T, owner model.Owner, conversationID string, history model.ConversationPromptPage, changes model.OwnedConversationChangePage) {
+	t.Helper()
 	promptsByID := make(map[string]model.ConversationPrompt, len(history.Prompts))
 	for _, prompt := range history.Prompts {
 		if _, exists := promptsByID[prompt.ID]; exists {
@@ -283,25 +289,7 @@ func assertIntegrationChangeFeed(
 			t.Fatalf("exact Prompt retry produced a second committed change for %q", change.EntityID)
 		}
 		projectedPromptIDs[change.EntityID] = struct{}{}
-		encoded, err := json.Marshal(event)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, privateValue := range []string{
-			"run the bounded task", "follow-up storage only", "cross-process-prompt-1",
-			"cross-process-prompt-2", "access_token", `"content"`, `"token"`,
-		} {
-			if strings.Contains(string(encoded), privateValue) {
-				t.Fatalf("audit projection leaked %q: %s", privateValue, encoded)
-			}
-		}
-		if event.Actor.ID == owner.Subject || len(event.Actor.ID) != 64 || event.Actor.Type != "user" ||
-			event.TenantID != owner.TenantID ||
-			event.AggregateID != conversationID || event.OperationID != change.EntityID ||
-			event.AggregateVersion != int64(change.AggregateVersion) ||
-			event.EventID == "" || event.EventID != event.IdempotencyKey || event.Payload.ContentIncluded {
-			t.Fatalf("projection did not preserve only verified, minimized change metadata: %#v", event)
-		}
+		assertIntegrationPromptAuditMetadata(t, owner, conversationID, change, event)
 		projectedPromptCount++
 	}
 	if projectedPromptCount != 2 {
@@ -309,6 +297,29 @@ func assertIntegrationChangeFeed(
 	}
 	if len(projectedPromptIDs) != len(promptsByID) {
 		t.Fatalf("committed Prompt/change cardinality=%d, want %d", len(projectedPromptIDs), len(promptsByID))
+	}
+}
+
+func assertIntegrationPromptAuditMetadata(t *testing.T, owner model.Owner, conversationID string, change model.Change, event auditprojection.PromptAccepted) {
+	t.Helper()
+	encoded, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, privateValue := range []string{
+		"run the bounded task", "follow-up storage only", "cross-process-prompt-1",
+		"cross-process-prompt-2", "access_token", `"content"`, `"token"`,
+	} {
+		if strings.Contains(string(encoded), privateValue) {
+			t.Fatalf("audit projection leaked %q: %s", privateValue, encoded)
+		}
+	}
+	if event.Actor.ID == owner.Subject || len(event.Actor.ID) != 64 || event.Actor.Type != "user" ||
+		event.TenantID != owner.TenantID ||
+		event.AggregateID != conversationID || event.OperationID != change.EntityID ||
+		event.AggregateVersion != int64(change.AggregateVersion) ||
+		event.EventID == "" || event.EventID != event.IdempotencyKey || event.Payload.ContentIncluded {
+		t.Fatalf("projection did not preserve only verified, minimized change metadata: %#v", event)
 	}
 }
 

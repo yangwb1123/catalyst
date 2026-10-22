@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use super::super::model::DeviceId;
 use super::{DevicePlacementCandidate, SessionPlacementAuthority, SessionPlacementObservation};
 
 pub const DEVICE_RESOURCE_SUMMARY_SCHEMA_VERSION: &str = "forge.device-resource-summary/v1";
@@ -69,7 +70,6 @@ impl std::error::Error for DeviceResourceSummaryError {}
 /// Aggregates caller-declared resources and placement eligibility in stable
 /// device/instance order without selection, reservation, authorization, or
 /// dispatch.
-#[allow(clippy::too_many_lines)]
 ///
 /// # Errors
 ///
@@ -78,12 +78,44 @@ impl std::error::Error for DeviceResourceSummaryError {}
 pub fn observe_device_resource_summary(
     input: DeviceResourceSummaryRequest,
 ) -> Result<DeviceResourceSummary, DeviceResourceSummaryError> {
+    let by_device = index_inventory(&input)?;
+    let (eligible_devices, eligible_instances) = validate_decisions(&input, &by_device)?;
+    let totals = aggregate_capabilities(&input.inventory)?;
+    let count = input.inventory.len();
+    Ok(DeviceResourceSummary {
+        schema_version: DEVICE_RESOURCE_SUMMARY_SCHEMA_VERSION,
+        evaluation_mode: EVALUATION_MODE,
+        owner: input.owner,
+        conversation_id: input.placement.conversation_id,
+        run_id: input.placement.run_id,
+        evaluated_at_ms: input.placement.evaluated_at_ms,
+        owner_declaration_unverified: true,
+        inventory_declarations_unverified: true,
+        placement_declaration_unverified: true,
+        notice: DEVICE_RESOURCE_SUMMARY_NOTICE,
+        device_count: count,
+        runner_instance_count: count,
+        available_cpu_cores: totals.cpu_cores,
+        available_memory_bytes: totals.memory_bytes,
+        available_storage_bytes: totals.storage_bytes,
+        available_gpu_count: totals.gpu_count,
+        available_gpu_memory_bytes: totals.gpu_memory_bytes,
+        eligible_device_count: eligible_devices,
+        eligible_instance_count: eligible_instances,
+        selected_device_id: None,
+        selected_instance_id: None,
+        authority: SessionPlacementAuthority::default(),
+    })
+}
+
+fn index_inventory<'a>(
+    input: &'a DeviceResourceSummaryRequest,
+) -> Result<HashMap<DeviceId, &'a DevicePlacementCandidate>, DeviceResourceSummaryError> {
     if input.inventory.len() > MAX_RESOURCE_SUMMARY_DECLARATIONS
         || !valid_placement(&input.placement, &input.owner)
     {
         return Err(DeviceResourceSummaryError::InvalidBinding);
     }
-
     let mut by_device = HashMap::with_capacity(input.inventory.len());
     let mut instance_ids = HashSet::with_capacity(input.inventory.len());
     for candidate in &input.inventory {
@@ -99,7 +131,13 @@ pub fn observe_device_resource_summary(
     if input.placement.decisions.len() != input.inventory.len() {
         return Err(DeviceResourceSummaryError::InvalidBinding);
     }
+    Ok(by_device)
+}
 
+fn validate_decisions(
+    input: &DeviceResourceSummaryRequest,
+    by_device: &HashMap<DeviceId, &DevicePlacementCandidate>,
+) -> Result<(usize, usize), DeviceResourceSummaryError> {
     let mut decisions = input.placement.decisions.clone();
     decisions.sort_by(|left, right| {
         left.device_id
@@ -130,57 +168,43 @@ pub fn observe_device_resource_summary(
             eligible_instances += 1;
         }
     }
+    Ok((eligible_devices, eligible_instances))
+}
 
-    let mut available_cpu_cores = 0;
-    let mut available_memory_bytes = 0;
-    let mut available_storage_bytes = 0;
-    let mut available_gpu_count = 0;
-    let mut available_gpu_memory_bytes = 0;
-    for candidate in &input.inventory {
+struct ResourceTotals {
+    cpu_cores: u64,
+    memory_bytes: u64,
+    storage_bytes: u64,
+    gpu_count: usize,
+    gpu_memory_bytes: u64,
+}
+
+fn aggregate_capabilities(
+    inventory: &[DevicePlacementCandidate],
+) -> Result<ResourceTotals, DeviceResourceSummaryError> {
+    let mut totals = ResourceTotals {
+        cpu_cores: 0,
+        memory_bytes: 0,
+        storage_bytes: 0,
+        gpu_count: 0,
+        gpu_memory_bytes: 0,
+    };
+    for candidate in inventory {
         let capabilities = candidate.instance().capabilities();
-        available_cpu_cores = checked_add(
-            available_cpu_cores,
+        totals.cpu_cores = checked_add(
+            totals.cpu_cores,
             u64::from(capabilities.available_cpu_cores()),
         )?;
-        available_memory_bytes = checked_add(
-            available_memory_bytes,
-            capabilities.available_memory_bytes(),
-        )?;
-        available_storage_bytes = checked_add(
-            available_storage_bytes,
-            capabilities.available_storage_bytes(),
-        )?;
+        totals.memory_bytes =
+            checked_add(totals.memory_bytes, capabilities.available_memory_bytes())?;
+        totals.storage_bytes =
+            checked_add(totals.storage_bytes, capabilities.available_storage_bytes())?;
         for gpu in capabilities.gpus() {
-            available_gpu_count += 1;
-            available_gpu_memory_bytes =
-                checked_add(available_gpu_memory_bytes, gpu.memory_bytes())?;
+            totals.gpu_count += 1;
+            totals.gpu_memory_bytes = checked_add(totals.gpu_memory_bytes, gpu.memory_bytes())?;
         }
     }
-    let count = input.inventory.len();
-    Ok(DeviceResourceSummary {
-        schema_version: DEVICE_RESOURCE_SUMMARY_SCHEMA_VERSION,
-        evaluation_mode: EVALUATION_MODE,
-        owner: input.owner,
-        conversation_id: input.placement.conversation_id,
-        run_id: input.placement.run_id,
-        evaluated_at_ms: input.placement.evaluated_at_ms,
-        owner_declaration_unverified: true,
-        inventory_declarations_unverified: true,
-        placement_declaration_unverified: true,
-        notice: DEVICE_RESOURCE_SUMMARY_NOTICE,
-        device_count: count,
-        runner_instance_count: count,
-        available_cpu_cores,
-        available_memory_bytes,
-        available_storage_bytes,
-        available_gpu_count,
-        available_gpu_memory_bytes,
-        eligible_device_count: eligible_devices,
-        eligible_instance_count: eligible_instances,
-        selected_device_id: None,
-        selected_instance_id: None,
-        authority: SessionPlacementAuthority::default(),
-    })
+    Ok(totals)
 }
 
 fn valid_placement(

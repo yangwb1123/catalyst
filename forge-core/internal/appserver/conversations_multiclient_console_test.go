@@ -28,6 +28,24 @@ func runForgeConsoleLiveAPITest(
 	)
 }
 
+type forgeConsoleLiveAPIInput struct {
+	APIURL                       string          `json:"api_url"`
+	AccessToken                  string          `json:"access_token"`
+	ConversationID               string          `json:"conversation_id"`
+	ExpectedVersion              int             `json:"expected_version"`
+	IdempotencyKey               string          `json:"idempotency_key"`
+	Prompt                       string          `json:"prompt"`
+	WidgetPrompt                 string          `json:"widget_prompt"`
+	ExistingPrompt               string          `json:"existing_prompt"`
+	AfterCursor                  int             `json:"after_cursor"`
+	PlacementRequest             json.RawMessage `json:"placement_request"`
+	PendingIntentID              string          `json:"pending_intent_id,omitempty"`
+	PendingIntentPrompt          string          `json:"pending_intent_prompt,omitempty"`
+	PendingIntentExpectedVersion int             `json:"pending_intent_expected_version,omitempty"`
+	PendingIntentKey             string          `json:"pending_intent_key,omitempty"`
+	PendingIntentFresh           bool            `json:"pending_intent_fresh,omitempty"`
+}
+
 func runForgeConsoleLiveAPITestWithToken(
 	t *testing.T,
 	recorder *conversationHTTPRecorder,
@@ -37,6 +55,44 @@ func runForgeConsoleLiveAPITestWithToken(
 	afterCursor int, idempotencyKey string, placementRequest string,
 	pendingIntentID string, pendingIntentFresh bool,
 ) {
+	t.Helper()
+	consoleRoot := forgeConsoleTestRoot(t)
+	flutterExecutable := forgeConsoleTestFlutter(t, "Flutter is required when FORGE_CONSOLE_E2E=1")
+	pendingPrompt, pendingVersion, pendingKey := forgeConsolePendingIntentFixture(pendingIntentID, pendingIntentFresh, expectedVersion)
+	input := forgeConsoleLiveAPIInput{
+		APIURL: apiURL, AccessToken: token, ConversationID: conversationID,
+		ExpectedVersion: expectedVersion, IdempotencyKey: idempotencyKey,
+		Prompt: prompt, WidgetPrompt: widgetPrompt,
+		ExistingPrompt: existingPrompt, AfterCursor: afterCursor,
+		PlacementRequest: json.RawMessage(placementRequest), PendingIntentID: pendingIntentID,
+		PendingIntentFresh:  pendingIntentFresh,
+		PendingIntentPrompt: pendingPrompt, PendingIntentExpectedVersion: pendingVersion,
+		PendingIntentKey: pendingKey,
+	}
+	inputPath, flutterHome := writeForgeConsoleLiveAPIInput(t, input)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, flutterExecutable,
+		"test", "--no-pub",
+		"--dart-define=FORGE_CONVERSATIONS_API_ORIGIN="+apiURL,
+		"test/forge_coordinator_live_api_e2e_test.dart")
+	command.Dir = consoleRoot
+	command.Env = forgeConsoleTestEnvironment(inputPath, flutterHome)
+	var stdoutBuffer, stderrBuffer boundedCLIOutput
+	command.Stdout = &stdoutBuffer
+	command.Stderr = &stderrBuffer
+	err := command.Run()
+	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
+		t.Fatalf("Flutter Console integration test output exceeded the size limit")
+	}
+	if err != nil {
+		t.Fatalf("Flutter Console gate/widget/API integration failed: stdout=%q stderr=%q requests=%#v err=%v",
+			stdoutBuffer.String(), stderrBuffer.String(), recorder.snapshot(), err)
+	}
+}
+
+func forgeConsoleTestRoot(t *testing.T) string {
 	t.Helper()
 	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
 	if consoleRoot == "" {
@@ -50,67 +106,34 @@ func runForgeConsoleLiveAPITestWithToken(
 	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
 		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
 	}
+	return consoleRoot
+}
 
+func forgeConsoleTestFlutter(t *testing.T, requiredMessage string) string {
+	t.Helper()
 	flutterBinary := os.Getenv("FLUTTER_BIN")
 	if flutterBinary == "" {
 		flutterBinary = "flutter"
 	}
 	flutterExecutable, err := exec.LookPath(flutterBinary)
 	if err != nil {
-		t.Fatalf("Flutter is required when FORGE_CONSOLE_E2E=1: %v", err)
+		t.Fatalf("%s: %v", requiredMessage, err)
 	}
+	return flutterExecutable
+}
 
-	input := struct {
-		APIURL                       string          `json:"api_url"`
-		AccessToken                  string          `json:"access_token"`
-		ConversationID               string          `json:"conversation_id"`
-		ExpectedVersion              int             `json:"expected_version"`
-		IdempotencyKey               string          `json:"idempotency_key"`
-		Prompt                       string          `json:"prompt"`
-		WidgetPrompt                 string          `json:"widget_prompt"`
-		ExistingPrompt               string          `json:"existing_prompt"`
-		AfterCursor                  int             `json:"after_cursor"`
-		PlacementRequest             json.RawMessage `json:"placement_request"`
-		PendingIntentID              string          `json:"pending_intent_id,omitempty"`
-		PendingIntentPrompt          string          `json:"pending_intent_prompt,omitempty"`
-		PendingIntentExpectedVersion int             `json:"pending_intent_expected_version,omitempty"`
-		PendingIntentKey             string          `json:"pending_intent_key,omitempty"`
-		PendingIntentFresh           bool            `json:"pending_intent_fresh,omitempty"`
-	}{
-		APIURL: apiURL, AccessToken: token, ConversationID: conversationID,
-		ExpectedVersion: expectedVersion, IdempotencyKey: idempotencyKey,
-		Prompt: prompt, WidgetPrompt: widgetPrompt,
-		ExistingPrompt: existingPrompt, AfterCursor: afterCursor,
-		PlacementRequest: json.RawMessage(placementRequest), PendingIntentID: pendingIntentID,
-		PendingIntentFresh: pendingIntentFresh,
-		PendingIntentPrompt: func() string {
-			if pendingIntentID != "" {
-				if pendingIntentFresh {
-					return "pending intent from Flutter Console"
-				}
-				return "prompt sent from client B"
-			}
-			return ""
-		}(),
-		PendingIntentExpectedVersion: func() int {
-			if pendingIntentID != "" {
-				if pendingIntentFresh {
-					return expectedVersion - 1
-				}
-				return 1
-			}
-			return 0
-		}(),
-		PendingIntentKey: func() string {
-			if pendingIntentID != "" {
-				if pendingIntentFresh {
-					return "snaplink-flutter-pending-fresh"
-				}
-				return "snaplink-execution-submit"
-			}
-			return ""
-		}(),
+func forgeConsolePendingIntentFixture(pendingIntentID string, pendingIntentFresh bool, expectedVersion int) (string, int, string) {
+	if pendingIntentID == "" {
+		return "", 0, ""
 	}
+	if pendingIntentFresh {
+		return "pending intent from Flutter Console", expectedVersion - 1, "snaplink-flutter-pending-fresh"
+	}
+	return "prompt sent from client B", 1, "snaplink-execution-submit"
+}
+
+func writeForgeConsoleLiveAPIInput(t *testing.T, input forgeConsoleLiveAPIInput) (string, string) {
+	t.Helper()
 	inputJSON, err := json.Marshal(input)
 	if err != nil {
 		t.Fatalf("encode Flutter integration input: %v", err)
@@ -124,26 +147,7 @@ func runForgeConsoleLiveAPITestWithToken(
 	if err := os.Mkdir(flutterHome, 0o700); err != nil {
 		t.Fatalf("create isolated Flutter home: %v", err)
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, flutterExecutable,
-		"test", "--no-pub",
-		"--dart-define=FORGE_CONVERSATIONS_API_ORIGIN="+apiURL,
-		"test/forge_coordinator_live_api_e2e_test.dart")
-	command.Dir = consoleRoot
-	command.Env = forgeConsoleTestEnvironment(inputPath, flutterHome)
-	var stdoutBuffer, stderrBuffer boundedCLIOutput
-	command.Stdout = &stdoutBuffer
-	command.Stderr = &stderrBuffer
-	err = command.Run()
-	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-		t.Fatalf("Flutter Console integration test output exceeded the size limit")
-	}
-	if err != nil {
-		t.Fatalf("Flutter Console gate/widget/API integration failed: stdout=%q stderr=%q requests=%#v err=%v",
-			stdoutBuffer.String(), stderrBuffer.String(), recorder.snapshot(), err)
-	}
+	return inputPath, flutterHome
 }
 
 // runForgeConsoleDeviceInventoryCandidateE2EWithToken exercises the private
@@ -156,26 +160,8 @@ func runForgeConsoleDeviceInventoryCandidateE2EWithToken(
 	apiURL, token, issuer, subject, tenant string,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for the device inventory candidate E2E: %v", err)
-	}
+	consoleRoot := forgeConsoleTestRoot(t)
+	flutterExecutable := forgeConsoleTestFlutter(t, "Flutter is required for the device inventory candidate E2E")
 	input := struct {
 		APIURL      string `json:"api_url"`
 		AccessToken string `json:"access_token"`

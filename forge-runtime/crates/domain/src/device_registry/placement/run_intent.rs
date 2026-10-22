@@ -107,21 +107,7 @@ impl std::error::Error for RunIntentObservationError {}
 pub fn observe_run_intent(
     input: RunIntentObservationRequest,
 ) -> Result<RunIntentObservation, RunIntentObservationError> {
-    if !valid_owner(&input.owner)
-        || !valid_identifier(&input.conversation_id)
-        || input.placement.owner != input.owner
-        || input.placement.conversation_id != input.conversation_id
-    {
-        return Err(RunIntentObservationError::InvalidBinding);
-    }
-    validate_prompt(&input.prompt, &input.conversation_id)?;
-    validate_run(&input.run, &input.prompt, &input.conversation_id)?;
-    validate_placement(
-        &input.placement,
-        &input.owner,
-        &input.conversation_id,
-        &input.run.run_id,
-    )?;
+    validate_bindings(&input)?;
 
     let eligible_instance_count = input
         .placement
@@ -155,6 +141,24 @@ pub fn observe_run_intent(
         selected_instance_id: None,
         authority: SessionPlacementAuthority::default(),
     })
+}
+
+fn validate_bindings(input: &RunIntentObservationRequest) -> Result<(), RunIntentObservationError> {
+    if !valid_owner(&input.owner)
+        || !valid_identifier(&input.conversation_id)
+        || input.placement.owner != input.owner
+        || input.placement.conversation_id != input.conversation_id
+    {
+        return Err(RunIntentObservationError::InvalidBinding);
+    }
+    validate_prompt(&input.prompt, &input.conversation_id)?;
+    validate_run(&input.run, &input.prompt, &input.conversation_id)?;
+    validate_placement(
+        &input.placement,
+        &input.owner,
+        &input.conversation_id,
+        &input.run.run_id,
+    )
 }
 
 fn validate_prompt(

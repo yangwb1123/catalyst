@@ -141,38 +141,46 @@ fn shared_run_intent_fixture_binds_prompt_receipt_to_placement_preview() {
     assert!(!session.placement.is_null());
     assert_eq!(fixture.owner.tenant_id, session.owner.tenant_id);
     assert_eq!(fixture.conversation_id, session.conversation_id);
-    let placement = session_observation(&session);
+    let observation = build_run_observation(&fixture, &session);
+    assert_run_receipt(&observation, &fixture.expected);
+    assert_run_timing(&observation, &fixture.expected);
+    assert_run_authority(&observation, &fixture.expected.authority);
+}
+
+fn build_run_observation(fixture: &RunFixture, session: &SessionFixture) -> RunIntentObservation {
     let owner = SessionPlacementOwner {
         issuer: fixture.owner.issuer.clone(),
         subject: fixture.owner.subject.clone(),
         tenant_id: TenantId::parse(fixture.owner.tenant_id.clone()).unwrap(),
     };
-    let observation = observe_run_intent(RunIntentObservationRequest {
+    observe_run_intent(RunIntentObservationRequest {
         owner,
-        conversation_id: fixture.conversation_id,
+        conversation_id: fixture.conversation_id.clone(),
         prompt: RunIntentPromptReceipt {
-            prompt_id: fixture.prompt_receipt.prompt_id,
-            conversation_id: fixture.prompt_receipt.conversation_id,
-            role: fixture.prompt_receipt.role,
+            prompt_id: fixture.prompt_receipt.prompt_id.clone(),
+            conversation_id: fixture.prompt_receipt.conversation_id.clone(),
+            role: fixture.prompt_receipt.role.clone(),
             accepted_at_ms: fixture.prompt_receipt.accepted_at_ms,
-            intent_id: fixture.prompt_receipt.intent_id,
-            initial_event_id: fixture.prompt_receipt.initial_event_id,
+            intent_id: fixture.prompt_receipt.intent_id.clone(),
+            initial_event_id: fixture.prompt_receipt.initial_event_id.clone(),
             initial_event_sequence: fixture.prompt_receipt.initial_event_sequence,
-            initial_event_type: fixture.prompt_receipt.initial_event_type,
+            initial_event_type: fixture.prompt_receipt.initial_event_type.clone(),
             replayed: fixture.prompt_receipt.replayed,
         },
         run: RunIntentRunReference {
-            run_id: fixture.run_reference.run_id,
-            conversation_id: fixture.run_reference.conversation_id,
-            prompt_id: fixture.run_reference.prompt_id,
+            run_id: fixture.run_reference.run_id.clone(),
+            conversation_id: fixture.run_reference.conversation_id.clone(),
+            prompt_id: fixture.run_reference.prompt_id.clone(),
             created_at_ms: fixture.run_reference.created_at_ms,
             latest_sequence: fixture.run_reference.latest_sequence,
-            status: fixture.run_reference.status,
+            status: fixture.run_reference.status.clone(),
         },
-        placement,
+        placement: session_observation(session),
     })
-    .unwrap();
-    let expected = fixture.expected;
+    .unwrap()
+}
+
+fn assert_run_receipt(observation: &RunIntentObservation, expected: &ExpectedFixture) {
     assert_eq!(
         observation.schema_version,
         RUN_INTENT_OBSERVATION_SCHEMA_VERSION
@@ -198,6 +206,9 @@ fn shared_run_intent_fixture_binds_prompt_receipt_to_placement_preview() {
         observation.run_latest_sequence,
         expected.run_latest_sequence
     );
+}
+
+fn assert_run_timing(observation: &RunIntentObservation, expected: &ExpectedFixture) {
     assert_eq!(
         observation.prompt_accepted_at_ms,
         expected.prompt_accepted_at_ms
@@ -227,15 +238,18 @@ fn shared_run_intent_fixture_binds_prompt_receipt_to_placement_preview() {
         observation.selected_instance_id,
         expected.selected_instance_id
     );
+}
+
+fn assert_run_authority(observation: &RunIntentObservation, expected: &AuthorityFixture) {
     assert_eq!(
         observation.authority,
         SessionPlacementAuthority {
-            identity_verified: expected.authority.identity_verified,
-            heartbeat_persisted: expected.authority.heartbeat_persisted,
-            inventory_authoritative: expected.authority.inventory_authoritative,
-            reservation_created: expected.authority.reservation_created,
-            execution_authorized: expected.authority.execution_authorized,
-            dispatch_performed: expected.authority.dispatch_performed,
+            identity_verified: expected.identity_verified,
+            heartbeat_persisted: expected.heartbeat_persisted,
+            inventory_authoritative: expected.inventory_authoritative,
+            reservation_created: expected.reservation_created,
+            execution_authorized: expected.execution_authorized,
+            dispatch_performed: expected.dispatch_performed,
         }
     );
     assert_eq!(observation.authority, SessionPlacementAuthority::default());

@@ -194,7 +194,6 @@ struct ErrorCase {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
 fn persisted_inventory_placement_batch_contract_fixture() {
     let fixture: BatchFixture = serde_json::from_str(BATCH_FIXTURE).unwrap();
     assert_eq!(
@@ -234,8 +233,16 @@ fn persisted_inventory_placement_batch_contract_fixture() {
         actual.schema_version,
         PERSISTED_INVENTORY_PLACEMENT_EVALUATION_SCHEMA_VERSION
     );
+    assert_batch_evaluation(&actual, &fixture, &owner_value);
+}
+
+fn assert_batch_evaluation(
+    actual: &PersistedInventoryPlacementBatchEvaluation,
+    fixture: &BatchFixture,
+    owner_value: &SnapshotOwner,
+) {
     assert_eq!(actual.evaluation_mode, fixture.evaluation_mode);
-    assert_eq!(actual.owner, owner_value);
+    assert_eq!(&actual.owner, owner_value);
     assert_eq!(actual.evaluated_at_ms, fixture.evaluated_at_ms);
     assert!(actual.owner_declaration_unverified);
     assert!(actual.device_attributes_unverified);
@@ -378,20 +385,10 @@ fn build_input(
         .iter()
         .find(|candidate| candidate.name == case.source_case)
         .unwrap();
-    let approval = match source_case
-        .approval_state
-        .as_deref()
-        .unwrap_or(&source.state.device.approval_state)
-    {
-        "approved" => DeviceApprovalState::Approved,
-        "pending" => DeviceApprovalState::Pending,
-        "revoked" => DeviceApprovalState::Revoked,
-        value => panic!("invalid approval {value}"),
-    };
     let device = Device::restore(
         DeviceId::parse(case.device_id.clone()).unwrap(),
         TenantId::parse(source.state.device.owner.tenant_id.clone()).unwrap(),
-        approval,
+        approval_state(source_case, &source.state),
         false,
     );
     let persisted = PersistedInventoryDevice::restore(device, owner_value.clone(), false);
@@ -406,20 +403,37 @@ fn build_input(
         case.capability_lease_expires_at_ms
             .or(source_case.capability_lease_expires_at_ms)
             .unwrap_or(source.state.runner.capability_lease_expires_at_ms),
-        match source_case
-            .liveness
-            .as_deref()
-            .unwrap_or(&source.state.runner.liveness)
-        {
-            "online" => RunnerLiveness::Online,
-            "offline" => RunnerLiveness::Offline,
-            value => panic!("invalid liveness {value}"),
-        },
+        liveness_state(source_case, &source.state),
         capabilities(&source.state.runner.capabilities),
     )
     .unwrap();
     let state = restore_persisted_inventory(source.state.revision, persisted, runner).unwrap();
     build_persisted_inventory_placement_input(&state, owner_value).unwrap()
+}
+
+fn approval_state(source_case: &SourceCase, state: &StateFixture) -> DeviceApprovalState {
+    match source_case
+        .approval_state
+        .as_deref()
+        .unwrap_or(&state.device.approval_state)
+    {
+        "approved" => DeviceApprovalState::Approved,
+        "pending" => DeviceApprovalState::Pending,
+        "revoked" => DeviceApprovalState::Revoked,
+        value => panic!("invalid approval {value}"),
+    }
+}
+
+fn liveness_state(source_case: &SourceCase, state: &StateFixture) -> RunnerLiveness {
+    match source_case
+        .liveness
+        .as_deref()
+        .unwrap_or(&state.runner.liveness)
+    {
+        "online" => RunnerLiveness::Online,
+        "offline" => RunnerLiveness::Offline,
+        value => panic!("invalid liveness {value}"),
+    }
 }
 
 fn requirements(value: &RequirementsFixture) -> DevicePlacementRequirements {

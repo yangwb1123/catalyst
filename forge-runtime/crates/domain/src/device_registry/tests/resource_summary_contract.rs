@@ -151,9 +151,32 @@ struct ExpectedFixture {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
 fn resource_summary_fixture_aggregates_unverified_declarations() {
     let fixture: Fixture = serde_json::from_str(FIXTURE).unwrap();
+    assert_fixture_header(&fixture);
+
+    let owner = owner(&fixture.owner);
+    assert_owner_equal(&fixture.inventory.owner_declaration, &fixture.owner);
+    assert_owner_equal(&fixture.placement_observation.owner, &fixture.owner);
+    let inventory = fixture
+        .inventory
+        .devices
+        .iter()
+        .map(|candidate| build_candidate(candidate, &fixture.owner))
+        .collect::<Vec<_>>();
+    let placement = build_placement(&fixture.placement_observation, owner.clone());
+    let observation = observe_device_resource_summary(DeviceResourceSummaryRequest {
+        owner,
+        inventory,
+        placement,
+    })
+    .unwrap();
+    assert_summary_metadata(&observation, &fixture.expected);
+    assert_summary_resources(&observation, &fixture.expected);
+    assert_summary_eligibility(&observation, &fixture.expected);
+}
+
+fn assert_fixture_header(fixture: &Fixture) {
     assert_eq!(
         fixture.api_version,
         "forgeos.device-resource-summary-contract/v1"
@@ -181,27 +204,22 @@ fn resource_summary_fixture_aggregates_unverified_declarations() {
         fixture.inventory.notice,
         "Every owner, instance, state, timestamp, resource, residency, trust, sandbox, and concurrency value is an unverified caller declaration. This read-only observation selects no target and grants no execution authority."
     );
+}
 
-    let owner = owner(&fixture.owner);
-    assert_owner_equal(&fixture.inventory.owner_declaration, &fixture.owner);
-    assert_owner_equal(&fixture.placement_observation.owner, &fixture.owner);
-    let inventory = fixture
-        .inventory
-        .devices
-        .iter()
-        .map(|candidate| build_candidate(candidate, &fixture.owner))
-        .collect::<Vec<_>>();
-    let placement = SessionPlacementObservation {
+fn build_placement(
+    placement: &PlacementFixture,
+    owner: SessionPlacementOwner,
+) -> SessionPlacementObservation {
+    SessionPlacementObservation {
         schema_version: SESSION_PLACEMENT_OBSERVATION_SCHEMA_VERSION,
         evaluation_mode: "offline_static_only",
-        owner: owner.clone(),
-        conversation_id: fixture.placement_observation.conversation_id.clone(),
-        run_id: fixture.placement_observation.run_id.clone(),
-        evaluated_at_ms: fixture.placement_observation.evaluated_at_ms,
-        owner_declaration_unverified: fixture.placement_observation.owner_declaration_unverified,
-        device_attributes_unverified: fixture.placement_observation.device_attributes_unverified,
-        decisions: fixture
-            .placement_observation
+        owner,
+        conversation_id: placement.conversation_id.clone(),
+        run_id: placement.run_id.clone(),
+        evaluated_at_ms: placement.evaluated_at_ms,
+        owner_declaration_unverified: placement.owner_declaration_unverified,
+        device_attributes_unverified: placement.device_attributes_unverified,
+        decisions: placement
             .decisions
             .iter()
             .map(|decision| SessionPlacementDecision {
@@ -211,17 +229,13 @@ fn resource_summary_fixture_aggregates_unverified_declarations() {
                 exclusion_reasons: decision.exclusion_reasons.clone(),
             })
             .collect(),
-        selected_device_id: fixture.placement_observation.selected_device_id.clone(),
-        selected_instance_id: fixture.placement_observation.selected_instance_id.clone(),
-        authority: authority(&fixture.placement_observation.authority),
-    };
-    let observation = observe_device_resource_summary(DeviceResourceSummaryRequest {
-        owner,
-        inventory,
-        placement,
-    })
-    .unwrap();
-    let expected = &fixture.expected;
+        selected_device_id: placement.selected_device_id.clone(),
+        selected_instance_id: placement.selected_instance_id.clone(),
+        authority: authority(&placement.authority),
+    }
+}
+
+fn assert_summary_metadata(observation: &DeviceResourceSummary, expected: &ExpectedFixture) {
     assert_eq!(observation.schema_version, expected.schema_version);
     assert_eq!(observation.evaluation_mode, expected.evaluation_mode);
     assert_eq!(observation.conversation_id, expected.conversation_id);
@@ -241,6 +255,9 @@ fn resource_summary_fixture_aggregates_unverified_declarations() {
     );
     assert_eq!(observation.notice, DEVICE_RESOURCE_SUMMARY_NOTICE);
     assert_eq!(NOTICE, expected.notice);
+}
+
+fn assert_summary_resources(observation: &DeviceResourceSummary, expected: &ExpectedFixture) {
     assert_eq!(observation.device_count, expected.device_count);
     assert_eq!(
         observation.runner_instance_count,
@@ -266,6 +283,9 @@ fn resource_summary_fixture_aggregates_unverified_declarations() {
         observation.available_gpu_memory_bytes,
         expected.available_gpu_memory_bytes
     );
+}
+
+fn assert_summary_eligibility(observation: &DeviceResourceSummary, expected: &ExpectedFixture) {
     assert_eq!(
         observation.eligible_device_count,
         expected.eligible_device_count
@@ -283,7 +303,6 @@ fn resource_summary_fixture_aggregates_unverified_declarations() {
     assert_eq!(observation.authority, SessionPlacementAuthority::default());
 }
 
-#[allow(clippy::too_many_lines)]
 fn build_candidate(
     candidate: &InventoryCandidateFixture,
     owner: &OwnerFixture,
@@ -291,18 +310,45 @@ fn build_candidate(
     assert_owner_equal(&candidate.device.owner, owner);
     let device_id = DeviceId::parse(candidate.device.device_id.clone()).unwrap();
     let tenant_id = TenantId::parse(owner.tenant_id.clone()).unwrap();
-    let approval = match candidate.device.approval_state.as_str() {
+    let device = Device::restore(
+        device_id.clone(),
+        tenant_id,
+        approval_state(&candidate.device.approval_state),
+        candidate.device.cordon_state == "cordoned",
+    );
+    let capabilities = build_capabilities(candidate);
+    let instance = RunnerInstance::restore(
+        device_id,
+        RunnerInstanceId::parse(candidate.instance_id.clone()).unwrap(),
+        1,
+        1,
+        candidate.device.snapshot_observed_at_ms,
+        candidate.device.lease_expires_at_ms,
+        liveness(&candidate.device.liveness),
+        capabilities,
+    )
+    .unwrap();
+    DevicePlacementCandidate::new(device, instance).unwrap()
+}
+
+fn approval_state(value: &str) -> DeviceApprovalState {
+    match value {
         "approved" => DeviceApprovalState::Approved,
         "pending" => DeviceApprovalState::Pending,
         "revoked" => DeviceApprovalState::Revoked,
         value => panic!("unexpected approval state {value:?}"),
-    };
-    let device = Device::restore(
-        device_id.clone(),
-        tenant_id,
-        approval,
-        candidate.device.cordon_state == "cordoned",
-    );
+    }
+}
+
+fn liveness(value: &str) -> RunnerLiveness {
+    match value {
+        "online" => RunnerLiveness::Online,
+        "offline" => RunnerLiveness::Offline,
+        value => panic!("unexpected liveness {value:?}"),
+    }
+}
+
+fn build_capabilities(candidate: &InventoryCandidateFixture) -> CapabilitySnapshot {
     let gpus = if candidate.device.gpu.present {
         vec![
             GpuCapability::new(
@@ -316,7 +362,7 @@ fn build_candidate(
     } else {
         Vec::new()
     };
-    let capabilities = CapabilitySnapshot::new(
+    CapabilitySnapshot::new(
         candidate.device.os.clone(),
         candidate.device.architecture.clone(),
         candidate.device.available_cpu_cores.max(1),
@@ -328,23 +374,7 @@ fn build_candidate(
         gpus,
         candidate.device.runtimes.clone(),
     )
-    .unwrap();
-    let instance = RunnerInstance::restore(
-        device_id,
-        RunnerInstanceId::parse(candidate.instance_id.clone()).unwrap(),
-        1,
-        1,
-        candidate.device.snapshot_observed_at_ms,
-        candidate.device.lease_expires_at_ms,
-        match candidate.device.liveness.as_str() {
-            "online" => RunnerLiveness::Online,
-            "offline" => RunnerLiveness::Offline,
-            value => panic!("unexpected liveness {value:?}"),
-        },
-        capabilities,
-    )
-    .unwrap();
-    DevicePlacementCandidate::new(device, instance).unwrap()
+    .unwrap()
 }
 
 fn owner(value: &OwnerFixture) -> SessionPlacementOwner {

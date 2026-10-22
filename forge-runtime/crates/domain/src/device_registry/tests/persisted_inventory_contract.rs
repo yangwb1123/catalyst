@@ -170,6 +170,25 @@ struct Expected {
 #[test]
 fn persisted_inventory_contract_fixture() {
     let fixture: Fixture = serde_json::from_str(FIXTURE).unwrap();
+    assert_fixture_header(&fixture);
+    assert_eq!(fixture.cases.len(), 12);
+
+    for case in fixture.cases {
+        if case.operation == "restore" && case.runner_device_id.is_some() {
+            assert_runner_device_restore_rejected(&fixture.state, &case);
+            continue;
+        }
+        let state = build_state(&fixture.state, &case);
+        match case.operation.as_str() {
+            "restore" => assert_restore_case(&state, &case),
+            "commit" => assert_commit_case(&state, &case),
+            "project" => assert_project_case(&state, &case, fixture.stale_after_ms),
+            operation => panic!("{}: unknown operation {operation:?}", case.name),
+        }
+    }
+}
+
+fn assert_fixture_header(fixture: &Fixture) {
     assert_eq!(
         fixture.schema_version,
         "forge.device-inventory-persistence/v1"
@@ -185,152 +204,172 @@ fn persisted_inventory_contract_fixture() {
     assert!(!fixture.authority.reservation_created);
     assert!(!fixture.authority.execution_authorized);
     assert!(!fixture.authority.dispatch_performed);
-    assert_eq!(fixture.cases.len(), 12);
+}
 
-    for case in fixture.cases {
-        if case.operation == "restore" && case.runner_device_id.is_some() {
-            let device = Device::restore(
-                DeviceId::parse(fixture.state.device.device_id.clone()).unwrap(),
-                TenantId::parse(fixture.state.device.owner.tenant_id.clone()).unwrap(),
-                DeviceApprovalState::Approved,
-                false,
-            );
-            let persisted_device = PersistedInventoryDevice::restore(
-                device,
-                fixture.state.device.owner.snapshot(),
-                false,
-            );
-            let runner = RunnerInstance::restore(
-                DeviceId::parse(case.runner_device_id.as_deref().unwrap()).unwrap(),
-                RunnerInstanceId::parse(fixture.state.runner.instance_id.clone()).unwrap(),
-                fixture.state.runner.generation,
-                fixture.state.runner.heartbeat_sequence,
-                fixture.state.runner.server_observed_at_ms,
-                fixture.state.runner.capability_lease_expires_at_ms,
-                RunnerLiveness::Online,
-                capabilities(&fixture.state.runner.capabilities),
-            )
-            .unwrap();
-            let result =
-                restore_persisted_inventory(fixture.state.revision, persisted_device, runner);
-            assert_error(&case.name, &case.expected, result.map(|_| ()));
-            continue;
-        }
-        let state = build_state(&fixture.state, &case);
-        match case.operation.as_str() {
-            "restore" => {
-                let result = restore_persisted_inventory(
-                    state.revision(),
-                    state.device().clone(),
-                    state.runner().clone(),
-                );
-                assert_error(&case.name, &case.expected, result.map(|_| ()));
-            }
-            "commit" => {
-                let mut runner = state.runner().clone();
-                if case.replacement.heartbeat_sequence.is_some()
-                    || case.replacement.server_observed_at_ms.is_some()
-                    || case.replacement.capability_lease_expires_at_ms.is_some()
-                {
-                    runner = RunnerInstance::restore(
-                        runner.device_id().clone(),
-                        runner.instance_id().clone(),
-                        runner.generation(),
-                        case.replacement
-                            .heartbeat_sequence
-                            .unwrap_or(runner.heartbeat_sequence()),
-                        case.replacement
-                            .server_observed_at_ms
-                            .unwrap_or(runner.server_observed_at_ms()),
-                        case.replacement
-                            .capability_lease_expires_at_ms
-                            .unwrap_or(runner.capability_lease_expires_at_ms()),
-                        runner.liveness(),
-                        runner.capabilities().clone(),
-                    )
-                    .unwrap();
-                }
-                let result = commit_persisted_inventory(
-                    Some(&state),
-                    case.expected_revision.unwrap(),
-                    state.device().clone(),
-                    runner,
-                );
-                assert_commit(&case.name, &case.expected, result);
-            }
-            "project" => {
-                let owner = match case.evaluation_owner.as_deref() {
-                    Some("foreign") => SnapshotOwner {
-                        issuer: "issuer".to_owned(),
-                        subject: "other-user".to_owned(),
-                        tenant_id: "tenant".to_owned(),
-                    },
-                    Some("invalid") => SnapshotOwner {
-                        issuer: String::new(),
-                        subject: String::new(),
-                        tenant_id: String::new(),
-                    },
-                    _ => state.device().owner().clone(),
-                };
-                let result = project_persisted_inventory(
-                    &state,
-                    &owner,
-                    case.evaluated_at_ms.unwrap(),
-                    fixture.stale_after_ms,
-                );
-                assert_projection(&case.name, &case.expected, result);
-            }
-            operation => panic!("{}: unknown operation {operation:?}", case.name),
-        }
+fn assert_runner_device_restore_rejected(base: &State, case: &Case) {
+    let device = Device::restore(
+        DeviceId::parse(base.device.device_id.clone()).unwrap(),
+        TenantId::parse(base.device.owner.tenant_id.clone()).unwrap(),
+        DeviceApprovalState::Approved,
+        false,
+    );
+    let persisted_device =
+        PersistedInventoryDevice::restore(device, base.device.owner.snapshot(), false);
+    let runner = RunnerInstance::restore(
+        DeviceId::parse(case.runner_device_id.as_deref().unwrap()).unwrap(),
+        RunnerInstanceId::parse(base.runner.instance_id.clone()).unwrap(),
+        base.runner.generation,
+        base.runner.heartbeat_sequence,
+        base.runner.server_observed_at_ms,
+        base.runner.capability_lease_expires_at_ms,
+        RunnerLiveness::Online,
+        capabilities(&base.runner.capabilities),
+    )
+    .unwrap();
+    let result = restore_persisted_inventory(base.revision, persisted_device, runner);
+    assert_error(&case.name, &case.expected, result.map(|_| ()));
+}
+
+fn assert_restore_case(state: &PersistedInventoryState, case: &Case) {
+    let result = restore_persisted_inventory(
+        state.revision(),
+        state.device().clone(),
+        state.runner().clone(),
+    );
+    assert_error(&case.name, &case.expected, result.map(|_| ()));
+}
+
+fn assert_commit_case(state: &PersistedInventoryState, case: &Case) {
+    let mut runner = state.runner().clone();
+    if case.replacement.heartbeat_sequence.is_some()
+        || case.replacement.server_observed_at_ms.is_some()
+        || case.replacement.capability_lease_expires_at_ms.is_some()
+    {
+        runner = RunnerInstance::restore(
+            runner.device_id().clone(),
+            runner.instance_id().clone(),
+            runner.generation(),
+            case.replacement
+                .heartbeat_sequence
+                .unwrap_or(runner.heartbeat_sequence()),
+            case.replacement
+                .server_observed_at_ms
+                .unwrap_or(runner.server_observed_at_ms()),
+            case.replacement
+                .capability_lease_expires_at_ms
+                .unwrap_or(runner.capability_lease_expires_at_ms()),
+            runner.liveness(),
+            runner.capabilities().clone(),
+        )
+        .unwrap();
+    }
+    let result = commit_persisted_inventory(
+        Some(state),
+        case.expected_revision.unwrap(),
+        state.device().clone(),
+        runner,
+    );
+    assert_commit(&case.name, &case.expected, result);
+}
+
+fn assert_project_case(state: &PersistedInventoryState, case: &Case, stale_after_ms: u64) {
+    let owner = evaluation_owner(state, case);
+    let result =
+        project_persisted_inventory(state, &owner, case.evaluated_at_ms.unwrap(), stale_after_ms);
+    assert_projection(&case.name, &case.expected, result);
+}
+
+fn evaluation_owner(state: &PersistedInventoryState, case: &Case) -> SnapshotOwner {
+    match case.evaluation_owner.as_deref() {
+        Some("foreign") => SnapshotOwner {
+            issuer: "issuer".to_owned(),
+            subject: "other-user".to_owned(),
+            tenant_id: "tenant".to_owned(),
+        },
+        Some("invalid") => SnapshotOwner {
+            issuer: String::new(),
+            subject: String::new(),
+            tenant_id: String::new(),
+        },
+        _ => state.device().owner().clone(),
     }
 }
 
 fn build_state(base: &State, case: &Case) -> PersistedInventoryState {
-    let approval = match case
-        .device_approval_state
-        .as_deref()
-        .unwrap_or(&base.device.approval_state)
-    {
+    let approval = device_approval(
+        case.device_approval_state
+            .as_deref()
+            .unwrap_or(&base.device.approval_state),
+    );
+    let cordoned = cordon_flag(
+        case.device_cordon_state
+            .as_deref()
+            .unwrap_or(&base.device.cordon_state),
+    );
+    let liveness = runner_liveness(
+        case.runner_liveness
+            .as_deref()
+            .unwrap_or(&base.runner.liveness),
+    );
+    let persisted_device = build_persisted_device(base, approval, cordoned);
+    let runner = build_runner(base, case, liveness);
+    restore_persisted_inventory(
+        case.state_revision.unwrap_or(base.revision),
+        persisted_device,
+        runner,
+    )
+    .unwrap_or_else(|error| panic!("{}: build state rejected: {error}", case.name))
+}
+
+fn device_approval(value: &str) -> DeviceApprovalState {
+    match value {
         "approved" => DeviceApprovalState::Approved,
         "pending" => DeviceApprovalState::Pending,
         "revoked" => DeviceApprovalState::Revoked,
         value => panic!("unsupported approval state {value:?}"),
-    };
-    let cordoned = match case
-        .device_cordon_state
-        .as_deref()
-        .unwrap_or(&base.device.cordon_state)
-    {
+    }
+}
+
+fn cordon_flag(value: &str) -> bool {
+    match value {
         "clear" => false,
         "cordoned" => true,
         value => panic!("unsupported cordon state {value:?}"),
-    };
-    let liveness = match case
-        .runner_liveness
-        .as_deref()
-        .unwrap_or(&base.runner.liveness)
-    {
+    }
+}
+
+fn runner_liveness(value: &str) -> RunnerLiveness {
+    match value {
         "online" => RunnerLiveness::Online,
         "offline" => RunnerLiveness::Offline,
         value => panic!("unsupported liveness {value:?}"),
-    };
-    let device_id = DeviceId::parse(base.device.device_id.clone()).unwrap();
+    }
+}
+
+fn build_persisted_device(
+    base: &State,
+    approval: DeviceApprovalState,
+    cordoned: bool,
+) -> PersistedInventoryDevice {
     let device = Device::restore(
-        device_id,
+        DeviceId::parse(base.device.device_id.clone()).unwrap(),
         TenantId::parse(base.device.owner.tenant_id.clone()).unwrap(),
         approval,
         cordoned,
     );
-    let persisted_device = PersistedInventoryDevice::restore(
+    PersistedInventoryDevice::restore(
         device,
         base.device.owner.snapshot(),
         base.device.reservation_state == "reserved",
-    );
+    )
+}
+
+fn build_runner(base: &State, case: &Case, liveness: RunnerLiveness) -> RunnerInstance {
     let runner_device_id = case
         .runner_device_id
         .as_deref()
         .unwrap_or(&base.runner.device_id);
-    let runner = RunnerInstance::restore(
+    RunnerInstance::restore(
         DeviceId::parse(runner_device_id).unwrap(),
         RunnerInstanceId::parse(base.runner.instance_id.clone()).unwrap(),
         base.runner.generation,
@@ -340,13 +379,7 @@ fn build_state(base: &State, case: &Case) -> PersistedInventoryState {
         liveness,
         capabilities(&base.runner.capabilities),
     )
-    .unwrap();
-    restore_persisted_inventory(
-        case.state_revision.unwrap_or(base.revision),
-        persisted_device,
-        runner,
-    )
-    .unwrap_or_else(|error| panic!("{}: build state rejected: {error}", case.name))
+    .unwrap()
 }
 
 fn capabilities(value: &Capabilities) -> CapabilitySnapshot {

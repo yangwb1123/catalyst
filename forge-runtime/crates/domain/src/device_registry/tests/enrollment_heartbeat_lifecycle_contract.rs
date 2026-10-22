@@ -144,6 +144,54 @@ struct ExpectedFixture {
 #[test]
 fn enrollment_heartbeat_lifecycle_contract_fixture() {
     let fixture: Fixture = serde_json::from_str(FIXTURE).unwrap();
+    assert_fixture_header(&fixture);
+
+    let declared_owner = owner(&fixture.owner);
+    let device_id = DeviceId::parse(&fixture.device.device_id).unwrap();
+    let tenant_id = TenantId::parse(&fixture.owner.tenant_id).unwrap();
+    let capabilities = capabilities(&fixture.capabilities);
+    let mut current_runner: Option<PersistedRunnerInstance> = None;
+    let mut current_inventory: Option<PersistedInventoryState> = None;
+
+    for case in &fixture.cases {
+        if identity_decision(&fixture, case, &declared_owner).is_none() {
+            continue;
+        }
+        let Some(next_runner) = next_heartbeat(
+            case,
+            &device_id,
+            &tenant_id,
+            &capabilities,
+            current_runner.as_ref(),
+        ) else {
+            continue;
+        };
+        let Some(next_inventory) = next_inventory(
+            &fixture,
+            case,
+            &device_id,
+            &tenant_id,
+            &next_runner,
+            current_inventory.as_ref(),
+        ) else {
+            continue;
+        };
+        assert_case_projection(&fixture, case, &next_runner, &next_inventory);
+        current_runner = Some(next_runner);
+        current_inventory = Some(next_inventory);
+    }
+    let inventory = current_inventory.unwrap();
+    assert!(
+        restore_persisted_inventory(
+            inventory.revision(),
+            inventory.device().clone(),
+            inventory.runner().clone(),
+        )
+        .is_ok()
+    );
+}
+
+fn assert_fixture_header(fixture: &Fixture) {
     assert_eq!(
         fixture.schema_version,
         "forge.device-enrollment-heartbeat-lifecycle/v1"
@@ -165,205 +213,240 @@ fn enrollment_heartbeat_lifecycle_contract_fixture() {
     assert!(!fixture.authority.execution_authorized);
     assert!(!fixture.authority.dispatch_performed);
     assert_eq!(fixture.cases.len(), 10);
+}
 
-    let declared_owner = owner(&fixture.owner);
-    let device_id = DeviceId::parse(&fixture.device.device_id).unwrap();
-    let tenant_id = TenantId::parse(&fixture.owner.tenant_id).unwrap();
-    let capabilities = capabilities(&fixture.capabilities);
-    let mut current_runner: Option<PersistedRunnerInstance> = None;
-    let mut current_inventory: Option<PersistedInventoryState> = None;
-
-    for case in fixture.cases {
-        let mut proof_owner = owner(&fixture.proof.owner);
-        if case.proof_owner == "foreign" {
-            proof_owner = IdentityOwner::new("https://id.example", "user-foreign", "tenant-1");
-        }
-        let identity_device = DeviceIdentityBinding::new(
-            fixture.device.device_id.clone(),
-            declared_owner.clone(),
-            fixture.device.key_id.clone(),
-            fixture.device.public_key_sha256.clone(),
-            case.approval_state.clone(),
-            case.credential_state.clone(),
-        );
-        let challenge = IdentityChallenge::new(
-            fixture.challenge.challenge_id.clone(),
-            fixture.challenge.challenge_sha256.clone(),
-            fixture.challenge.issued_at_ms,
-            fixture.challenge.expires_at_ms,
-            case.challenge_consumed,
-        );
-        let proof = DeviceIdentityProof::new(
-            fixture.proof.device_id.clone(),
-            fixture.proof.key_id.clone(),
-            fixture.proof.public_key_sha256.clone(),
-            proof_owner,
-            fixture.proof.challenge_id.clone(),
-            fixture.proof.challenge_sha256.clone(),
-            fixture.proof.proof_sha256.clone(),
-            fixture.proof.issued_at_ms,
-            fixture.proof.expires_at_ms,
-        );
-        let identity = evaluate_identity_proof(
-            &declared_owner,
-            &identity_device,
-            &challenge,
-            &proof,
-            case.identity_now_ms,
-        );
-        let decision = match identity {
-            Ok(decision) => decision,
-            Err(error) => {
-                if !case.expected.accepted {
-                    assert_eq!(
-                        error.to_string(),
-                        case.expected.error.as_deref().unwrap(),
-                        "{}",
-                        case.name
-                    );
-                    continue;
-                }
-                panic!("{}: identity proof rejected: {error}", case.name);
+fn identity_decision(
+    fixture: &Fixture,
+    case: &CaseFixture,
+    declared_owner: &IdentityOwner,
+) -> Option<IdentityProofDecision> {
+    let decision = match identity_outcome(fixture, case, declared_owner) {
+        Ok(decision) => decision,
+        Err(error) => {
+            if !case.expected.accepted {
+                assert_eq!(
+                    error.to_string(),
+                    case.expected.error.as_deref().unwrap(),
+                    "{}",
+                    case.name
+                );
+                return None;
             }
-        };
-        if decision.approval_required() {
-            assert!(
-                !case.expected.accepted,
-                "{}: pending approval accepted",
-                case.name
-            );
+            panic!("{}: identity proof rejected: {error}", case.name);
+        }
+    };
+    if decision.approval_required() {
+        assert!(
+            !case.expected.accepted,
+            "{}: pending approval accepted",
+            case.name
+        );
+        assert_eq!(
+            case.expected.error.as_deref(),
+            Some("approval_required"),
+            "{}",
+            case.name
+        );
+        return None;
+    }
+    assert!(!decision.approval_required(), "{}", case.name);
+    Some(decision)
+}
+
+fn identity_outcome(
+    fixture: &Fixture,
+    case: &CaseFixture,
+    declared_owner: &IdentityOwner,
+) -> Result<IdentityProofDecision, IdentityProofError> {
+    let mut proof_owner = owner(&fixture.proof.owner);
+    if case.proof_owner == "foreign" {
+        proof_owner = IdentityOwner::new("https://id.example", "user-foreign", "tenant-1");
+    }
+    let identity_device = DeviceIdentityBinding::new(
+        fixture.device.device_id.clone(),
+        declared_owner.clone(),
+        fixture.device.key_id.clone(),
+        fixture.device.public_key_sha256.clone(),
+        case.approval_state.clone(),
+        case.credential_state.clone(),
+    );
+    let challenge = IdentityChallenge::new(
+        fixture.challenge.challenge_id.clone(),
+        fixture.challenge.challenge_sha256.clone(),
+        fixture.challenge.issued_at_ms,
+        fixture.challenge.expires_at_ms,
+        case.challenge_consumed,
+    );
+    let proof = DeviceIdentityProof::new(
+        fixture.proof.device_id.clone(),
+        fixture.proof.key_id.clone(),
+        fixture.proof.public_key_sha256.clone(),
+        proof_owner,
+        fixture.proof.challenge_id.clone(),
+        fixture.proof.challenge_sha256.clone(),
+        fixture.proof.proof_sha256.clone(),
+        fixture.proof.issued_at_ms,
+        fixture.proof.expires_at_ms,
+    );
+    evaluate_identity_proof(
+        declared_owner,
+        &identity_device,
+        &challenge,
+        &proof,
+        case.identity_now_ms,
+    )
+}
+
+fn next_heartbeat(
+    case: &CaseFixture,
+    device_id: &DeviceId,
+    tenant_id: &TenantId,
+    capabilities: &CapabilitySnapshot,
+    current_runner: Option<&PersistedRunnerInstance>,
+) -> Option<PersistedRunnerInstance> {
+    let device = Device::restore(
+        device_id.clone(),
+        tenant_id.clone(),
+        DeviceApprovalState::Approved,
+        false,
+    );
+    let heartbeat = RunnerHeartbeat::new(
+        DeviceId::parse(&case.heartbeat.device_id).unwrap(),
+        RunnerInstanceId::parse(&case.heartbeat.instance_id).unwrap(),
+        case.heartbeat.generation,
+        case.heartbeat.sequence,
+        capabilities.clone(),
+    )
+    .unwrap();
+    match commit_device_heartbeat(
+        &device,
+        current_runner,
+        case.expected_heartbeat_revision,
+        &heartbeat,
+        case.server_observed_at_ms,
+        case.lease_ttl_ms,
+    ) {
+        Ok(value) => Some(value),
+        Err(error) => {
             assert_eq!(
-                case.expected.error.as_deref(),
-                Some("approval_required"),
+                error.to_string(),
+                case.expected.error.as_deref().unwrap(),
                 "{}",
                 case.name
             );
-            continue;
+            None
         }
-        assert!(!decision.approval_required(), "{}", case.name);
-        let device = Device::restore(
-            device_id.clone(),
-            tenant_id.clone(),
-            DeviceApprovalState::Approved,
-            false,
-        );
-        let heartbeat = RunnerHeartbeat::new(
-            DeviceId::parse(&case.heartbeat.device_id).unwrap(),
-            RunnerInstanceId::parse(&case.heartbeat.instance_id).unwrap(),
-            case.heartbeat.generation,
-            case.heartbeat.sequence,
-            capabilities.clone(),
-        )
-        .unwrap();
-        let next_runner = match commit_device_heartbeat(
-            &device,
-            current_runner.as_ref(),
-            case.expected_heartbeat_revision,
-            &heartbeat,
-            case.server_observed_at_ms,
-            case.lease_ttl_ms,
-        ) {
-            Ok(value) => value,
-            Err(error) => {
-                assert_eq!(
-                    error.to_string(),
-                    case.expected.error.as_deref().unwrap(),
-                    "{}",
-                    case.name
-                );
-                continue;
-            }
-        };
-        let inventory_device = PersistedInventoryDevice::restore(
-            device,
-            SnapshotOwner {
-                issuer: fixture.owner.issuer.clone(),
-                subject: fixture.owner.subject.clone(),
-                tenant_id: fixture.owner.tenant_id.clone(),
-            },
-            false,
-        );
-        let next_inventory = match commit_persisted_inventory(
-            current_inventory.as_ref(),
-            case.expected_inventory_revision,
-            inventory_device,
-            next_runner.instance().clone(),
-        ) {
-            Ok(value) => value,
-            Err(error) => {
-                assert_eq!(
-                    error.to_string(),
-                    case.expected.error.as_deref().unwrap(),
-                    "{}",
-                    case.name
-                );
-                continue;
-            }
-        };
-        let projection = project_persisted_inventory(
-            &next_inventory,
-            &SnapshotOwner {
-                issuer: fixture.owner.issuer.clone(),
-                subject: fixture.owner.subject.clone(),
-                tenant_id: fixture.owner.tenant_id.clone(),
-            },
-            case.evaluated_at_ms,
-            case.stale_after_ms,
-        )
-        .unwrap();
-        assert_eq!(
-            next_runner.revision(),
-            case.expected.heartbeat_revision.unwrap(),
-            "{}",
-            case.name
-        );
-        assert_eq!(
-            next_inventory.revision(),
-            case.expected.inventory_revision.unwrap(),
-            "{}",
-            case.name
-        );
-        assert_eq!(
-            next_runner.instance().generation(),
-            case.expected.generation.unwrap(),
-            "{}",
-            case.name
-        );
-        assert_eq!(
-            next_runner.instance().heartbeat_sequence(),
-            case.expected.heartbeat_sequence.unwrap(),
-            "{}",
-            case.name
-        );
-        assert_eq!(
-            projection.status().as_str(),
-            case.expected.status.unwrap(),
-            "{}",
-            case.name
-        );
-        assert_eq!(
-            projection.fresh,
-            case.expected.fresh.unwrap(),
-            "{}",
-            case.name
-        );
-        assert_eq!(
-            projection.declared_eligible,
-            case.expected.declared_eligible.unwrap(),
-            "{}",
-            case.name
-        );
-        current_runner = Some(next_runner);
-        current_inventory = Some(next_inventory);
     }
-    let inventory = current_inventory.unwrap();
-    assert!(
-        restore_persisted_inventory(
-            inventory.revision(),
-            inventory.device().clone(),
-            inventory.runner().clone(),
-        )
-        .is_ok()
+}
+
+fn next_inventory(
+    fixture: &Fixture,
+    case: &CaseFixture,
+    device_id: &DeviceId,
+    tenant_id: &TenantId,
+    runner: &PersistedRunnerInstance,
+    current_inventory: Option<&PersistedInventoryState>,
+) -> Option<PersistedInventoryState> {
+    let device = Device::restore(
+        device_id.clone(),
+        tenant_id.clone(),
+        DeviceApprovalState::Approved,
+        false,
+    );
+    let inventory_device = PersistedInventoryDevice::restore(
+        device,
+        SnapshotOwner {
+            issuer: fixture.owner.issuer.clone(),
+            subject: fixture.owner.subject.clone(),
+            tenant_id: fixture.owner.tenant_id.clone(),
+        },
+        false,
+    );
+    match commit_persisted_inventory(
+        current_inventory,
+        case.expected_inventory_revision,
+        inventory_device,
+        runner.instance().clone(),
+    ) {
+        Ok(value) => Some(value),
+        Err(error) => {
+            assert_eq!(
+                error.to_string(),
+                case.expected.error.as_deref().unwrap(),
+                "{}",
+                case.name
+            );
+            None
+        }
+    }
+}
+
+fn projection_for(
+    fixture: &Fixture,
+    case: &CaseFixture,
+    inventory: &PersistedInventoryState,
+) -> PersistedInventoryProjection {
+    project_persisted_inventory(
+        inventory,
+        &SnapshotOwner {
+            issuer: fixture.owner.issuer.clone(),
+            subject: fixture.owner.subject.clone(),
+            tenant_id: fixture.owner.tenant_id.clone(),
+        },
+        case.evaluated_at_ms,
+        case.stale_after_ms,
+    )
+    .unwrap()
+}
+
+fn assert_case_projection(
+    fixture: &Fixture,
+    case: &CaseFixture,
+    next_runner: &PersistedRunnerInstance,
+    next_inventory: &PersistedInventoryState,
+) {
+    let projection = projection_for(fixture, case, next_inventory);
+    assert_eq!(
+        next_runner.revision(),
+        case.expected.heartbeat_revision.unwrap(),
+        "{}",
+        case.name
+    );
+    assert_eq!(
+        next_inventory.revision(),
+        case.expected.inventory_revision.unwrap(),
+        "{}",
+        case.name
+    );
+    assert_eq!(
+        next_runner.instance().generation(),
+        case.expected.generation.unwrap(),
+        "{}",
+        case.name
+    );
+    assert_eq!(
+        next_runner.instance().heartbeat_sequence(),
+        case.expected.heartbeat_sequence.unwrap(),
+        "{}",
+        case.name
+    );
+    assert_eq!(
+        projection.status().as_str(),
+        case.expected.status.as_deref().unwrap(),
+        "{}",
+        case.name
+    );
+    assert_eq!(
+        projection.fresh,
+        case.expected.fresh.unwrap(),
+        "{}",
+        case.name
+    );
+    assert_eq!(
+        projection.declared_eligible,
+        case.expected.declared_eligible.unwrap(),
+        "{}",
+        case.name
     );
 }
 

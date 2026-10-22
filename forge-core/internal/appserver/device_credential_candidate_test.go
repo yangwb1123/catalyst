@@ -67,6 +67,11 @@ func TestLifecycleCredentialCandidateIssuesAndPersistsMetadataOnlyPlan(t *testin
 	if wrongScope.Code != http.StatusForbidden {
 		t.Fatalf("wrong scope status=%d body=%q", wrongScope.Code, wrongScope.Body.String())
 	}
+	assertPublishedLifecycleCredential(t, handler, identity, path, body)
+}
+
+func assertPublishedLifecycleCredential(t *testing.T, handler http.Handler, identity *conversationTestIdentity, path, body string) {
+	t.Helper()
 	issued := requestConversationAPI(t, handler, identity, http.MethodPost,
 		lifecycleCredentialCandidatePath, lifecycleCredentialCandidateScope,
 		"application/json", "", body)
@@ -132,6 +137,23 @@ func TestLifecycleCredentialCandidateRotateRevokeAndStaleRevision(t *testing.T) 
 	if issue.Code != http.StatusOK {
 		t.Fatalf("issue status=%d body=%q", issue.Code, issue.Body.String())
 	}
+	assertLifecycleCredentialRotation(t, handler, identity)
+	revoke := requestConversationAPI(t, handler, identity, http.MethodPost,
+		lifecycleCredentialCandidatePath, lifecycleCredentialCandidateScope, "application/json", "",
+		lifecycleCredentialCandidateBody(t, devicecredential.ActionRevoke, 1, "", "", "", 0, "", "", "", 0, 0, 0))
+	if revoke.Code != http.StatusOK {
+		t.Fatalf("revoke status=%d body=%q", revoke.Code, revoke.Body.String())
+	}
+	stale := requestConversationAPI(t, handler, identity, http.MethodPost,
+		lifecycleCredentialCandidatePath, lifecycleCredentialCandidateScope, "application/json", "",
+		lifecycleCredentialCandidateBody(t, devicecredential.ActionRevoke, 2, "", "", "", 0, "", "", "", 0, 0, 0))
+	if stale.Code != http.StatusConflict {
+		t.Fatalf("stale status=%d body=%q", stale.Code, stale.Body.String())
+	}
+}
+
+func assertLifecycleCredentialRotation(t *testing.T, handler http.Handler, identity *conversationTestIdentity) {
+	t.Helper()
 	rotate := requestConversationAPI(t, handler, identity, http.MethodPost,
 		lifecycleCredentialCandidatePath, lifecycleCredentialCandidateScope, "application/json", "",
 		lifecycleCredentialCandidateBody(t, devicecredential.ActionRotate, 1, "", "", "", 0, "credential-b", "key-b", strings.Repeat("b", 64), 180000, 240000, 180000))
@@ -144,18 +166,6 @@ func TestLifecycleCredentialCandidateRotateRevokeAndStaleRevision(t *testing.T) 
 	}
 	if rotated.Next.CredentialID != "credential-b" || rotated.Next.KeyID != "key-b" || rotated.Next.KeyGeneration != 2 {
 		t.Fatalf("unexpected rotation=%#v", rotated)
-	}
-	revoke := requestConversationAPI(t, handler, identity, http.MethodPost,
-		lifecycleCredentialCandidatePath, lifecycleCredentialCandidateScope, "application/json", "",
-		lifecycleCredentialCandidateBody(t, devicecredential.ActionRevoke, 1, "", "", "", 0, "", "", "", 0, 0, 0))
-	if revoke.Code != http.StatusOK {
-		t.Fatalf("revoke status=%d body=%q", revoke.Code, revoke.Body.String())
-	}
-	stale := requestConversationAPI(t, handler, identity, http.MethodPost,
-		lifecycleCredentialCandidatePath, lifecycleCredentialCandidateScope, "application/json", "",
-		lifecycleCredentialCandidateBody(t, devicecredential.ActionRevoke, 2, "", "", "", 0, "", "", "", 0, 0, 0))
-	if stale.Code != http.StatusConflict {
-		t.Fatalf("stale status=%d body=%q", stale.Code, stale.Body.String())
 	}
 }
 

@@ -91,86 +91,96 @@ fn lease_fencing_contract_fixture() {
 
 fn run_case(grant: &LeaseGrant, case: Case) {
     match case.operation.as_str() {
-        "active" => {
-            assert_eq!(
-                grant.is_active(case.observed_at_ms),
-                case.expected.active.expect("active expectation"),
-                "{}",
-                case.name
-            );
-        }
-        "renew" => {
-            let result = grant.renew(
-                case.observed_at_ms,
-                case.fencing_token.expect("renew token"),
-                case.ttl_ms.expect("renew ttl"),
-            );
-            assert_lease_result(
-                &case.name,
-                &case.expected,
-                result.as_ref().map(|_| ()).map_err(|error| *error),
-            );
-            if let Ok(next) = result {
-                assert_eq!(
-                    next.epoch,
-                    case.expected.epoch.expect("renew epoch"),
-                    "{}",
-                    case.name
-                );
-                assert_eq!(
-                    next.issued_at_ms,
-                    case.expected.issued_at_ms.expect("renew issued"),
-                    "{}",
-                    case.name
-                );
-                assert_eq!(
-                    next.expires_at_ms,
-                    case.expected.expires_at_ms.expect("renew expiry"),
-                    "{}",
-                    case.name
-                );
-            }
-        }
-        "proof" => {
-            let result = grant.validate_proof(&case.proof.expect("proof"), case.observed_at_ms);
-            assert_lease_result(&case.name, &case.expected, result);
-        }
-        "terminal" | "terminal_replay" | "terminal_conflict" => {
-            let mut state = seeded_state(grant, &case);
-            let result = state.submit_terminal(
-                grant.proof(),
-                case.disposition.expect("terminal disposition"),
-                case.observed_at_ms,
-            );
-            assert_lease_result(
-                &case.name,
-                &case.expected,
-                result.as_ref().map(|_| ()).map_err(|error| *error),
-            );
-            if let Ok(submission) = result {
-                assert_eq!(submission.replayed, case.expected.replayed, "{}", case.name);
-                assert_eq!(
-                    submission.receipt.disposition.is_uncertain(),
-                    case.expected.uncertain,
-                    "{}",
-                    case.name
-                );
-                if let Some(automatic_retry) = case.expected.automatic_retry {
-                    assert!(!automatic_retry, "{}", case.name);
-                }
-            }
-        }
-        "renew_after_terminal" => {
-            let mut state = seeded_state(grant, &case);
-            let result = state.renew(
-                case.observed_at_ms,
-                case.fencing_token.expect("renew token"),
-                case.ttl_ms.expect("renew ttl"),
-            );
-            assert_lease_result(&case.name, &case.expected, result);
-        }
+        "active" => assert_active(grant, &case),
+        "renew" => run_renew(grant, &case),
+        "proof" => run_proof(grant, &case),
+        "terminal" | "terminal_replay" | "terminal_conflict" => run_terminal(grant, &case),
+        "renew_after_terminal" => run_renew_after_terminal(grant, &case),
         operation => panic!("{}: unsupported operation {operation}", case.name),
     }
+}
+
+fn assert_active(grant: &LeaseGrant, case: &Case) {
+    assert_eq!(
+        grant.is_active(case.observed_at_ms),
+        case.expected.active.expect("active expectation"),
+        "{}",
+        case.name
+    );
+}
+
+fn run_renew(grant: &LeaseGrant, case: &Case) {
+    let result = grant.renew(
+        case.observed_at_ms,
+        case.fencing_token.clone().expect("renew token"),
+        case.ttl_ms.expect("renew ttl"),
+    );
+    assert_lease_result(
+        &case.name,
+        &case.expected,
+        result.as_ref().map(|_| ()).map_err(|error| *error),
+    );
+    if let Ok(next) = result {
+        assert_eq!(
+            next.epoch,
+            case.expected.epoch.expect("renew epoch"),
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            next.issued_at_ms,
+            case.expected.issued_at_ms.expect("renew issued"),
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            next.expires_at_ms,
+            case.expected.expires_at_ms.expect("renew expiry"),
+            "{}",
+            case.name
+        );
+    }
+}
+
+fn run_proof(grant: &LeaseGrant, case: &Case) {
+    let result = grant.validate_proof(case.proof.as_ref().expect("proof"), case.observed_at_ms);
+    assert_lease_result(&case.name, &case.expected, result);
+}
+
+fn run_terminal(grant: &LeaseGrant, case: &Case) {
+    let mut state = seeded_state(grant, case);
+    let result = state.submit_terminal(
+        grant.proof(),
+        case.disposition.clone().expect("terminal disposition"),
+        case.observed_at_ms,
+    );
+    assert_lease_result(
+        &case.name,
+        &case.expected,
+        result.as_ref().map(|_| ()).map_err(|error| *error),
+    );
+    if let Ok(submission) = result {
+        assert_eq!(submission.replayed, case.expected.replayed, "{}", case.name);
+        assert_eq!(
+            submission.receipt.disposition.is_uncertain(),
+            case.expected.uncertain,
+            "{}",
+            case.name
+        );
+        if let Some(automatic_retry) = case.expected.automatic_retry {
+            assert!(!automatic_retry, "{}", case.name);
+        }
+    }
+}
+
+fn run_renew_after_terminal(grant: &LeaseGrant, case: &Case) {
+    let mut state = seeded_state(grant, case);
+    let result = state.renew(
+        case.observed_at_ms,
+        case.fencing_token.clone().expect("renew token"),
+        case.ttl_ms.expect("renew ttl"),
+    );
+    assert_lease_result(&case.name, &case.expected, result);
 }
 
 fn seeded_state(grant: &LeaseGrant, case: &Case) -> LeaseState {

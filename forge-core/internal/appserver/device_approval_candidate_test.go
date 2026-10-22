@@ -54,33 +54,7 @@ func TestLifecycleApprovalCandidateBindsOwnerAndPublishesOnlyCandidatePlan(t *te
 		StaleAfterMS:       90_000,
 	}
 	handler := authenticator.Handler(newLifecycleRegistryCandidateRoutes(&seedConfig))
-	seed := requestConversationAPI(t, handler, identity, http.MethodPost,
-		lifecycleHeartbeatCandidatePath, lifecycleHeartbeatCandidateScope,
-		"application/json", "", lifecycleHeartbeatCandidateBody(t, identity.issuer, "account-42", "tenant-slate", 1, 1, 0))
-	if seed.Code != http.StatusOK {
-		t.Fatalf("seed heartbeat status=%d body=%q", seed.Code, seed.Body.String())
-	}
-	adapter := newPersistedLifecycleRegistryCandidateStore(path)
-	snapshot, err := adapter.ReadSnapshot(context.Background(), modelOwnerForApprovalTest(identity))
-	if err != nil {
-		t.Fatalf("read seed: %v", err)
-	}
-	states := snapshot.States()
-	if len(states) != 1 {
-		t.Fatalf("seed states=%d, want one", len(states))
-	}
-	states[0].Device.ApprovalState = deviceapproval.ApprovalPending
-	states[0].Inventory.Device.ApprovalState = deviceapproval.ApprovalPending
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	empty, err := adapter.ReadSnapshot(context.Background(), modelOwnerForApprovalTest(identity))
-	if err != nil {
-		t.Fatalf("read empty seed image: %v", err)
-	}
-	if _, err := adapter.ReplaceStatesIfUnchanged(context.Background(), modelOwnerForApprovalTest(identity), empty, states); err != nil {
-		t.Fatalf("write pending image: %v", err)
-	}
+	adapter := seedPendingLifecycleApproval(t, handler, identity, path)
 
 	wrongScope := requestConversationAPI(t, handler, identity, http.MethodPost,
 		lifecycleApprovalCandidatePath, lifecycleRegistryCandidateWriteScope,
@@ -95,6 +69,11 @@ func TestLifecycleApprovalCandidateBindsOwnerAndPublishesOnlyCandidatePlan(t *te
 		t.Fatalf("unknown field status=%d body=%q", unknown.Code, unknown.Body.String())
 	}
 
+	assertPublishedLifecycleApproval(t, handler, identity, adapter)
+}
+
+func assertPublishedLifecycleApproval(t *testing.T, handler http.Handler, identity *conversationTestIdentity, adapter lifecycleRegistryCandidateStore) {
+	t.Helper()
 	approve := requestConversationAPI(t, handler, identity, http.MethodPost,
 		lifecycleApprovalCandidatePath, lifecycleApprovalCandidateScope,
 		"application/json", "", lifecycleApprovalCandidateBody(t, "approve", 1, "", ""))
@@ -128,6 +107,38 @@ func TestLifecycleApprovalCandidateBindsOwnerAndPublishesOnlyCandidatePlan(t *te
 	}
 }
 
+func seedPendingLifecycleApproval(t *testing.T, handler http.Handler, identity *conversationTestIdentity, path string) lifecycleRegistryCandidateStore {
+	t.Helper()
+	seed := requestConversationAPI(t, handler, identity, http.MethodPost,
+		lifecycleHeartbeatCandidatePath, lifecycleHeartbeatCandidateScope,
+		"application/json", "", lifecycleHeartbeatCandidateBody(t, identity.issuer, "account-42", "tenant-slate", 1, 1, 0))
+	if seed.Code != http.StatusOK {
+		t.Fatalf("seed heartbeat status=%d body=%q", seed.Code, seed.Body.String())
+	}
+	adapter := newPersistedLifecycleRegistryCandidateStore(path)
+	snapshot, err := adapter.ReadSnapshot(context.Background(), modelOwnerForApprovalTest(identity))
+	if err != nil {
+		t.Fatalf("read seed: %v", err)
+	}
+	states := snapshot.States()
+	if len(states) != 1 {
+		t.Fatalf("seed states=%d, want one", len(states))
+	}
+	states[0].Device.ApprovalState = deviceapproval.ApprovalPending
+	states[0].Inventory.Device.ApprovalState = deviceapproval.ApprovalPending
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	empty, err := adapter.ReadSnapshot(context.Background(), modelOwnerForApprovalTest(identity))
+	if err != nil {
+		t.Fatalf("read empty seed image: %v", err)
+	}
+	if _, err := adapter.ReplaceStatesIfUnchanged(context.Background(), modelOwnerForApprovalTest(identity), empty, states); err != nil {
+		t.Fatalf("write pending image: %v", err)
+	}
+	return adapter
+}
+
 func TestLifecycleApprovalCandidateRotateAndRevokeAreStrictAndOwnerScoped(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	root := t.TempDir()
@@ -153,19 +164,7 @@ func TestLifecycleApprovalCandidateRotateAndRevokeAreStrictAndOwnerScoped(t *tes
 	if seed.Code != http.StatusOK {
 		t.Fatalf("seed heartbeat status=%d body=%q", seed.Code, seed.Body.String())
 	}
-	rotate := requestConversationAPI(t, handler, identity, http.MethodPost,
-		lifecycleApprovalCandidatePath, lifecycleApprovalCandidateScope,
-		"application/json", "", lifecycleApprovalCandidateBody(t, "rotate_key", 1, "key-b", strings.Repeat("d", 64)))
-	if rotate.Code != http.StatusOK {
-		t.Fatalf("rotate status=%d body=%q", rotate.Code, rotate.Body.String())
-	}
-	var rotated lifecycleApprovalCandidateResponse
-	if err := json.Unmarshal(rotate.Body.Bytes(), &rotated); err != nil {
-		t.Fatal(err)
-	}
-	if rotated.Next.KeyID != "key-b" || rotated.Next.KeyGeneration != 2 || rotated.Authority != (deviceapproval.TransitionAuthority{}) {
-		t.Fatalf("unexpected rotation=%#v", rotated)
-	}
+	assertLifecycleApprovalRotation(t, handler, identity)
 	revoke := requestConversationAPI(t, handler, identity, http.MethodPost,
 		lifecycleApprovalCandidatePath, lifecycleApprovalCandidateScope,
 		"application/json", "", lifecycleApprovalCandidateBody(t, "revoke", 1, "", ""))
@@ -183,6 +182,23 @@ func TestLifecycleApprovalCandidateRotateAndRevokeAreStrictAndOwnerScoped(t *tes
 		"application/json", "", lifecycleApprovalCandidateBody(t, "revoke", 2, "", ""))
 	if stale.Code != http.StatusConflict {
 		t.Fatalf("stale revision status=%d body=%q", stale.Code, stale.Body.String())
+	}
+}
+
+func assertLifecycleApprovalRotation(t *testing.T, handler http.Handler, identity *conversationTestIdentity) {
+	t.Helper()
+	rotate := requestConversationAPI(t, handler, identity, http.MethodPost,
+		lifecycleApprovalCandidatePath, lifecycleApprovalCandidateScope,
+		"application/json", "", lifecycleApprovalCandidateBody(t, "rotate_key", 1, "key-b", strings.Repeat("d", 64)))
+	if rotate.Code != http.StatusOK {
+		t.Fatalf("rotate status=%d body=%q", rotate.Code, rotate.Body.String())
+	}
+	var rotated lifecycleApprovalCandidateResponse
+	if err := json.Unmarshal(rotate.Body.Bytes(), &rotated); err != nil {
+		t.Fatal(err)
+	}
+	if rotated.Next.KeyID != "key-b" || rotated.Next.KeyGeneration != 2 || rotated.Authority != (deviceapproval.TransitionAuthority{}) {
+		t.Fatalf("unexpected rotation=%#v", rotated)
 	}
 }
 

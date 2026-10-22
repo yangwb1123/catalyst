@@ -99,6 +99,21 @@ pub fn project_inventory_status(
     if observation.lease_expires_at_ms < observation.snapshot_observed_at_ms {
         return Err(InventoryStatusError::LeaseBeforeSnapshot);
     }
+    validate_vocabulary(observation)?;
+    let age = observation.evaluated_at_ms - observation.snapshot_observed_at_ms;
+    let fresh =
+        age <= stale_after_ms && observation.lease_expires_at_ms > observation.evaluated_at_ms;
+    let status = classify_status(observation, fresh);
+    Ok(InventoryStatusProjection {
+        declared_eligible: status == InventoryStatus::Online,
+        status,
+        fresh,
+    })
+}
+
+fn validate_vocabulary(
+    observation: &InventoryStatusObservation,
+) -> Result<(), InventoryStatusError> {
     if !matches!(
         observation.approval_state.as_str(),
         "approved" | "pending" | "revoked"
@@ -114,10 +129,11 @@ pub fn project_inventory_status(
     if !matches!(observation.reservation_state.as_str(), "none" | "reserved") {
         return Err(InventoryStatusError::UnknownReservation);
     }
-    let age = observation.evaluated_at_ms - observation.snapshot_observed_at_ms;
-    let fresh =
-        age <= stale_after_ms && observation.lease_expires_at_ms > observation.evaluated_at_ms;
-    let status = if observation.approval_state == "revoked" {
+    Ok(())
+}
+
+fn classify_status(observation: &InventoryStatusObservation, fresh: bool) -> InventoryStatus {
+    if observation.approval_state == "revoked" {
         InventoryStatus::Revoked
     } else if observation.cordon_state == "cordoned" {
         InventoryStatus::Cordoned
@@ -131,10 +147,5 @@ pub fn project_inventory_status(
         InventoryStatus::Reserved
     } else {
         InventoryStatus::Online
-    };
-    Ok(InventoryStatusProjection {
-        declared_eligible: status == InventoryStatus::Online,
-        status,
-        fresh,
-    })
+    }
 }

@@ -168,18 +168,7 @@ func TestPersistedInventoryFileSetReadSourceProjectsAllInstancesThroughV1AndV2(t
 	if v2Response.Code != http.StatusOK {
 		t.Fatalf("file-set v2 status=%d body=%q", v2Response.Code, v2Response.Body.String())
 	}
-	var v2 deviceplacement.SessionDeviceObservationInventoryV2
-	if err := json.Unmarshal(v2Response.Body.Bytes(), &v2); err != nil {
-		t.Fatalf("decode file-set v2 observation: %v", err)
-	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(v2); err != nil {
-		t.Fatalf("validate file-set v2 observation: %v", err)
-	}
-	if v2.Owner.Subject != owner.Subject || len(v2.Devices) != 2 ||
-		v2.Devices[0].Device.DeviceID != "device-a" || v2.Devices[1].Device.DeviceID != "device-b" ||
-		v2.ExecutionAuthorized || v2.ReservationCreated || v2.DispatchPerformed {
-		t.Fatalf("file-set v2 observation=%#v", v2)
-	}
+	assertPersistedInventoryFileSetV2Observation(t, owner, v2Response.Body.Bytes())
 }
 
 func TestPersistedInventoryFileSetReadSourceRefreshesAfterAtomicReplacement(t *testing.T) {
@@ -201,17 +190,7 @@ func TestPersistedInventoryFileSetReadSourceRefreshesAfterAtomicReplacement(t *t
 		t.Fatalf("initial observation=%#v", initial)
 	}
 
-	nextRunner := first.Runner
-	nextRunner.HeartbeatSequence = 2
-	nextRunner.ServerObservedAtMS = 101_000
-	nextRunner.CapabilityLeaseExpiresAtMS = 201_000
-	nextFirst, err := deviceinventory.CommitPersistedInventory(&first, first.Revision, first.Device, nextRunner)
-	if err != nil {
-		t.Fatalf("commit replacement: %v", err)
-	}
-	if err := writePersistedInventoryFileSetForCandidateAtPath(path, owner, []deviceinventory.PersistedInventoryState{second, nextFirst}); err != nil {
-		t.Fatalf("replace file-set image: %v", err)
-	}
+	nextFirst := replacePersistedInventoryFileSetForCandidate(t, path, owner, first, second)
 	updated, err := source.ReadOwnedDeviceInventoryV2(context.Background(), model.Owner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	})
@@ -235,6 +214,38 @@ func TestPersistedInventoryFileSetReadSourceRefreshesAfterAtomicReplacement(t *t
 	}); err != context.Canceled {
 		t.Fatalf("canceled context error=%v, want %v", err, context.Canceled)
 	}
+}
+
+func assertPersistedInventoryFileSetV2Observation(t *testing.T, owner deviceinventory.SnapshotOwner, body []byte) {
+	t.Helper()
+	var v2 deviceplacement.SessionDeviceObservationInventoryV2
+	if err := json.Unmarshal(body, &v2); err != nil {
+		t.Fatalf("decode file-set v2 observation: %v", err)
+	}
+	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(v2); err != nil {
+		t.Fatalf("validate file-set v2 observation: %v", err)
+	}
+	if v2.Owner.Subject != owner.Subject || len(v2.Devices) != 2 ||
+		v2.Devices[0].Device.DeviceID != "device-a" || v2.Devices[1].Device.DeviceID != "device-b" ||
+		v2.ExecutionAuthorized || v2.ReservationCreated || v2.DispatchPerformed {
+		t.Fatalf("file-set v2 observation=%#v", v2)
+	}
+}
+
+func replacePersistedInventoryFileSetForCandidate(t *testing.T, path string, owner deviceinventory.SnapshotOwner, first, second deviceinventory.PersistedInventoryState) deviceinventory.PersistedInventoryState {
+	t.Helper()
+	nextRunner := first.Runner
+	nextRunner.HeartbeatSequence = 2
+	nextRunner.ServerObservedAtMS = 101_000
+	nextRunner.CapabilityLeaseExpiresAtMS = 201_000
+	nextFirst, err := deviceinventory.CommitPersistedInventory(&first, first.Revision, first.Device, nextRunner)
+	if err != nil {
+		t.Fatalf("commit replacement: %v", err)
+	}
+	if err := writePersistedInventoryFileSetForCandidateAtPath(path, owner, []deviceinventory.PersistedInventoryState{second, nextFirst}); err != nil {
+		t.Fatalf("replace file-set image: %v", err)
+	}
+	return nextFirst
 }
 
 func writePersistedInventoryFileForCandidate(t *testing.T, state deviceinventory.PersistedInventoryState) string {

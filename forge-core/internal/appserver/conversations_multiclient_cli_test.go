@@ -21,10 +21,8 @@ import (
 )
 
 func assertForgeRuntimeCLIListsOwnedConversationsAcrossPages(
-	t *testing.T,
-	executable, apiURL string,
-	identity *conversationTestIdentity,
-	bridge *runtimebridge.Client,
+	t *testing.T, executable, apiURL string,
+	identity *conversationTestIdentity, bridge *runtimebridge.Client,
 	recorder *conversationHTTPRecorder,
 ) {
 	t.Helper()
@@ -36,27 +34,8 @@ func assertForgeRuntimeCLIListsOwnedConversationsAcrossPages(
 		t.Fatalf("read pagination E2E baseline: page=%#v err=%v", baseline, err)
 	}
 
-	seeder := &http.Client{Timeout: 20 * time.Second}
 	seederToken := tokenForIndependentClient(identity, scopes, "cli-pagination-seeder")
-	seedIDs := make(map[string]struct{}, seedCount)
-	const requestBody = `{"scope":{"kind":"global"},"title":"Cross-page session fixture"}`
-	for index := 0; index < seedCount; index++ {
-		response := doConversationClientRequest(
-			t, seeder, apiURL, seederToken, http.MethodPost, conversationCollectionPath,
-			"application/json", "cli-page-seed-"+strconv.Itoa(index), requestBody,
-		)
-		if response.StatusCode != http.StatusCreated {
-			t.Fatalf("seed session %d status=%d body=%q",
-				index, response.StatusCode, readConversationClientBody(t, response))
-		}
-		var created model.Conversation
-		if err := json.NewDecoder(response.Body).Decode(&created); err != nil || created.ID == "" {
-			_ = response.Body.Close()
-			t.Fatalf("seed session %d response=%#v decode=%v", index, created, err)
-		}
-		_ = response.Body.Close()
-		seedIDs[created.ID] = struct{}{}
-	}
+	seedIDs := seedCLIPageConversations(t, apiURL, seederToken, seedCount)
 
 	firstPage, err := bridge.ListOwnedConversations(context.Background(), owner, "", conversationPageMax)
 	if err != nil || !firstPage.HasMore || firstPage.NextAfterID == nil {
@@ -76,10 +55,44 @@ func assertForgeRuntimeCLIListsOwnedConversationsAcrossPages(
 	if err := json.Unmarshal([]byte(output), &page); err != nil {
 		t.Fatalf("decode CLI cross-page owner list: %v; stdout=%q", err, output)
 	}
-	if len(page.Conversations) != len(baseline.Conversations)+seedCount ||
-		page.HasMore || page.NextAfterID != nil {
+	assertCLIPageConversations(t, page, len(baseline.Conversations), seedCount, seedIDs, recorder, firstListRequest, *firstPage.NextAfterID)
+
+	assertCLIForeignConversationPage(t, executable, apiURL, identity, recorder)
+}
+
+func seedCLIPageConversations(t *testing.T, apiURL, seederToken string, seedCount int) map[string]struct{} {
+	t.Helper()
+	seeder := &http.Client{Timeout: 20 * time.Second}
+	seedIDs := make(map[string]struct{}, seedCount)
+	const requestBody = `{"scope":{"kind":"global"},"title":"Cross-page session fixture"}`
+	for index := 0; index < seedCount; index++ {
+		response := doConversationClientRequest(
+			t, seeder, apiURL, seederToken, http.MethodPost, conversationCollectionPath,
+			"application/json", "cli-page-seed-"+strconv.Itoa(index), requestBody,
+		)
+		if response.StatusCode != http.StatusCreated {
+			t.Fatalf("seed session %d status=%d body=%q",
+				index, response.StatusCode, readConversationClientBody(t, response))
+		}
+		var created model.Conversation
+		if err := json.NewDecoder(response.Body).Decode(&created); err != nil || created.ID == "" {
+			_ = response.Body.Close()
+			t.Fatalf("seed session %d response=%#v decode=%v", index, created, err)
+		}
+		_ = response.Body.Close()
+		seedIDs[created.ID] = struct{}{}
+	}
+	return seedIDs
+}
+
+func assertCLIPageConversations(
+	t *testing.T, page model.OwnedConversationPage, baselineCount, seedCount int, seedIDs map[string]struct{},
+	recorder *conversationHTTPRecorder, firstListRequest int, nextAfterID string,
+) {
+	t.Helper()
+	if len(page.Conversations) != baselineCount+seedCount || page.HasMore || page.NextAfterID != nil {
 		t.Fatalf("CLI cross-page owner list count=%d has_more=%t cursor=%v, baseline=%d seed=%d",
-			len(page.Conversations), page.HasMore, page.NextAfterID, len(baseline.Conversations), seedCount)
+			len(page.Conversations), page.HasMore, page.NextAfterID, baselineCount, seedCount)
 	}
 	seen := make(map[string]struct{}, len(page.Conversations))
 	previousID := ""
@@ -103,13 +116,16 @@ func assertForgeRuntimeCLIListsOwnedConversationsAcrossPages(
 		}) ||
 		requests[1] != (recordedConversationRequest{
 			method: http.MethodGet, path: conversationCollectionPath,
-			query: "limit=128&after_id=" + *firstPage.NextAfterID,
+			query: "limit=128&after_id=" + nextAfterID,
 		}) {
 		t.Fatalf("CLI cross-page list requests=%#v; expected exactly two cursor-linked owner-page reads", requests)
 	}
+}
 
+func assertCLIForeignConversationPage(t *testing.T, executable, apiURL string, identity *conversationTestIdentity, recorder *conversationHTTPRecorder) {
+	t.Helper()
 	foreignHome := t.TempDir()
-	foreignToken := tokenForPrincipal(identity, "account-foreign", scopes, "cli-pagination-foreign")
+	foreignToken := tokenForPrincipal(identity, "account-foreign", "forge:conversations:read forge:conversations:write", "cli-pagination-foreign")
 	firstForeignRequest := len(recorder.snapshot())
 	foreignOutput, foreignStderr, err := runForgeRuntimeCLI(
 		t, executable, apiURL, foreignToken, foreignHome,
@@ -133,8 +149,7 @@ func assertForgeRuntimeCLIListsOwnedConversationsAcrossPages(
 }
 
 func assertForgeRuntimeCLIClientsShareOwnedConversationAndPrompts(
-	t *testing.T,
-	executable, apiURL string,
+	t *testing.T, executable, apiURL string,
 	identity *conversationTestIdentity,
 	changesAfter uint64,
 ) model.Conversation {
@@ -172,20 +187,28 @@ func assertForgeRuntimeCLIClientsShareOwnedConversationAndPrompts(
 	}
 
 	promptContent := "Prompt submitted by remote CLI client B"
+	appendAndAssertCLISharedPromptAndChanges(t, executable, apiURL, tokenA, clientAHome, tokenB, clientBHome, created.ID, promptContent, changesAfter)
+	assertCLISharedForeignAccessAndNoRun(t, executable, apiURL, tokenA, clientAHome, tokenC, clientCHome, created.ID)
+	return created
+}
+
+func appendAndAssertCLISharedPromptAndChanges(
+	t *testing.T, executable, apiURL, tokenA, clientAHome, tokenB, clientBHome, conversationID, promptContent string, changesAfter uint64,
+) {
+	t.Helper()
 	appendOutput, appendStderr, err := runForgeRuntimeCLI(t, executable, apiURL, tokenB, clientBHome,
 		"--json", "--idempotency-key", "cli-client-b-prompt",
-		"remote", "prompts", "add", created.ID, "--expected-version", "1", promptContent)
+		"remote", "prompts", "add", conversationID, "--expected-version", "1", promptContent)
 	if err != nil {
 		t.Fatalf("CLI client B Prompt append failed: stderr=%q stdout=%q err=%v", appendStderr, appendOutput, err)
 	}
-
 	historyOutput, historyStderr, err := runForgeRuntimeCLI(t, executable, apiURL, tokenA, clientAHome,
-		"--json", "remote", "prompts", "list", created.ID)
+		"--json", "remote", "prompts", "list", conversationID)
 	if err != nil {
 		t.Fatalf("CLI client A Prompt history read failed: stderr=%q stdout=%q err=%v", historyStderr, historyOutput, err)
 	}
 	var history model.ConversationPromptPage
-	if err := json.Unmarshal([]byte(historyOutput), &history); err != nil || history.ConversationID != created.ID ||
+	if err := json.Unmarshal([]byte(historyOutput), &history); err != nil || history.ConversationID != conversationID ||
 		len(history.Prompts) != 1 || history.Prompts[0].Role != "user" || history.Prompts[0].Content != promptContent {
 		t.Fatalf("CLI client A Prompt history=%#v stdout=%q decode=%v", history, historyOutput, err)
 	}
@@ -198,11 +221,14 @@ func assertForgeRuntimeCLIClientsShareOwnedConversationAndPrompts(
 	var changes model.OwnedConversationChangePage
 	if err := json.Unmarshal([]byte(changesOutput), &changes); err != nil || changes.AfterCursor != changesAfter ||
 		changes.ScannedThroughCursor != changesAfter+2 || changes.HasMore || len(changes.Changes) != 2 ||
-		changes.Changes[0].ConversationID != created.ID || changes.Changes[0].Kind != "conversation_created" ||
-		changes.Changes[1].ConversationID != created.ID || changes.Changes[1].Kind != "prompt_appended" {
+		changes.Changes[0].ConversationID != conversationID || changes.Changes[0].Kind != "conversation_created" ||
+		changes.Changes[1].ConversationID != conversationID || changes.Changes[1].Kind != "prompt_appended" {
 		t.Fatalf("CLI client A change feed=%#v stdout=%q decode=%v", changes, changesOutput, err)
 	}
+}
 
+func assertCLISharedForeignAccessAndNoRun(t *testing.T, executable, apiURL, tokenA, clientAHome, tokenC, clientCHome, conversationID string) {
+	t.Helper()
 	foreignListOutput, foreignListStderr, err := runForgeRuntimeCLI(t, executable, apiURL, tokenC, clientCHome,
 		"--json", "remote", "sessions", "list")
 	if err != nil {
@@ -213,23 +239,22 @@ func assertForgeRuntimeCLIClientsShareOwnedConversationAndPrompts(
 		t.Fatalf("foreign CLI client received owner data: page=%#v stdout=%q decode=%v", foreignPage, foreignListOutput, err)
 	}
 	foreignHistoryOutput, foreignHistoryStderr, err := runForgeRuntimeCLI(t, executable, apiURL, tokenC, clientCHome,
-		"--json", "remote", "prompts", "list", created.ID)
+		"--json", "remote", "prompts", "list", conversationID)
 	if err == nil || !strings.Contains(foreignHistoryStderr, "HTTP 404 (not_found)") {
 		t.Fatalf("foreign CLI client Conversation read should be hidden: stderr=%q stdout=%q err=%v",
 			foreignHistoryStderr, foreignHistoryOutput, err)
 	}
 
 	runsOutput, runsStderr, err := runForgeRuntimeCLI(t, executable, apiURL, tokenA, clientAHome,
-		"--json", "remote", "runs", "list", created.ID, "--limit", "25")
+		"--json", "remote", "runs", "list", conversationID, "--limit", "25")
 	if err != nil {
 		t.Fatalf("CLI client A Run observation failed: stderr=%q stdout=%q err=%v", runsStderr, runsOutput, err)
 	}
 	var runPage runmodel.OwnedRunPage
-	if err := json.Unmarshal([]byte(runsOutput), &runPage); err != nil || runPage.ConversationID != created.ID ||
+	if err := json.Unmarshal([]byte(runsOutput), &runPage); err != nil || runPage.ConversationID != conversationID ||
 		runPage.Runs == nil || len(runPage.Runs) != 0 || runPage.HasMore {
 		t.Fatalf("Prompt append unexpectedly started a Run: page=%#v stdout=%q decode=%v", runPage, runsOutput, err)
 	}
-	return created
 }
 
 func assertNoPendingRunIntentAfterPrompt(

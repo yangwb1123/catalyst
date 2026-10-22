@@ -176,50 +176,38 @@ fn v2_evaluation_rejects_noncanonical_observation_attributes() {
 
     let mut unknown_cordon = fixture.observation.clone();
     unknown_cordon.devices[0].device.cordon_state = "unknown".to_owned();
-    assert_eq!(
-        evaluate_persisted_inventory_observation_v2(
-            &unknown_cordon,
-            &owner,
-            requirements(&fixture.requirements),
-            fixture.evaluated_at_ms,
-        ),
-        Err(PersistedInventoryPlacementV2Error::InvalidCandidate)
+    assert_v2_error(
+        &fixture,
+        &owner,
+        &unknown_cordon,
+        PersistedInventoryPlacementV2Error::InvalidCandidate,
     );
 
     let mut uppercase_os = fixture.observation.clone();
     uppercase_os.devices[0].device.os = "LINUX".to_owned();
-    assert_eq!(
-        evaluate_persisted_inventory_observation_v2(
-            &uppercase_os,
-            &owner,
-            requirements(&fixture.requirements),
-            fixture.evaluated_at_ms,
-        ),
-        Err(PersistedInventoryPlacementV2Error::InvalidCandidate)
+    assert_v2_error(
+        &fixture,
+        &owner,
+        &uppercase_os,
+        PersistedInventoryPlacementV2Error::InvalidCandidate,
     );
 
     let mut unsorted_gpus = fixture.observation.clone();
     unsorted_gpus.devices[0].device.gpus.swap(0, 1);
-    assert_eq!(
-        evaluate_persisted_inventory_observation_v2(
-            &unsorted_gpus,
-            &owner,
-            requirements(&fixture.requirements),
-            fixture.evaluated_at_ms,
-        ),
-        Err(PersistedInventoryPlacementV2Error::InvalidCandidate)
+    assert_v2_error(
+        &fixture,
+        &owner,
+        &unsorted_gpus,
+        PersistedInventoryPlacementV2Error::InvalidCandidate,
     );
 
     let mut unsorted_devices = fixture.observation.clone();
     unsorted_devices.devices.swap(0, 1);
-    assert_eq!(
-        evaluate_persisted_inventory_observation_v2(
-            &unsorted_devices,
-            &owner,
-            requirements(&fixture.requirements),
-            fixture.evaluated_at_ms,
-        ),
-        Err(PersistedInventoryPlacementV2Error::InvalidObservation)
+    assert_v2_error(
+        &fixture,
+        &owner,
+        &unsorted_devices,
+        PersistedInventoryPlacementV2Error::InvalidObservation,
     );
 }
 
@@ -227,48 +215,60 @@ fn v2_evaluation_rejects_noncanonical_observation_attributes() {
 fn v2_evaluation_enforces_capability_lease_ttl_bounds() {
     let fixture: Fixture = serde_json::from_str(FIXTURE).unwrap();
     let owner = owner(&fixture.evaluation_owner);
+
     let mut below_minimum = fixture.observation.clone();
     below_minimum.devices[0].device.lease_expires_at_ms = 100_999;
-    assert_eq!(
-        evaluate_persisted_inventory_observation_v2(
-            &below_minimum,
-            &owner,
-            requirements(&fixture.requirements),
-            fixture.evaluated_at_ms,
-        ),
-        Err(PersistedInventoryPlacementV2Error::InvalidCandidate)
+    assert_v2_error(
+        &fixture,
+        &owner,
+        &below_minimum,
+        PersistedInventoryPlacementV2Error::InvalidCandidate,
     );
 
     let mut above_maximum = fixture.observation.clone();
     above_maximum.devices[0].device.lease_expires_at_ms = 700_001;
-    assert_eq!(
-        evaluate_persisted_inventory_observation_v2(
-            &above_maximum,
-            &owner,
-            requirements(&fixture.requirements),
-            fixture.evaluated_at_ms,
-        ),
-        Err(PersistedInventoryPlacementV2Error::InvalidCandidate)
+    assert_v2_error(
+        &fixture,
+        &owner,
+        &above_maximum,
+        PersistedInventoryPlacementV2Error::InvalidCandidate,
     );
 
     let mut minimum = fixture.observation.clone();
     minimum.devices[0].device.lease_expires_at_ms = 101_000;
-    assert!(
-        evaluate_persisted_inventory_observation_v2(
-            &minimum,
-            &owner,
-            requirements(&fixture.requirements),
-            fixture.evaluated_at_ms,
-        )
-        .is_ok()
-    );
+    assert_v2_accepted(&fixture, &owner, &minimum);
 
     let mut maximum = fixture.observation.clone();
     maximum.devices[0].device.lease_expires_at_ms = 700_000;
+    assert_v2_accepted(&fixture, &owner, &maximum);
+}
+
+fn assert_v2_error(
+    fixture: &Fixture,
+    owner: &SnapshotOwner,
+    observation: &PersistedInventoryObservationV2,
+    expected: PersistedInventoryPlacementV2Error,
+) {
+    assert_eq!(
+        evaluate_persisted_inventory_observation_v2(
+            observation,
+            owner,
+            requirements(&fixture.requirements),
+            fixture.evaluated_at_ms,
+        ),
+        Err(expected)
+    );
+}
+
+fn assert_v2_accepted(
+    fixture: &Fixture,
+    owner: &SnapshotOwner,
+    observation: &PersistedInventoryObservationV2,
+) {
     assert!(
         evaluate_persisted_inventory_observation_v2(
-            &maximum,
-            &owner,
+            observation,
+            owner,
             requirements(&fixture.requirements),
             fixture.evaluated_at_ms,
         )

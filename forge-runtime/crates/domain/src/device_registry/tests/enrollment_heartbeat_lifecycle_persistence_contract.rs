@@ -153,6 +153,31 @@ struct RestoredImage {
 #[test]
 fn enrollment_heartbeat_lifecycle_persistence_contract_fixture() {
     let fixture: Fixture = serde_json::from_str(FIXTURE).unwrap();
+    assert_fixture_header(&fixture);
+
+    for image in &fixture.images {
+        assert_image_links(&fixture, image);
+        assert_restored_image(&fixture, image);
+    }
+
+    let initial = &fixture.images[0];
+    for case in &fixture.cases {
+        let result = restore_case(&fixture, initial, case);
+        match (result, case.expected.accepted) {
+            (Ok(_), true) => {}
+            (Ok(_), false) => panic!("{}: malformed image was accepted", case.name),
+            (Err(error), false) => assert_eq!(
+                error,
+                case.expected.error.as_deref().unwrap(),
+                "{}",
+                case.name
+            ),
+            (Err(error), true) => panic!("{}: image rejected with {error}", case.name),
+        }
+    }
+}
+
+fn assert_fixture_header(fixture: &Fixture) {
     assert_eq!(
         fixture.schema_version,
         "forge.device-enrollment-heartbeat-lifecycle-persistence/v1"
@@ -173,124 +198,97 @@ fn enrollment_heartbeat_lifecycle_persistence_contract_fixture() {
     assert_eq!(fixture.device.reservation_state, "none");
     assert_eq!(fixture.images.len(), 2);
     assert_eq!(fixture.cases.len(), 7);
+}
 
-    for image in &fixture.images {
-        assert!(image.expected.accepted, "{}", image.name);
-        assert_eq!(image.inventory.device_id, fixture.device.device_id);
-        assert_eq!(image.inventory.runner_device_id, image.heartbeat.device_id);
-        assert_eq!(
-            image.inventory.runner_instance_id,
-            image.heartbeat.instance_id
-        );
-        assert_eq!(
-            image.inventory.runner_generation,
-            image.heartbeat.generation
-        );
-        assert_eq!(
-            image.inventory.runner_heartbeat_sequence,
-            image.heartbeat.heartbeat_sequence
-        );
-        assert_eq!(
-            image.inventory.runner_server_observed_at_ms,
-            image.heartbeat.server_observed_at_ms
-        );
-        assert_eq!(
-            image.inventory.runner_capability_lease_expires_at_ms,
-            image.heartbeat.capability_lease_expires_at_ms
-        );
-        assert_eq!(image.inventory.runner_liveness, image.heartbeat.liveness);
-        let restored = restore_image(&fixture, image, None, None, None).unwrap();
-        assert_eq!(restored.revision, image.expected.revision, "{}", image.name);
-        assert_eq!(
-            restored.heartbeat.revision(),
-            image.expected.heartbeat_revision,
-            "{}",
-            image.name
-        );
-        assert_eq!(
-            restored.inventory.revision(),
-            image.expected.inventory_revision,
-            "{}",
-            image.name
-        );
-        assert_eq!(
-            restored.heartbeat.instance().device_id(),
-            restored.inventory.runner().device_id(),
-            "{}",
-            image.name
-        );
-        assert_eq!(
-            restored.heartbeat.instance().generation(),
-            restored.inventory.runner().generation(),
-            "{}",
-            image.name
-        );
-        assert_eq!(
-            restored.heartbeat.instance().heartbeat_sequence(),
-            restored.inventory.runner().heartbeat_sequence(),
-            "{}",
-            image.name
-        );
-    }
+fn assert_image_links(fixture: &Fixture, image: &ImageFixture) {
+    assert!(image.expected.accepted, "{}", image.name);
+    assert_eq!(image.inventory.device_id, fixture.device.device_id);
+    assert_eq!(image.inventory.runner_device_id, image.heartbeat.device_id);
+    assert_eq!(
+        image.inventory.runner_instance_id,
+        image.heartbeat.instance_id
+    );
+    assert_eq!(
+        image.inventory.runner_generation,
+        image.heartbeat.generation
+    );
+    assert_eq!(
+        image.inventory.runner_heartbeat_sequence,
+        image.heartbeat.heartbeat_sequence
+    );
+    assert_eq!(
+        image.inventory.runner_server_observed_at_ms,
+        image.heartbeat.server_observed_at_ms
+    );
+    assert_eq!(
+        image.inventory.runner_capability_lease_expires_at_ms,
+        image.heartbeat.capability_lease_expires_at_ms
+    );
+    assert_eq!(image.inventory.runner_liveness, image.heartbeat.liveness);
+}
 
-    let initial = &fixture.images[0];
-    for case in &fixture.cases {
-        let result = restore_image(
-            &fixture,
+fn assert_restored_image(fixture: &Fixture, image: &ImageFixture) {
+    let restored = restore_image(fixture, image, None, None, None).unwrap();
+    assert_eq!(restored.revision, image.expected.revision, "{}", image.name);
+    assert_eq!(
+        restored.heartbeat.revision(),
+        image.expected.heartbeat_revision,
+        "{}",
+        image.name
+    );
+    assert_eq!(
+        restored.inventory.revision(),
+        image.expected.inventory_revision,
+        "{}",
+        image.name
+    );
+    assert_eq!(
+        restored.heartbeat.instance().device_id(),
+        restored.inventory.runner().device_id(),
+        "{}",
+        image.name
+    );
+    assert_eq!(
+        restored.heartbeat.instance().generation(),
+        restored.inventory.runner().generation(),
+        "{}",
+        image.name
+    );
+    assert_eq!(
+        restored.heartbeat.instance().heartbeat_sequence(),
+        restored.inventory.runner().heartbeat_sequence(),
+        "{}",
+        image.name
+    );
+}
+
+fn restore_case(
+    fixture: &Fixture,
+    initial: &ImageFixture,
+    case: &CaseFixture,
+) -> Result<RestoredImage, &'static str> {
+    if case.runner_device_id.is_some()
+        || case.runner_generation.is_some()
+        || case.owner_subject.is_some()
+    {
+        return restore_image_with_overrides(
+            fixture,
             initial,
-            Some(case.outer_revision),
-            Some(case.heartbeat_revision),
-            Some(case.inventory_revision),
-        );
-        let result = match (
+            case.outer_revision,
+            case.heartbeat_revision,
+            case.inventory_revision,
             case.runner_device_id.as_deref(),
             case.runner_generation,
             case.owner_subject.as_deref(),
-        ) {
-            (Some(device_id), generation, owner_subject) => restore_image_with_overrides(
-                &fixture,
-                initial,
-                case.outer_revision,
-                case.heartbeat_revision,
-                case.inventory_revision,
-                Some(device_id),
-                generation,
-                owner_subject,
-            ),
-            (None, Some(generation), owner_subject) => restore_image_with_overrides(
-                &fixture,
-                initial,
-                case.outer_revision,
-                case.heartbeat_revision,
-                case.inventory_revision,
-                None,
-                Some(generation),
-                owner_subject,
-            ),
-            (None, None, Some(owner_subject)) => restore_image_with_overrides(
-                &fixture,
-                initial,
-                case.outer_revision,
-                case.heartbeat_revision,
-                case.inventory_revision,
-                None,
-                None,
-                Some(owner_subject),
-            ),
-            (None, None, None) => result,
-        };
-        match (result, case.expected.accepted) {
-            (Ok(_), true) => {}
-            (Ok(_), false) => panic!("{}: malformed image was accepted", case.name),
-            (Err(error), false) => assert_eq!(
-                error,
-                case.expected.error.as_deref().unwrap(),
-                "{}",
-                case.name
-            ),
-            (Err(error), true) => panic!("{}: image rejected with {error}", case.name),
-        }
+        );
     }
+    restore_image(
+        fixture,
+        initial,
+        Some(case.outer_revision),
+        Some(case.heartbeat_revision),
+        Some(case.inventory_revision),
+    )
 }
 
 fn restore_image(

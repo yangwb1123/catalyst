@@ -86,8 +86,21 @@ func TestLifecycleHeartbeatCandidateUsesServerClockAndPersistsCandidateImage(t *
 	if clockCalls != 1 {
 		t.Fatalf("clock calls=%d, want one server-owned observation", clockCalls)
 	}
+	assertLifecycleHeartbeatPublishedResponse(t, identity, path, response.Body.Bytes())
+
+	get := requestConversationAPI(t, handler, identity, http.MethodGet,
+		lifecycleRegistryCandidatePath, lifecycleRegistryCandidateReadScope, "", "", "")
+	if get.Code != http.StatusOK || !strings.Contains(get.Body.String(), `"device_id":"device-a"`) {
+		t.Fatalf("lifecycle GET status=%d body=%q", get.Code, get.Body.String())
+	}
+
+	assertLifecycleHeartbeatRejectsCallerState(t, handler, identity, body)
+}
+
+func assertLifecycleHeartbeatPublishedResponse(t *testing.T, identity *conversationTestIdentity, path string, body []byte) {
+	t.Helper()
 	var published lifecycleHeartbeatCandidateResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &published); err != nil {
+	if err := json.Unmarshal(body, &published); err != nil {
 		t.Fatalf("decode heartbeat response: %v", err)
 	}
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
@@ -101,13 +114,10 @@ func TestLifecycleHeartbeatCandidateUsesServerClockAndPersistsCandidateImage(t *
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("candidate file info=%v, want mode 0600", err)
 	}
+}
 
-	get := requestConversationAPI(t, handler, identity, http.MethodGet,
-		lifecycleRegistryCandidatePath, lifecycleRegistryCandidateReadScope, "", "", "")
-	if get.Code != http.StatusOK || !strings.Contains(get.Body.String(), `"device_id":"device-a"`) {
-		t.Fatalf("lifecycle GET status=%d body=%q", get.Code, get.Body.String())
-	}
-
+func assertLifecycleHeartbeatRejectsCallerState(t *testing.T, handler http.Handler, identity *conversationTestIdentity, body string) {
+	t.Helper()
 	// Device supplied observation time is not part of the request contract; the
 	// server-owned clock above is the only accepted time source.
 	withCallerTime := body[:len(body)-1] + `,"server_observed_at_ms":120000}`
@@ -173,6 +183,11 @@ func TestLifecycleHeartbeatCandidateRejectsApprovalProofReplayAndScopeViolations
 	if replay.Code != http.StatusConflict || !strings.Contains(replay.Body.String(), `"code":"heartbeat_conflict"`) {
 		t.Fatalf("replay status=%d body=%q", replay.Code, replay.Body.String())
 	}
+	assertLifecycleHeartbeatRejectsForeignProof(t, handler, identity)
+}
+
+func assertLifecycleHeartbeatRejectsForeignProof(t *testing.T, handler http.Handler, identity *conversationTestIdentity) {
+	t.Helper()
 	foreign := lifecycleHeartbeatCandidateBody(t, identity.issuer, "account-42", "tenant-slate", 1, 2, 1)
 	var foreignValue map[string]any
 	if err := json.Unmarshal([]byte(foreign), &foreignValue); err != nil {

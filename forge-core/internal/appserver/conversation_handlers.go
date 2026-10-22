@@ -140,15 +140,9 @@ func (routes conversationRoutes) importConversationHandler(w http.ResponseWriter
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "conversation import request is invalid")
 		return
 	}
-	totalContentBytes := 0
-	for _, prompt := range request.Prompts {
-		contentBytes := len(prompt.Content)
-		if (prompt.Role != "user" && prompt.Role != "assistant") || strings.TrimSpace(prompt.Content) == "" ||
-			contentBytes > conversationImportContentMaxBytes-totalContentBytes {
-			writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "conversation import request is invalid")
-			return
-		}
-		totalContentBytes += contentBytes
+	if !validConversationImportContent(request.Prompts) {
+		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "conversation import request is invalid")
+		return
 	}
 	owner, ok := conversationOwner(r)
 	if !ok {
@@ -173,6 +167,19 @@ func (routes conversationRoutes) importConversationHandler(w http.ResponseWriter
 		status = http.StatusOK
 	}
 	writeConversationJSON(w, r, status, result)
+}
+
+func validConversationImportContent(prompts []model.ConversationImportPrompt) bool {
+	totalContentBytes := 0
+	for _, prompt := range prompts {
+		contentBytes := len(prompt.Content)
+		if (prompt.Role != "user" && prompt.Role != "assistant") || strings.TrimSpace(prompt.Content) == "" ||
+			contentBytes > conversationImportContentMaxBytes-totalContentBytes {
+			return false
+		}
+		totalContentBytes += contentBytes
+	}
+	return true
 }
 
 func validConversationImportPromptShape(body []byte) bool {
@@ -209,21 +216,12 @@ func (routes conversationRoutes) listConversationPrompts(w http.ResponseWriter, 
 		writeConversationRequestError(w, r, err)
 		return
 	}
-	var before *model.PromptPageCursor
 	timeValues, hasTime := query["before_created_at_ms"]
 	idValues, hasID := query["before_prompt_id"]
-	if hasTime != hasID {
+	before, ok := parsePromptPageCursor(timeValues, idValues, hasTime, hasID)
+	if !ok {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "pagination query is invalid")
 		return
-	}
-	if hasTime {
-		createdAtMS, parseErr := parseUnsignedDecimal(timeValues[0])
-		promptID := idValues[0]
-		if parseErr != nil || createdAtMS > maxSafeJSONInteger || strings.TrimSpace(promptID) == "" || len(promptID) > conversationIDMaxBytes {
-			writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "pagination query is invalid")
-			return
-		}
-		before = &model.PromptPageCursor{CreatedAtMS: createdAtMS, PromptID: promptID}
 	}
 	owner, ok := conversationOwner(r)
 	if !ok {
@@ -244,6 +242,21 @@ func (routes conversationRoutes) listConversationPrompts(w http.ResponseWriter, 
 		return
 	}
 	writeConversationJSON(w, r, http.StatusOK, page)
+}
+
+func parsePromptPageCursor(timeValues, idValues []string, hasTime, hasID bool) (*model.PromptPageCursor, bool) {
+	if hasTime != hasID {
+		return nil, false
+	}
+	if !hasTime {
+		return nil, true
+	}
+	createdAtMS, err := parseUnsignedDecimal(timeValues[0])
+	promptID := idValues[0]
+	if err != nil || createdAtMS > maxSafeJSONInteger || strings.TrimSpace(promptID) == "" || len(promptID) > conversationIDMaxBytes {
+		return nil, false
+	}
+	return &model.PromptPageCursor{CreatedAtMS: createdAtMS, PromptID: promptID}, true
 }
 
 func (routes conversationRoutes) listConversationRuns(w http.ResponseWriter, r *http.Request) {

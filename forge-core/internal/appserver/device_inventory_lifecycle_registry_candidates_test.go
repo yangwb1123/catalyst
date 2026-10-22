@@ -109,6 +109,11 @@ func TestLifecycleRegistryClientInstanceCandidatesProjectOneOwnerSource(t *testi
 		t.Fatalf("session view=%#v", sessionView)
 	}
 
+	assertLifecycleClientInstanceResourceView(t, handler, identity, owner, len(instances))
+}
+
+func assertLifecycleClientInstanceResourceView(t *testing.T, handler http.Handler, identity *conversationTestIdentity, owner deviceidentity.Owner, instanceCount int) {
+	t.Helper()
 	resourceResponse := requestConversationAPI(t, handler, identity, http.MethodGet,
 		clientInstanceResourceViewCandidatePath, clientInstanceResourceViewCandidateScope, "", "", "")
 	if resourceResponse.Code != http.StatusOK {
@@ -121,7 +126,7 @@ func TestLifecycleRegistryClientInstanceCandidatesProjectOneOwnerSource(t *testi
 	if err := resourceView.Validate(); err != nil {
 		t.Fatalf("validate resource view: %v", err)
 	}
-	if resourceView.Owner.Subject != owner.Subject || len(resourceView.Instances) != len(instances) ||
+	if resourceView.Owner.Subject != owner.Subject || len(resourceView.Instances) != instanceCount ||
 		len(resourceView.Devices) != 2 || resourceView.Devices[0].DeviceID != "device-a" ||
 		resourceView.Devices[1].DeviceID != "device-b" ||
 		resourceView.Authority != (deviceplacement.ClientInstanceResourceViewAuthority{}) || !resourceView.ReadOnly {
@@ -142,17 +147,7 @@ func TestLifecycleRegistryClientInstanceCandidatesRejectOwnerDriftAndDuplicateRo
 		handler := authenticator.Handler(newAuthenticatedSessionRoutesWithLifecycleRegistryClientInstanceCandidates(
 			nil, nil, path, 200_000, validLifecycleClientInstances(),
 		))
-		for _, route := range []string{clientInstanceSessionViewCandidatePath, clientInstanceResourceViewCandidatePath} {
-			scope := clientInstanceResourceViewCandidateScope
-			if route == clientInstanceSessionViewCandidatePath {
-				scope = clientInstanceSessionViewCandidateScope
-			}
-			response := requestConversationAPI(t, handler, identity, http.MethodGet, route,
-				scope, "", "", "")
-			if response.Code != http.StatusBadGateway || !strings.Contains(response.Body.String(), `"code":"conversation_service_error"`) {
-				t.Fatalf("foreign route=%s status=%d body=%q", route, response.Code, response.Body.String())
-			}
-		}
+		assertLifecycleClientInstanceRoutesRejected(t, handler, identity, "foreign")
 	})
 
 	t.Run("duplicate client instance", func(t *testing.T) {
@@ -162,17 +157,7 @@ func TestLifecycleRegistryClientInstanceCandidatesRejectOwnerDriftAndDuplicateRo
 		handler := authenticator.Handler(newAuthenticatedSessionRoutesWithLifecycleRegistryClientInstanceCandidates(
 			nil, nil, path, 200_000, instances,
 		))
-		for _, route := range []string{clientInstanceSessionViewCandidatePath, clientInstanceResourceViewCandidatePath} {
-			scope := clientInstanceResourceViewCandidateScope
-			if route == clientInstanceSessionViewCandidatePath {
-				scope = clientInstanceSessionViewCandidateScope
-			}
-			response := requestConversationAPI(t, handler, identity, http.MethodGet, route,
-				scope, "", "", "")
-			if response.Code != http.StatusBadGateway || !strings.Contains(response.Body.String(), `"code":"conversation_service_error"`) {
-				t.Fatalf("duplicate instance route=%s status=%d body=%q", route, response.Code, response.Body.String())
-			}
-		}
+		assertLifecycleClientInstanceRoutesRejected(t, handler, identity, "duplicate instance")
 	})
 
 	t.Run("duplicate persisted device", func(t *testing.T) {
@@ -186,6 +171,21 @@ func TestLifecycleRegistryClientInstanceCandidatesRejectOwnerDriftAndDuplicateRo
 			t.Fatalf("duplicate device status=%d body=%q", response.Code, response.Body.String())
 		}
 	})
+}
+
+func assertLifecycleClientInstanceRoutesRejected(t *testing.T, handler http.Handler, identity *conversationTestIdentity, reason string) {
+	t.Helper()
+	for _, route := range []string{clientInstanceSessionViewCandidatePath, clientInstanceResourceViewCandidatePath} {
+		scope := clientInstanceResourceViewCandidateScope
+		if route == clientInstanceSessionViewCandidatePath {
+			scope = clientInstanceSessionViewCandidateScope
+		}
+		response := requestConversationAPI(t, handler, identity, http.MethodGet, route,
+			scope, "", "", "")
+		if response.Code != http.StatusBadGateway || !strings.Contains(response.Body.String(), `"code":"conversation_service_error"`) {
+			t.Fatalf("%s route=%s status=%d body=%q", reason, route, response.Code, response.Body.String())
+		}
+	}
 }
 
 func TestLifecycleRegistryClientInstanceCandidatesRejectTransportShapeAndRemainClosedInProduction(t *testing.T) {

@@ -89,6 +89,10 @@ fn persisted_inventory_observation_v2_retains_reservation_and_gpus() {
         actual.schema_version,
         PERSISTED_INVENTORY_OBSERVATION_V2_SCHEMA_VERSION
     );
+    assert_reserved_gpu_device(&actual);
+}
+
+fn assert_reserved_gpu_device(actual: &PersistedInventoryObservationV2) {
     let device = &actual.devices[0].device;
     assert_eq!(actual.devices[0].revision, 1);
     assert_eq!(actual.devices[0].generation, 1);
@@ -142,11 +146,20 @@ fn persisted_inventory_observation_v2_preserves_owner_and_rejects_foreign_values
 #[test]
 fn persisted_inventory_observation_v2_matches_shared_fixture() {
     let owner = make_owner("user");
-    let first_device = Device::register(DeviceId::parse("device-a").unwrap(), tenant("tenant"))
+    let first = reserved_gpu_image(&owner);
+    let second = cordoned_image(&owner);
+    let actual =
+        build_persisted_inventory_observation_v2(&[second, first], &owner, 200_000).unwrap();
+    let expected: serde_json::Value = serde_json::from_str(V2_FIXTURE).unwrap();
+    assert_eq!(serde_json::to_value(actual).unwrap(), expected);
+}
+
+fn reserved_gpu_image(owner: &SnapshotOwner) -> PersistedInventoryState {
+    let device = Device::register(DeviceId::parse("device-a").unwrap(), tenant("tenant"))
         .approve()
         .unwrap();
-    let first_persisted = PersistedInventoryDevice::restore(first_device, owner.clone(), true);
-    let first_capabilities = CapabilitySnapshot::new(
+    let persisted = PersistedInventoryDevice::restore(device, owner.clone(), true);
+    let capabilities = CapabilitySnapshot::new(
         "Linux",
         "AMD64",
         8,
@@ -174,7 +187,7 @@ fn persisted_inventory_observation_v2_matches_shared_fixture() {
         vec!["Go".to_owned(), "Rust".to_owned()],
     )
     .unwrap();
-    let first_runner = RunnerInstance::restore(
+    let runner = RunnerInstance::restore(
         DeviceId::parse("device-a").unwrap(),
         RunnerInstanceId::parse("runner-a").unwrap(),
         1,
@@ -182,15 +195,16 @@ fn persisted_inventory_observation_v2_matches_shared_fixture() {
         100_000,
         200_000,
         RunnerLiveness::Online,
-        first_capabilities,
+        capabilities,
     )
     .unwrap();
-    let first = restore_persisted_inventory(1, first_persisted, first_runner).unwrap();
+    restore_persisted_inventory(1, persisted, runner).unwrap()
+}
 
-    let second_device =
-        Device::register(DeviceId::parse("device-b").unwrap(), tenant("tenant")).cordon();
-    let second_persisted = PersistedInventoryDevice::restore(second_device, owner.clone(), false);
-    let second_runner = RunnerInstance::restore(
+fn cordoned_image(owner: &SnapshotOwner) -> PersistedInventoryState {
+    let device = Device::register(DeviceId::parse("device-b").unwrap(), tenant("tenant")).cordon();
+    let persisted = PersistedInventoryDevice::restore(device, owner.clone(), false);
+    let runner = RunnerInstance::restore(
         DeviceId::parse("device-b").unwrap(),
         RunnerInstanceId::parse("runner-b").unwrap(),
         2,
@@ -213,9 +227,5 @@ fn persisted_inventory_observation_v2_matches_shared_fixture() {
         .unwrap(),
     )
     .unwrap();
-    let second = restore_persisted_inventory(2, second_persisted, second_runner).unwrap();
-    let actual =
-        build_persisted_inventory_observation_v2(&[second, first], &owner, 200_000).unwrap();
-    let expected: serde_json::Value = serde_json::from_str(V2_FIXTURE).unwrap();
-    assert_eq!(serde_json::to_value(actual).unwrap(), expected);
+    restore_persisted_inventory(2, persisted, runner).unwrap()
 }

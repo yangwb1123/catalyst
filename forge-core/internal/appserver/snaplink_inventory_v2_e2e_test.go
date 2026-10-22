@@ -45,6 +45,25 @@ func TestSnaplinkAuthenticatedLosslessInventoryV2FlutterE2EWhenConfigured(t *tes
 	source := &fixtureDeviceInventoryReadV2Source{
 		value: fixtureDeviceInventoryReadV2ValueMultiple(owner),
 	}
+	server := startSnaplinkInventoryV2CandidateServer(t, authenticator, source)
+	assertSnaplinkInventoryV2Candidate(t, server, token, owner, source)
+
+	runForgeConsoleDeviceInventoryV2CandidateE2EWithToken(
+		t, server.URL, token, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant,
+	)
+	runForgeRuntimeDeviceInventoryV2CandidateE2EWithToken(t, server.URL, token, source.value)
+	if os.Getenv("FORGE_BROWSER_E2E") == "1" {
+		runForgeConsoleBrowserDeviceInventoryV2E2EWithToken(t, server.URL, token, owner, source.value)
+	}
+	if os.Getenv("FORGE_RUNTIME_BIN") != "" {
+		runForgeRuntimePersistedInventoryV2TUIE2EWithToken(t, server.URL, token)
+	}
+	assertSnaplinkInventoryV2SourceReads(t, source, issuer)
+	assertSnaplinkInventoryV2ProductionUnregistered(t, authenticator, server.URL, token)
+}
+
+func startSnaplinkInventoryV2CandidateServer(t *testing.T, authenticator *authn.Authenticator, source *fixtureDeviceInventoryReadV2Source) *httptest.Server {
+	t.Helper()
 	testRoutes := http.NewServeMux()
 	testRoutes.Handle(deviceInventoryReadCandidateV2Path,
 		newDeviceInventoryReadCandidateV2Routes(&deviceInventoryReadCandidateV2Config{
@@ -77,7 +96,11 @@ func TestSnaplinkAuthenticatedLosslessInventoryV2FlutterE2EWhenConfigured(t *tes
 	}
 	server := httptest.NewServer(serverHandler)
 	t.Cleanup(server.Close)
+	return server
+}
 
+func assertSnaplinkInventoryV2Candidate(t *testing.T, server *httptest.Server, token string, owner deviceplacement.Owner, source *fixtureDeviceInventoryReadV2Source) {
+	t.Helper()
 	response := snaplinkConversationRequest(t, server.Client(), server.URL, token,
 		http.MethodGet, deviceInventoryReadCandidateV2Path, "", "")
 	if response.StatusCode != http.StatusOK {
@@ -100,17 +123,10 @@ func TestSnaplinkAuthenticatedLosslessInventoryV2FlutterE2EWhenConfigured(t *tes
 	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(decoded); err != nil {
 		t.Fatalf("Snaplink JWT v2 candidate validation: %v", err)
 	}
+}
 
-	runForgeConsoleDeviceInventoryV2CandidateE2EWithToken(
-		t, server.URL, token, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant,
-	)
-	runForgeRuntimeDeviceInventoryV2CandidateE2EWithToken(t, server.URL, token, source.value)
-	if os.Getenv("FORGE_BROWSER_E2E") == "1" {
-		runForgeConsoleBrowserDeviceInventoryV2E2EWithToken(t, server.URL, token, owner, source.value)
-	}
-	if os.Getenv("FORGE_RUNTIME_BIN") != "" {
-		runForgeRuntimePersistedInventoryV2TUIE2EWithToken(t, server.URL, token)
-	}
+func assertSnaplinkInventoryV2SourceReads(t *testing.T, source *fixtureDeviceInventoryReadV2Source, issuer string) {
+	t.Helper()
 	expectedSourceCalls := 3
 	if os.Getenv("FORGE_BROWSER_E2E") == "1" {
 		expectedSourceCalls++
@@ -123,9 +139,12 @@ func TestSnaplinkAuthenticatedLosslessInventoryV2FlutterE2EWhenConfigured(t *tes
 	}) {
 		t.Fatalf("v2 candidate source=%#v; expected %d verified-owner reads", source, expectedSourceCalls)
 	}
+}
 
+func assertSnaplinkInventoryV2ProductionUnregistered(t *testing.T, authenticator *authn.Authenticator, apiURL, token string) {
+	t.Helper()
 	production := authenticator.Handler(newConversationRoutes(nil))
-	request, err := http.NewRequest(http.MethodGet, server.URL+deviceInventoryReadCandidateV2Path, nil)
+	request, err := http.NewRequest(http.MethodGet, apiURL+deviceInventoryReadCandidateV2Path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,26 +193,33 @@ func runForgeConsoleDeviceInventoryV2CandidateE2EWithToken(
 	t *testing.T, apiURL, token, issuer, subject, tenant string,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
+	consoleRoot := forgeConsoleTestRoot(t)
+	flutterExecutable := forgeConsoleTestFlutter(t, "Flutter is required for the v2 inventory E2E")
+	inputPath, flutterHome := writeForgeConsoleInventoryV2Input(t, apiURL, token, issuer, subject, tenant)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, flutterExecutable,
+		"test", "--no-pub", "test/forge_device_inventory_v2_api_e2e_test.dart")
+	command.Dir = consoleRoot
+	command.Env = append(
+		forgeConsoleTestEnvironment(inputPath, flutterHome),
+		"FORGE_DEVICE_INVENTORY_V2_E2E_INPUT="+inputPath,
+	)
+	var stdoutBuffer, stderrBuffer boundedCLIOutput
+	command.Stdout = &stdoutBuffer
+	command.Stderr = &stderrBuffer
+	if err := command.Run(); err != nil {
+		t.Fatalf("Flutter v2 inventory candidate E2E failed: stdout=%q stderr=%q err=%v",
+			stdoutBuffer.String(), stderrBuffer.String(), err)
 	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
+	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
+		t.Fatalf("Flutter v2 inventory candidate E2E output exceeded the size limit")
 	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for the v2 inventory E2E: %v", err)
-	}
+	runForgeConsoleInventoryV2Sessions(t, ctx, flutterExecutable, consoleRoot, inputPath, flutterHome)
+}
+
+func writeForgeConsoleInventoryV2Input(t *testing.T, apiURL, token, issuer, subject, tenant string) (string, string) {
+	t.Helper()
 	input := struct {
 		APIURL      string `json:"api_url"`
 		AccessToken string `json:"access_token"`
@@ -214,26 +240,11 @@ func runForgeConsoleDeviceInventoryV2CandidateE2EWithToken(
 	if err := os.Mkdir(flutterHome, 0o700); err != nil {
 		t.Fatalf("create isolated Flutter home: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, flutterExecutable,
-		"test", "--no-pub", "test/forge_device_inventory_v2_api_e2e_test.dart")
-	command.Dir = consoleRoot
-	command.Env = append(
-		forgeConsoleTestEnvironment(inputPath, flutterHome),
-		"FORGE_DEVICE_INVENTORY_V2_E2E_INPUT="+inputPath,
-	)
-	var stdoutBuffer, stderrBuffer boundedCLIOutput
-	command.Stdout = &stdoutBuffer
-	command.Stderr = &stderrBuffer
-	if err := command.Run(); err != nil {
-		t.Fatalf("Flutter v2 inventory candidate E2E failed: stdout=%q stderr=%q err=%v",
-			stdoutBuffer.String(), stderrBuffer.String(), err)
-	}
-	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-		t.Fatalf("Flutter v2 inventory candidate E2E output exceeded the size limit")
-	}
+	return inputPath, flutterHome
+}
 
+func runForgeConsoleInventoryV2Sessions(t *testing.T, ctx context.Context, flutterExecutable, consoleRoot, inputPath, flutterHome string) {
+	t.Helper()
 	// Feed the same owner-bound JWT and candidate URL through the shared
 	// Sessions surface used by Web/App/Mobile. This is a second process and a
 	// second authenticated read, so the source call count below proves the
@@ -268,23 +279,7 @@ func runForgeConsoleBrowserDeviceInventoryV2E2EWithToken(
 	expected deviceplacement.SessionDeviceObservationInventoryV2,
 ) {
 	t.Helper()
-	pythonBinary := os.Getenv("FORGE_BROWSER_PYTHON")
-	if pythonBinary == "" {
-		pythonBinary = "python3"
-	}
-	pythonExecutable, err := exec.LookPath(pythonBinary)
-	if err != nil {
-		t.Fatalf("Python is required when FORGE_BROWSER_E2E=1: %v", err)
-	}
-	workingDirectory, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("resolve Forge Core repository: %v", err)
-	}
-	repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-	runnerPath := filepath.Join(repoRoot, "scripts", "forge_console_browser_inventory_v2_e2e.py")
-	if _, err := os.Stat(runnerPath); err != nil {
-		t.Fatalf("Forge Web v2 inventory browser runner not found at %s: %v", runnerPath, err)
-	}
+	pythonExecutable, runnerPath := forgeInventoryV2BrowserRunner(t)
 	input := struct {
 		PageURL     string                                              `json:"page_url"`
 		AccessToken string                                              `json:"access_token"`
@@ -325,6 +320,28 @@ func runForgeConsoleBrowserDeviceInventoryV2E2EWithToken(
 	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
 		t.Fatalf("Forge Web v2 inventory browser E2E output exceeded the size limit")
 	}
+}
+
+func forgeInventoryV2BrowserRunner(t *testing.T) (string, string) {
+	t.Helper()
+	pythonBinary := os.Getenv("FORGE_BROWSER_PYTHON")
+	if pythonBinary == "" {
+		pythonBinary = "python3"
+	}
+	pythonExecutable, err := exec.LookPath(pythonBinary)
+	if err != nil {
+		t.Fatalf("Python is required when FORGE_BROWSER_E2E=1: %v", err)
+	}
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("resolve Forge Core repository: %v", err)
+	}
+	repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
+	runnerPath := filepath.Join(repoRoot, "scripts", "forge_console_browser_inventory_v2_e2e.py")
+	if _, err := os.Stat(runnerPath); err != nil {
+		t.Fatalf("Forge Web v2 inventory browser runner not found at %s: %v", runnerPath, err)
+	}
+	return pythonExecutable, runnerPath
 }
 
 func fixtureDeviceInventoryReadV2ValueMultiple(owner deviceplacement.Owner) deviceplacement.SessionDeviceObservationInventoryV2 {
