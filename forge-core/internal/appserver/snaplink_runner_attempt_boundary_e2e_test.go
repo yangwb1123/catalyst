@@ -40,6 +40,45 @@ func TestRunAcceptedExecuteRunnerAttemptBoundaryAcrossClients(t *testing.T) {
 
 	root := privateTestParent(t)
 	stateDir := filepath.Join(root, "app-state-runner-attempt-boundary-e2e")
+	runtimeExecutable, runtimeStateDir := initializeRunnerAttemptBoundaryRuntime(t, root, configuredRuntime)
+	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+	conversationID := "conversation-runner-attempt-boundary-e2e"
+	runID := "run-runner-attempt-boundary-e2e"
+	if configuredRuntime != "" {
+		conversationID, runID = seedRunnerAttemptBoundaryRuntime(t, root, runtimeExecutable, runtimeStateDir, owner)
+	}
+	registryPath, leasePath, entry, leaseBefore := claimRunnerAttemptBoundaryLease(t, owner, conversationID, runID)
+	config := runnerAttemptBoundaryServerConfig(stateDir, runtimeExecutable, runtimeStateDir, issuer, ssoClient, registryPath, leasePath)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ready := startRunnerAttemptBoundaryServer(t, ctx, cancel, config)
+	request := runnerAttemptBoundaryE2ERequest(t, owner, entry)
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRunnerAttemptBoundaryHTTP(t, ready.Listen, token, body, request, entry, owner)
+	if configuredRuntime != "" {
+		runForgeRuntimeRunnerAttemptBoundaryRemoteCLI(t, runtimeExecutable, ready.Listen, token, body, request, entry, owner)
+		runForgeRuntimeRunnerAttemptBoundaryRemoteTUI(t, runtimeExecutable, ready.Listen, token, body, request, entry)
+	}
+	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
+		runForgeConsoleRunnerAttemptBoundaryE2EWithToken(t, ready.Listen, token, request)
+		if configuredRuntime != "" {
+			runForgeConsoleRunnerAttemptBoundaryGateE2EWithToken(t, ready.Listen, token, request)
+		}
+	}
+	leaseAfter, err := os.ReadFile(leasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(leaseBefore, leaseAfter) {
+		t.Fatal("Runner Attempt boundary preview changed the durable lease image")
+	}
+}
+
+func initializeRunnerAttemptBoundaryRuntime(t *testing.T, root, configuredRuntime string) (string, string) {
+	t.Helper()
 	runtimeStateDir := filepath.Join(root, "runtime-state-runner-attempt-boundary-e2e")
 	if err := os.Mkdir(runtimeStateDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -52,59 +91,67 @@ func TestRunAcceptedExecuteRunnerAttemptBoundaryAcrossClients(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
-	conversationID := "conversation-runner-attempt-boundary-e2e"
-	runID := "run-runner-attempt-boundary-e2e"
-	if configuredRuntime != "" {
-		projectPath, projectID, _ := seedRuntimeConversationScopes(t, runtimeExecutable, runtimeStateDir)
-		if err := os.WriteFile(filepath.Join(projectPath, "README.md"), []byte("deterministic Runner Attempt boundary fixture\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		bridgeStateDir := filepath.Join(root, "bridge-state-runner-attempt-boundary-e2e")
-		if err := os.Mkdir(bridgeStateDir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		bridge, err := runtimebridge.New(runtimebridge.Config{
-			Executable: runtimeExecutable, AppServerStateDir: bridgeStateDir, RuntimeStateDir: runtimeStateDir,
-			Timeout: 5 * time.Second,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		conversation, err := bridge.CreateOwnedConversation(context.Background(),
-			model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			model.ConversationScope{Kind: "project", ID: projectID}, "Runner Attempt boundary E2E", "runner-attempt-boundary-e2e-create")
-		if err != nil {
-			t.Fatalf("create Runtime Conversation for Attempt boundary E2E: %v", err)
-		}
-		conversationID = conversation.ID
-		prompt, _, replayed, err := bridge.AppendOwnedPrompt(
-			context.Background(), model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			conversationID, "review this Runner Attempt boundary", "runner-attempt-boundary-e2e-prompt", 1,
-		)
-		if err != nil || replayed || prompt.ID == "" {
-			t.Fatalf("append Runtime Prompt for Attempt boundary E2E: prompt=%#v replayed=%v err=%v", prompt, replayed, err)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		command := exec.CommandContext(ctx, runtimeExecutable,
-			"--state-dir", runtimeStateDir, "--json", "--idempotency-key", "runner-attempt-boundary-e2e-start",
-			"-C", projectPath, "run", "start", conversationID, prompt.ID, "--read", "README.md")
-		command.Env = []string{}
-		output, err := command.CombinedOutput()
-		cancel()
-		if err != nil || len(output) == 0 {
-			t.Fatalf("seed deterministic Attempt boundary Run: %v: %s", err, output)
-		}
-		page, err := bridge.OwnedConversationRuns(
-			context.Background(), model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			conversationID, nil, 25,
-		)
-		if err != nil || len(page.Runs) != 1 || page.Runs[0].PromptID != prompt.ID {
-			t.Fatalf("read seeded Attempt boundary Run page=%#v err=%v", page, err)
-		}
-		runID = page.Runs[0].RunID
-	}
+	return runtimeExecutable, runtimeStateDir
+}
 
+func seedRunnerAttemptBoundaryRuntime(t *testing.T, root, runtimeExecutable, runtimeStateDir string, owner deviceidentity.Owner) (string, string) {
+	t.Helper()
+	projectPath, projectID, _ := seedRuntimeConversationScopes(t, runtimeExecutable, runtimeStateDir)
+	if err := os.WriteFile(filepath.Join(projectPath, "README.md"), []byte("deterministic Runner Attempt boundary fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bridgeStateDir := filepath.Join(root, "bridge-state-runner-attempt-boundary-e2e")
+	if err := os.Mkdir(bridgeStateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bridge, err := runtimebridge.New(runtimebridge.Config{
+		Executable: runtimeExecutable, AppServerStateDir: bridgeStateDir, RuntimeStateDir: runtimeStateDir,
+		Timeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conversation, err := bridge.CreateOwnedConversation(context.Background(),
+		model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		model.ConversationScope{Kind: "project", ID: projectID}, "Runner Attempt boundary E2E", "runner-attempt-boundary-e2e-create")
+	if err != nil {
+		t.Fatalf("create Runtime Conversation for Attempt boundary E2E: %v", err)
+	}
+	conversationID := conversation.ID
+	prompt, _, replayed, err := bridge.AppendOwnedPrompt(
+		context.Background(), model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		conversationID, "review this Runner Attempt boundary", "runner-attempt-boundary-e2e-prompt", 1,
+	)
+	if err != nil || replayed || prompt.ID == "" {
+		t.Fatalf("append Runtime Prompt for Attempt boundary E2E: prompt=%#v replayed=%v err=%v", prompt, replayed, err)
+	}
+	startRunnerAttemptBoundaryRun(t, runtimeExecutable, runtimeStateDir, projectPath, conversationID, prompt.ID)
+	page, err := bridge.OwnedConversationRuns(
+		context.Background(), model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		conversationID, nil, 25,
+	)
+	if err != nil || len(page.Runs) != 1 || page.Runs[0].PromptID != prompt.ID {
+		t.Fatalf("read seeded Attempt boundary Run page=%#v err=%v", page, err)
+	}
+	return conversationID, page.Runs[0].RunID
+}
+
+func startRunnerAttemptBoundaryRun(t *testing.T, runtimeExecutable, runtimeStateDir, projectPath, conversationID, promptID string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	command := exec.CommandContext(ctx, runtimeExecutable,
+		"--state-dir", runtimeStateDir, "--json", "--idempotency-key", "runner-attempt-boundary-e2e-start",
+		"-C", projectPath, "run", "start", conversationID, promptID, "--read", "README.md")
+	command.Env = []string{}
+	output, err := command.CombinedOutput()
+	cancel()
+	if err != nil || len(output) == 0 {
+		t.Fatalf("seed deterministic Attempt boundary Run: %v: %s", err, output)
+	}
+}
+
+func claimRunnerAttemptBoundaryLease(t *testing.T, owner deviceidentity.Owner, conversationID, runID string) (string, string, executionlease.RegistryEntry, []byte) {
+	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
 	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
@@ -127,6 +174,10 @@ func TestRunAcceptedExecuteRunnerAttemptBoundaryAcrossClients(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	return registryPath, leasePath, entry, leaseBefore
+}
+
+func runnerAttemptBoundaryServerConfig(stateDir, runtimeExecutable, runtimeStateDir, issuer string, ssoClient *http.Client, registryPath, leasePath string) Config {
 	activation := acceptedInventoryActivation()
 	activation.Mode = devicefabricgate.ModeExecute
 	activation.P4 = devicefabricgate.Decision{Status: "accepted", AcceptanceID: "p4-runner-attempt-boundary-e2e-001", AcceptedAtUnixMS: 1}
@@ -139,7 +190,7 @@ func TestRunAcceptedExecuteRunnerAttemptBoundaryAcrossClients(t *testing.T) {
 		Enabled: true, AuthorityID: "runner-authority-attempt-boundary-e2e",
 		Decision: devicefabricgate.Decision{Status: "accepted", AcceptanceID: "runner-authority-attempt-boundary-e2e-001", AcceptedAtUnixMS: 1},
 	}
-	config := Config{
+	return Config{
 		ListenAddress: "127.0.0.1:0", StateDir: stateDir, Build: BuildInfo{Version: "test"},
 		RuntimeExecutable: runtimeExecutable, RuntimeStateDir: runtimeStateDir,
 		SnaplinkIssuer: issuer, SnaplinkAudience: snaplinkForgeTestAudience,
@@ -149,8 +200,10 @@ func TestRunAcceptedExecuteRunnerAttemptBoundaryAcrossClients(t *testing.T) {
 		RunnerExecutionAuthority: &authority, DeviceInventoryLifecycleRegistryFile: registryPath,
 		DeviceExecutionLeaseRegistryFile: leasePath,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+}
+
+func startRunnerAttemptBoundaryServer(t *testing.T, ctx context.Context, cancel context.CancelFunc, config Config) Ready {
+	t.Helper()
 	readyChannel := make(chan Ready, 1)
 	result := make(chan error, 1)
 	go func() {
@@ -174,42 +227,33 @@ func TestRunAcceptedExecuteRunnerAttemptBoundaryAcrossClients(t *testing.T) {
 		}
 	})
 
-	transportRequest := runnerTransportAdmissionE2ERequest(t, owner, entry)
-	request := deviceplacement.RunnerAttemptBoundaryPreviewRequest{
-		RunnerExecutionBoundaryPreviewRequest: deviceplacement.RunnerExecutionBoundaryPreviewRequest{
-			Owner: ownerToPlacement(owner), ConversationID: entry.ConversationID, RunID: entry.RunID,
-			AttemptID: entry.AttemptID, AttemptState: "accepted", Command: transportRequest.Command,
-			Transport: transportRequest.Transport, ExpectedPayloadSHA256: transportRequest.ExpectedPayloadSHA256,
-			Controls: deviceplacement.RunnerExecutionBoundaryControls{EffectState: "not_started"},
-		},
-		Transition: executionattempt.BeginStarting,
-	}
-	body, err := json.Marshal(request)
+	return ready
+}
+
+func postRunnerAttemptBoundaryHTTP(t *testing.T, apiURL, token string, payload []byte, request deviceplacement.RunnerAttemptBoundaryPreviewRequest) (int, []byte) {
+	t.Helper()
+	client := &http.Client{Timeout: 5 * time.Second}
+	req, err := http.NewRequest(http.MethodPost, apiURL+runnerAttemptBoundaryPathIDsURL(request.ConversationID, request.RunID), strings.NewReader(string(payload)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
-	post := func(payload []byte) (int, []byte) {
-		t.Helper()
-		req, err := http.NewRequest(http.MethodPost, ready.Listen+runnerAttemptBoundaryPathIDsURL(request.ConversationID, request.RunID), strings.NewReader(string(payload)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/json")
-		response, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer response.Body.Close()
-		value, err := io.ReadAll(response.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return response.StatusCode, value
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	response, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer response.Body.Close()
+	value, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.StatusCode, value
+}
 
-	status, responseBody := post(body)
+func assertRunnerAttemptBoundaryHTTP(t *testing.T, apiURL, token string, body []byte, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionlease.RegistryEntry, owner deviceidentity.Owner) {
+	t.Helper()
+	status, responseBody := postRunnerAttemptBoundaryHTTP(t, apiURL, token, body, request)
 	if status != http.StatusOK {
 		t.Fatalf("Runner Attempt boundary status=%d body=%q", status, responseBody)
 	}
@@ -222,24 +266,6 @@ func TestRunAcceptedExecuteRunnerAttemptBoundaryAcrossClients(t *testing.T) {
 		if strings.Contains(string(responseBody), forbidden) {
 			t.Fatalf("Runner Attempt boundary leaked %q: %q", forbidden, responseBody)
 		}
-	}
-
-	if configuredRuntime != "" {
-		runForgeRuntimeRunnerAttemptBoundaryRemoteCLI(t, runtimeExecutable, ready.Listen, token, body, request, entry, owner)
-		runForgeRuntimeRunnerAttemptBoundaryRemoteTUI(t, runtimeExecutable, ready.Listen, token, body, request, entry)
-	}
-	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
-		runForgeConsoleRunnerAttemptBoundaryE2EWithToken(t, ready.Listen, token, request)
-		if configuredRuntime != "" {
-			runForgeConsoleRunnerAttemptBoundaryGateE2EWithToken(t, ready.Listen, token, request)
-		}
-	}
-	leaseAfter, err := os.ReadFile(leasePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(leaseBefore, leaseAfter) {
-		t.Fatal("Runner Attempt boundary preview changed the durable lease image")
 	}
 }
 

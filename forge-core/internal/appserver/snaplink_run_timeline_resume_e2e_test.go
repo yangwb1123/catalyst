@@ -42,24 +42,7 @@ func runRunTimelineResumeTUI(
 	writeForgeSavedCredential(t, home, issuer, subject, tenant, accessToken)
 
 	run := func(input string) string {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		command := exec.CommandContext(ctx, ptyScript,
-			"-q", "-e", "-f", "/dev/null", "--", executable, "remote", "tui")
-		command.Dir = home
-		command.Env = forgeRuntimeSavedCredentialEnvironment(apiURL, issuer, subject, tenant, home)
-		command.Stdin = strings.NewReader(input)
-		var stdoutBuffer, stderrBuffer boundedCLIOutput
-		command.Stdout = &stdoutBuffer
-		command.Stderr = &stderrBuffer
-		if err := command.Run(); err != nil {
-			t.Fatalf("Run timeline resume TUI failed: stdout=%q stderr=%q err=%v",
-				stdoutBuffer.String(), stderrBuffer.String(), err)
-		}
-		if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-			t.Fatal("Run timeline resume TUI output exceeded the size limit")
-		}
-		return stdoutBuffer.String()
+		return runSavedCredentialTimelineTUI(t, ptyScript, executable, apiURL, issuer, subject, tenant, home, input)
 	}
 
 	first := run(fmt.Sprintf("open %s\nruns\ntimeline %q --resume\nquit\n", conversationID, runID))
@@ -76,6 +59,28 @@ func runRunTimelineResumeTUI(
 	if strings.Contains(second, "Event seq=") || strings.Contains(second, "run_started") || strings.Contains(second, "run_finished") {
 		t.Fatalf("second resumed TUI replayed timeline markers: %q", second)
 	}
+}
+
+func runSavedCredentialTimelineTUI(t *testing.T, ptyScript, executable, apiURL, issuer, subject, tenant, home, input string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, ptyScript,
+		"-q", "-e", "-f", "/dev/null", "--", executable, "remote", "tui")
+	command.Dir = home
+	command.Env = forgeRuntimeSavedCredentialEnvironment(apiURL, issuer, subject, tenant, home)
+	command.Stdin = strings.NewReader(input)
+	var stdoutBuffer, stderrBuffer boundedCLIOutput
+	command.Stdout = &stdoutBuffer
+	command.Stderr = &stderrBuffer
+	if err := command.Run(); err != nil {
+		t.Fatalf("Run timeline resume TUI failed: stdout=%q stderr=%q err=%v",
+			stdoutBuffer.String(), stderrBuffer.String(), err)
+	}
+	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
+		t.Fatal("Run timeline resume TUI output exceeded the size limit")
+	}
+	return stdoutBuffer.String()
 }
 
 func forgeRuntimeSavedCredentialEnvironment(apiURL, issuer, subject, tenant, home string) []string {

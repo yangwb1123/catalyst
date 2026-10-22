@@ -32,20 +32,28 @@ func TestSnaplinkAuthenticatedPersistedInventoryFileRustCLIE2EWhenConfigured(t *
 
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	authenticator := newSnaplinkE2EAuthenticator(t, issuer, ssoClient)
 
 	owner := deviceinventory.SnapshotOwner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
+	first, second := snaplinkPersistedInventoryPair(t, owner)
+	testRoutes := snaplinkPersistedInventoryRoutes(t, owner, first, second)
+	server := httptest.NewServer(authenticator.Handler(testRoutes))
+	t.Cleanup(server.Close)
+	expected := assertSnaplinkPersistedInventoryResponse(t, server, token, first, second)
+	runForgeRuntimeDeviceInventoryV2CandidateE2EWithToken(t, server.URL, token, expected)
+	runForgeRuntimePersistedInventoryV2TUIE2EWithToken(t, server.URL, token)
+	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
+		runForgeConsoleDeviceInventoryV2CandidateE2EWithToken(
+			t, server.URL, token, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant,
+		)
+	}
+	assertSnaplinkPersistedInventoryProductionClosed(t, authenticator, server.URL, token)
+}
+
+func snaplinkPersistedInventoryPair(t *testing.T, owner deviceinventory.SnapshotOwner) (deviceinventory.PersistedInventoryState, deviceinventory.PersistedInventoryState) {
+	t.Helper()
 	first := persistedInventoryReadSourceState(t, owner)
 	first.Device.ReservationState = "reserved"
 	first.Runner.Capabilities.GPUs = []deviceheartbeat.GPUCapability{
@@ -65,6 +73,11 @@ func TestSnaplinkAuthenticatedPersistedInventoryFileRustCLIE2EWhenConfigured(t *
 	second.Device.CordonState = "cordoned"
 	second.Device.ReservationState = "none"
 	second.Runner.Liveness = "offline"
+	return first, second
+}
+
+func snaplinkPersistedInventoryRoutes(t *testing.T, owner deviceinventory.SnapshotOwner, first, second deviceinventory.PersistedInventoryState) http.Handler {
+	t.Helper()
 	path := writePersistedInventoryFileSetForCandidate(t, owner, []deviceinventory.PersistedInventoryState{second, first})
 	source := newPersistedInventoryFileSetReadSource(path, 200_000)
 	testRoutes := http.NewServeMux()
@@ -80,9 +93,11 @@ func TestSnaplinkAuthenticatedPersistedInventoryFileRustCLIE2EWhenConfigured(t *
 		}
 		newConversationRoutes(nil).ServeHTTP(writer, request)
 	}))
-	server := httptest.NewServer(authenticator.Handler(testRoutes))
-	t.Cleanup(server.Close)
+	return testRoutes
+}
 
+func assertSnaplinkPersistedInventoryResponse(t *testing.T, server *httptest.Server, token string, first, second deviceinventory.PersistedInventoryState) deviceplacement.SessionDeviceObservationInventoryV2 {
+	t.Helper()
 	response := snaplinkConversationRequest(t, server.Client(), server.URL, token,
 		http.MethodGet, deviceInventoryReadCandidateV2Path, "", "")
 	if response.StatusCode != http.StatusOK {
@@ -110,16 +125,13 @@ func TestSnaplinkAuthenticatedPersistedInventoryFileRustCLIE2EWhenConfigured(t *
 		t.Fatalf("file-backed JWT v2 candidate=%#v", expected)
 	}
 
-	runForgeRuntimeDeviceInventoryV2CandidateE2EWithToken(t, server.URL, token, expected)
-	runForgeRuntimePersistedInventoryV2TUIE2EWithToken(t, server.URL, token)
-	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
-		runForgeConsoleDeviceInventoryV2CandidateE2EWithToken(
-			t, server.URL, token, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant,
-		)
-	}
+	return expected
+}
 
+func assertSnaplinkPersistedInventoryProductionClosed(t *testing.T, authenticator *authn.Authenticator, apiURL, token string) {
+	t.Helper()
 	production := authenticator.Handler(newConversationRoutes(nil))
-	request, err := http.NewRequest(http.MethodGet, server.URL+deviceInventoryReadCandidateV2Path, nil)
+	request, err := http.NewRequest(http.MethodGet, apiURL+deviceInventoryReadCandidateV2Path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

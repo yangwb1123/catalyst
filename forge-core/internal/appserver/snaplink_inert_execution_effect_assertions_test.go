@@ -183,6 +183,22 @@ func snaplinkAssertFreshPendingIntentReadback(
 	first intentmodel.PendingRunIntentSubmissionResult, additional ...map[string]uint64,
 ) {
 	t.Helper()
+	prompts, promptContents := snaplinkReadFreshPendingPrompts(t, client, baseURL, token, conversationID)
+	expectedPendingContents := snaplinkExpectedPendingContents(promptContents, first, additional)
+	assertSnaplinkFreshPendingPromptCount(t, prompts, promptContents, expectedPendingContents)
+	assertSnaplinkFreshPendingReceipts(t, client, baseURL, token, conversationID, promptContents, expectedPendingContents)
+	runs := snaplinkConversationRequest(t, client, baseURL, token, http.MethodGet,
+		conversationCollectionPath+"/"+conversationID+"/runs?limit=25", "", "")
+	var runPage struct {
+		Runs []json.RawMessage `json:"runs"`
+	}
+	if runs.StatusCode != http.StatusOK || !decodeSnaplinkResponse(t, runs, &runPage) || len(runPage.Runs) != 0 {
+		t.Fatalf("fresh pending readback created a normal Run status=%d runs=%#v", runs.StatusCode, runPage.Runs)
+	}
+}
+
+func snaplinkReadFreshPendingPrompts(t *testing.T, client *http.Client, baseURL, token, conversationID string) (model.ConversationPromptPage, map[string]string) {
+	t.Helper()
 	promptResponse := snaplinkConversationRequest(t, client, baseURL, token, http.MethodGet,
 		conversationCollectionPath+"/"+conversationID+"/prompts?limit=128", "", "")
 	var prompts model.ConversationPromptPage
@@ -197,6 +213,10 @@ func snaplinkAssertFreshPendingIntentReadback(
 		}
 		promptContents[prompt.ID] = prompt.Content
 	}
+	return prompts, promptContents
+}
+
+func snaplinkExpectedPendingContents(promptContents map[string]string, first intentmodel.PendingRunIntentSubmissionResult, additional []map[string]uint64) map[string]uint64 {
 	expectedPendingContents := map[string]uint64{
 		"prompt sent from client B":    first.Intent.AggregateVersion,
 		"pending intent from Rust CLI": first.Intent.AggregateVersion + 1,
@@ -216,6 +236,11 @@ func snaplinkAssertFreshPendingIntentReadback(
 		}
 		expectedPendingContents["pending intent from Rust TUI"] = tuiVersion
 	}
+	return expectedPendingContents
+}
+
+func assertSnaplinkFreshPendingPromptCount(t *testing.T, prompts model.ConversationPromptPage, promptContents map[string]string, expectedPendingContents map[string]uint64) {
+	t.Helper()
 	expectedPromptCount := len(expectedPendingContents)
 	if _, ok := promptContentsByContent(promptContents)["Prompt submitted by Snaplink Flutter API client"]; ok {
 		expectedPromptCount++
@@ -230,6 +255,10 @@ func snaplinkAssertFreshPendingIntentReadback(
 		t.Fatalf("fresh Snaplink Prompt readback omitted or duplicated cross-client writes: page=%#v expected=%d", prompts, expectedPromptCount)
 	}
 
+}
+
+func assertSnaplinkFreshPendingReceipts(t *testing.T, client *http.Client, baseURL, token, conversationID string, promptContents map[string]string, expectedPendingContents map[string]uint64) {
+	t.Helper()
 	path := conversationCollectionPath + "/" + conversationID + "/run-intents"
 	response := snaplinkConversationRequest(t, client, baseURL, token, http.MethodGet, path+"?limit=25", "", "")
 	var page intentmodel.OwnedPendingRunIntentPage
@@ -247,32 +276,29 @@ func snaplinkAssertFreshPendingIntentReadback(
 			t.Fatalf("fresh Snaplink pending intent binding/version drifted: intent=%#v content=%q page=%#v", intent, content, page)
 		}
 		seenPendingContents[content] = true
-		timelineResponse := snaplinkConversationRequest(t, client, baseURL, token, http.MethodGet,
-			path+"/"+intent.IntentID+"/timeline", "", "")
-		rawTimeline := readConversationClientBody(t, timelineResponse)
-		if timelineResponse.StatusCode != http.StatusOK || strings.Contains(rawTimeline, content) {
-			t.Fatalf("fresh Snaplink pending timeline leaked Prompt content status=%d body=%q", timelineResponse.StatusCode, rawTimeline)
-		}
-		var timelinePage intentmodel.OwnedPendingRunIntentTimelinePage
-		if err := json.Unmarshal([]byte(rawTimeline), &timelinePage); err != nil ||
-			timelinePage.ConversationID != conversationID || timelinePage.IntentID != intent.IntentID ||
-			timelinePage.AfterSequence != 0 || timelinePage.ScannedThroughSequence != 1 ||
-			timelinePage.HasMore || len(timelinePage.Events) != 1 || timelinePage.Events[0].Sequence != 1 ||
-			timelinePage.Events[0].Type != "submitted" {
-			t.Fatalf("fresh Snaplink pending timeline=%#v body=%q decode=%v", timelinePage, rawTimeline, err)
-		}
+		assertSnaplinkFreshPendingTimeline(t, client, baseURL, token, conversationID, intent.IntentID, content)
 	}
 	if len(seenPendingContents) != len(expectedPendingContents) {
 		t.Fatalf("fresh Snaplink pending readback omitted a receipt: page=%#v seen=%#v", page, seenPendingContents)
 	}
+}
 
-	runs := snaplinkConversationRequest(t, client, baseURL, token, http.MethodGet,
-		conversationCollectionPath+"/"+conversationID+"/runs?limit=25", "", "")
-	var runPage struct {
-		Runs []json.RawMessage `json:"runs"`
+func assertSnaplinkFreshPendingTimeline(t *testing.T, client *http.Client, baseURL, token, conversationID, intentID, content string) {
+	t.Helper()
+	path := conversationCollectionPath + "/" + conversationID + "/run-intents"
+	timelineResponse := snaplinkConversationRequest(t, client, baseURL, token, http.MethodGet,
+		path+"/"+intentID+"/timeline", "", "")
+	rawTimeline := readConversationClientBody(t, timelineResponse)
+	if timelineResponse.StatusCode != http.StatusOK || strings.Contains(rawTimeline, content) {
+		t.Fatalf("fresh Snaplink pending timeline leaked Prompt content status=%d body=%q", timelineResponse.StatusCode, rawTimeline)
 	}
-	if runs.StatusCode != http.StatusOK || !decodeSnaplinkResponse(t, runs, &runPage) || len(runPage.Runs) != 0 {
-		t.Fatalf("fresh pending readback created a normal Run status=%d runs=%#v", runs.StatusCode, runPage.Runs)
+	var timelinePage intentmodel.OwnedPendingRunIntentTimelinePage
+	if err := json.Unmarshal([]byte(rawTimeline), &timelinePage); err != nil ||
+		timelinePage.ConversationID != conversationID || timelinePage.IntentID != intentID ||
+		timelinePage.AfterSequence != 0 || timelinePage.ScannedThroughSequence != 1 ||
+		timelinePage.HasMore || len(timelinePage.Events) != 1 || timelinePage.Events[0].Sequence != 1 ||
+		timelinePage.Events[0].Type != "submitted" {
+		t.Fatalf("fresh Snaplink pending timeline=%#v body=%q decode=%v", timelinePage, rawTimeline, err)
 	}
 }
 

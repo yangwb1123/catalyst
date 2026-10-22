@@ -16,11 +16,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"forgeos/forge-core/internal/authn"
 	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
@@ -28,6 +26,28 @@ func TestSnaplinkAuthenticatedRuntimeConversationChangesStreamE2EWhenConfigured(
 	if os.Getenv("FORGE_RUNTIME_CONVERSATION_CHANGES_STREAM_E2E") != "1" {
 		t.Skip("set FORGE_RUNTIME_CONVERSATION_CHANGES_STREAM_E2E=1 for Runtime CLI/TUI SSE E2E")
 	}
+	executable := snaplinkRuntimeStreamExecutable(t)
+	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
+	t.Cleanup(closeSnaplink)
+	authenticator := newSnaplinkE2EAuthenticator(t, issuer, ssoClient)
+	owner := model.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+	backend := snaplinkRuntimeStreamBackend("runtime-stream-conversation")
+	recorder := &conversationHTTPRecorder{}
+	headers := &snaplinkStreamRequestRecorder{}
+	serverRoutes := headers.wrap(newConversationRoutesWithBackend(backend), true)
+	server := httptest.NewServer(authenticator.Handler(recorder.wrap(serverRoutes)))
+	t.Cleanup(server.Close)
+	assertSnaplinkRuntimeCLIStream(t, executable, server.URL, token)
+	tuiOutput := runForgeRuntimeConversationChangesStreamTUI(t, executable, server.URL, token)
+	if !strings.Contains(tuiOutput, "Changes stream start_cursor=0 scanned_through_cursor=1") ||
+		!strings.Contains(tuiOutput, "Change cursor=1 conversation=\"runtime-stream-conversation\"") {
+		t.Fatalf("authenticated Runtime TUI change stream output omitted validated page: %q", tuiOutput)
+	}
+	assertSnaplinkRuntimeStreamRequests(t, headers, recorder, backend, owner, token)
+}
+
+func snaplinkRuntimeStreamExecutable(t *testing.T) string {
+	t.Helper()
 	configuredExecutable := os.Getenv("FORGE_RUNTIME_BIN")
 	if configuredExecutable == "" {
 		t.Skip("set FORGE_RUNTIME_BIN for Runtime CLI/TUI SSE E2E")
@@ -41,22 +61,11 @@ func TestSnaplinkAuthenticatedRuntimeConversationChangesStreamE2EWhenConfigured(
 		t.Fatalf("resolve forge-runtime executable path: %v", err)
 	}
 
-	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
-	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	return executable
+}
 
-	owner := model.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
-	conversationID := "runtime-stream-conversation"
-	backend := &fakeConversationBackend{
+func snaplinkRuntimeStreamBackend(conversationID string) *fakeConversationBackend {
+	return &fakeConversationBackend{
 		listPage: model.OwnedConversationPage{
 			Conversations: []model.OwnedConversationEntry{{
 				Conversation: model.Conversation{
@@ -75,24 +84,12 @@ func TestSnaplinkAuthenticatedRuntimeConversationChangesStreamE2EWhenConfigured(
 			}},
 		},
 	}
-	recorder := &conversationHTTPRecorder{}
-	var mu sync.Mutex
-	var streamAccept, streamAuthorization string
-	baseRoutes := newConversationRoutesWithBackend(backend)
-	serverRoutes := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.URL.EscapedPath() == conversationChangesStreamPath {
-			mu.Lock()
-			streamAccept = request.Header.Get("Accept")
-			streamAuthorization = request.Header.Get("Authorization")
-			mu.Unlock()
-		}
-		baseRoutes.ServeHTTP(writer, request)
-	})
-	server := httptest.NewServer(authenticator.Handler(recorder.wrap(serverRoutes)))
-	t.Cleanup(server.Close)
+}
 
+func assertSnaplinkRuntimeCLIStream(t *testing.T, executable, apiURL, token string) {
+	t.Helper()
 	cliOutput, cliStderr, err := runForgeRuntimeCLI(
-		t, executable, server.URL, token, t.TempDir(),
+		t, executable, apiURL, token, t.TempDir(),
 		"--json", "remote", "changes", "stream", "--after-cursor", "0", "--wait-ms", "0",
 	)
 	if err != nil {
@@ -107,15 +104,11 @@ func TestSnaplinkAuthenticatedRuntimeConversationChangesStreamE2EWhenConfigured(
 		t.Fatalf("authenticated Runtime CLI change stream page=%#v stdout=%q", cliPage, cliOutput)
 	}
 
-	tuiOutput := runForgeRuntimeConversationChangesStreamTUI(t, executable, server.URL, token)
-	if !strings.Contains(tuiOutput, "Changes stream start_cursor=0 scanned_through_cursor=1") ||
-		!strings.Contains(tuiOutput, "Change cursor=1 conversation=\"runtime-stream-conversation\"") {
-		t.Fatalf("authenticated Runtime TUI change stream output omitted validated page: %q", tuiOutput)
-	}
+}
 
-	mu.Lock()
-	gotAccept, gotAuthorization := streamAccept, streamAuthorization
-	mu.Unlock()
+func assertSnaplinkRuntimeStreamRequests(t *testing.T, headers *snaplinkStreamRequestRecorder, recorder *conversationHTTPRecorder, backend *fakeConversationBackend, owner model.Owner, token string) {
+	t.Helper()
+	gotAccept, gotAuthorization, _ := headers.snapshot()
 	if gotAccept != "text/event-stream" || gotAuthorization != "Bearer "+token {
 		t.Fatalf("Runtime SSE headers accept=%q authorization=%q", gotAccept, gotAuthorization)
 	}

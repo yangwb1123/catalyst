@@ -64,41 +64,46 @@ func TestAttemptRequestContractFixture(t *testing.T) {
 	}
 	for _, testCase := range fixture.Cases {
 		t.Run(testCase.Name, func(t *testing.T) {
-			request, err := NewRequest(testCase.Request)
-			if !testCase.Expected.Accepted {
-				if err == nil {
-					t.Fatal("request accepted unexpectedly")
-				}
-				value, ok := err.(*Error)
-				if !ok || string(value.Code()) != testCase.Expected.Error {
-					t.Fatalf("error=%v, want %q", err, testCase.Expected.Error)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("request rejected: %v", err)
-			}
-			if request.InitialState() != testCase.Expected.InitialState {
-				t.Fatalf("state=%q", request.InitialState())
-			}
-			effects := request.RequestedEffects()
-			if len(effects) != len(testCase.Expected.RequestedEffects) {
-				t.Fatalf("effects=%v", effects)
-			}
-			for index, value := range effects {
-				if value != testCase.Expected.RequestedEffects[index] {
-					t.Fatalf("effects=%v", effects)
-				}
-			}
-			approvals := request.ApprovalRefs()
-			if len(approvals) != len(testCase.Expected.ApprovalRecordIDs) {
-				t.Fatalf("approvals=%v", approvals)
-			}
-			for index, value := range approvals {
-				if value.RecordID != testCase.Expected.ApprovalRecordIDs[index] {
-					t.Fatalf("approvals=%v", approvals)
-				}
-			}
+			verifyRequestFixtureCase(t, testCase)
 		})
+	}
+}
+
+func verifyRequestFixtureCase(t *testing.T, testCase requestFixtureCase) {
+	t.Helper()
+	request, err := NewRequest(testCase.Request)
+	if !testCase.Expected.Accepted {
+		if err == nil {
+			t.Fatal("request accepted unexpectedly")
+		}
+		value, ok := err.(*Error)
+		if !ok || string(value.Code()) != testCase.Expected.Error {
+			t.Fatalf("error=%v, want %q", err, testCase.Expected.Error)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("request rejected: %v", err)
+	}
+	if request.InitialState() != testCase.Expected.InitialState {
+		t.Fatalf("state=%q", request.InitialState())
+	}
+	effects := request.RequestedEffects()
+	if len(effects) != len(testCase.Expected.RequestedEffects) {
+		t.Fatalf("effects=%v", effects)
+	}
+	for index, value := range effects {
+		if value != testCase.Expected.RequestedEffects[index] {
+			t.Fatalf("effects=%v", effects)
+		}
+	}
+	approvals := request.ApprovalRefs()
+	if len(approvals) != len(testCase.Expected.ApprovalRecordIDs) {
+		t.Fatalf("approvals=%v", approvals)
+	}
+	for index, value := range approvals {
+		if value.RecordID != testCase.Expected.ApprovalRecordIDs[index] {
+			t.Fatalf("approvals=%v", approvals)
+		}
 	}
 }

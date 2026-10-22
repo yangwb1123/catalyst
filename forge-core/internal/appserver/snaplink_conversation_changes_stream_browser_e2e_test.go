@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
@@ -32,20 +31,32 @@ func TestSnaplinkAuthenticatedConsoleConversationChangesStreamBrowserE2EWhenConf
 
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	authenticator := newSnaplinkE2EAuthenticator(t, issuer, ssoClient)
 
 	conversationID := "console-browser-stream-conversation"
 	owner := model.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
-	backend := &fakeConversationBackend{
+	backend := snaplinkBrowserStreamBackend(conversationID)
+	headers := &snaplinkStreamRequestRecorder{}
+	routes := headers.wrap(newConversationRoutesWithBackend(backend), false)
+	server := newSnaplinkBrowserStreamServer(t, authenticator.Handler(routes))
+	inputPath := writeSnaplinkBrowserStreamInput(t, server.URL, token, backend.changePage)
+	runSnaplinkBrowserStream(t, inputPath)
+
+	gotAccept, gotAuthorization, gotPosts := headers.snapshot()
+	if gotAccept != "text/event-stream" || gotAuthorization != "Bearer "+token {
+		t.Fatalf("Console Web SSE headers accept=%q authorization=%q", gotAccept, gotAuthorization)
+	}
+	if gotPosts != 0 {
+		t.Fatalf("Console Web SSE issued unexpected POST count=%d", gotPosts)
+	}
+	if backend.changeCalls != 1 || backend.changeOwner != owner || backend.changeAfter != 0 || backend.changeLimit != 1 {
+		t.Fatalf("Console Web SSE backend calls=%d owner=%#v after=%d limit=%d want owner=%#v after=0 limit=1", backend.changeCalls, backend.changeOwner, backend.changeAfter, backend.changeLimit, owner)
+	}
+	assertSnaplinkBrowserStreamProductionUnavailable(t, authenticator, server.URL, token)
+}
+
+func snaplinkBrowserStreamBackend(conversationID string) *fakeConversationBackend {
+	return &fakeConversationBackend{
 		listPage: model.OwnedConversationPage{
 			Conversations: []model.OwnedConversationEntry{{
 				Conversation: model.Conversation{
@@ -70,25 +81,10 @@ func TestSnaplinkAuthenticatedConsoleConversationChangesStreamBrowserE2EWhenConf
 			}},
 		},
 	}
-	var mu sync.Mutex
-	var streamAccept, streamAuthorization string
-	var postCount int
-	baseRoutes := newConversationRoutesWithBackend(backend)
-	routes := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.URL.Path == conversationChangesStreamPath {
-			mu.Lock()
-			streamAccept = request.Header.Get("Accept")
-			streamAuthorization = request.Header.Get("Authorization")
-			mu.Unlock()
-		}
-		if request.Method == http.MethodPost {
-			mu.Lock()
-			postCount++
-			mu.Unlock()
-		}
-		baseRoutes.ServeHTTP(writer, request)
-	})
-	serverHandler := http.Handler(authenticator.Handler(routes))
+}
+
+func newSnaplinkBrowserStreamServer(t *testing.T, serverHandler http.Handler) *httptest.Server {
+	t.Helper()
 	webBuildDir := os.Getenv("FORGE_WEB_BUILD_DIR")
 	if webBuildDir == "" {
 		t.Fatal("FORGE_WEB_BUILD_DIR is required when FORGE_BROWSER_E2E=1")
@@ -96,8 +92,12 @@ func TestSnaplinkAuthenticatedConsoleConversationChangesStreamBrowserE2EWhenConf
 	serverHandler = serveForgeConsoleWebAssets(webBuildDir, serverHandler)
 	server := httptest.NewServer(serverHandler)
 	t.Cleanup(server.Close)
+	return server
+}
 
-	expectedPage, err := json.Marshal(backend.changePage)
+func writeSnaplinkBrowserStreamInput(t *testing.T, apiURL, token string, page model.OwnedConversationChangePage) string {
+	t.Helper()
+	expectedPage, err := json.Marshal(page)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestSnaplinkAuthenticatedConsoleConversationChangesStreamBrowserE2EWhenConf
 		AccessToken string          `json:"access_token"`
 		Expected    json.RawMessage `json:"expected_page"`
 	}{
-		PageURL: server.URL + "/forge/", AccessToken: token, Expected: expectedPage,
+		PageURL: apiURL + "/forge/", AccessToken: token, Expected: expectedPage,
 	}
 	inputJSON, err := json.Marshal(input)
 	if err != nil {
@@ -117,6 +117,11 @@ func TestSnaplinkAuthenticatedConsoleConversationChangesStreamBrowserE2EWhenConf
 		t.Fatal(err)
 	}
 
+	return inputPath
+}
+
+func runSnaplinkBrowserStream(t *testing.T, inputPath string) {
+	t.Helper()
 	pythonBinary := os.Getenv("FORGE_BROWSER_PYTHON")
 	if pythonBinary == "" {
 		pythonBinary = "python3"
@@ -153,22 +158,13 @@ func TestSnaplinkAuthenticatedConsoleConversationChangesStreamBrowserE2EWhenConf
 		t.Fatal("Forge Web Conversation SSE E2E output exceeded the size limit")
 	}
 
-	mu.Lock()
-	gotAccept, gotAuthorization, gotPosts := streamAccept, streamAuthorization, postCount
-	mu.Unlock()
-	if gotAccept != "text/event-stream" || gotAuthorization != "Bearer "+token {
-		t.Fatalf("Console Web SSE headers accept=%q authorization=%q", gotAccept, gotAuthorization)
-	}
-	if gotPosts != 0 {
-		t.Fatalf("Console Web SSE issued unexpected POST count=%d", gotPosts)
-	}
-	if backend.changeCalls != 1 || backend.changeOwner != owner || backend.changeAfter != 0 || backend.changeLimit != 1 {
-		t.Fatalf("Console Web SSE backend calls=%d owner=%#v after=%d limit=%d want owner=%#v after=0 limit=1", backend.changeCalls, backend.changeOwner, backend.changeAfter, backend.changeLimit, owner)
-	}
+}
 
+func assertSnaplinkBrowserStreamProductionUnavailable(t *testing.T, authenticator *authn.Authenticator, apiURL, token string) {
+	t.Helper()
 	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
 	productionRequest, err := http.NewRequest(http.MethodGet,
-		server.URL+conversationChangesStreamPath+"?after_cursor=0&limit=1&wait_ms=0", nil)
+		apiURL+conversationChangesStreamPath+"?after_cursor=0&limit=1&wait_ms=0", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

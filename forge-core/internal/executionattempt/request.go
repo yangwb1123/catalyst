@@ -215,6 +215,34 @@ func cloneString(value *string) *string {
 }
 
 func validate(value AttemptRequestInput) error {
+	if err := validateScopeRelations(value); err != nil {
+		return err
+	}
+	if err := validateContextBindings(value); err != nil {
+		return err
+	}
+	if len(value.RequestedEffects) > MaxRequestedEffects {
+		return invalid("requested_effects exceed the bounded entry limit")
+	}
+	if len(value.RequestedEffects) > 0 && value.GrantRef == nil {
+		return reference("requested_effects require a declared grant_ref")
+	}
+	if err := validateApprovalRefs(value.ApprovalRefs); err != nil {
+		return err
+	}
+	if err := validateRequestedEffectEntries(value.RequestedEffects); err != nil {
+		return err
+	}
+	if err := validateBudget(value.Budget, value.TimeoutMS); err != nil {
+		return err
+	}
+	if len(value.IdempotencyKey) < 16 || len(value.IdempotencyKey) > 128 || !visibleASCII(value.IdempotencyKey) {
+		return invalid("idempotency_key must contain 16..128 visible ASCII bytes")
+	}
+	return validateControlVersions(value.ControlVersions)
+}
+
+func validateScopeRelations(value AttemptRequestInput) error {
 	if err := classify(core.ValidateReference(value.ScopeRef)); err != nil {
 		return err
 	}
@@ -233,9 +261,10 @@ func validate(value AttemptRequestInput) error {
 	if err := exactRef(value.ProjectRef, "project", scope.ProjectID, "project_ref"); err != nil {
 		return err
 	}
-	if err := exactRef(value.ProjectSnapshotRef, "project_snapshot", scope.ProjectSnapshotID, "project_snapshot_ref"); err != nil {
-		return err
-	}
+	return exactRef(value.ProjectSnapshotRef, "project_snapshot", scope.ProjectSnapshotID, "project_snapshot_ref")
+}
+
+func validateContextBindings(value AttemptRequestInput) error {
 	if err := classify(receipt.ValidateExecutorDescriptor(value.Executor)); err != nil {
 		return err
 	}
@@ -253,20 +282,15 @@ func validate(value AttemptRequestInput) error {
 	if err := optionalRecord(value.WorkspaceCapabilityRef, WorkspaceCapabilityRecordType, "workspace_capability_ref"); err != nil {
 		return err
 	}
-	if err := optionalRecord(value.GrantRef, CapabilityGrantRecordType, "grant_ref"); err != nil {
-		return err
-	}
-	if len(value.RequestedEffects) > MaxRequestedEffects {
-		return invalid("requested_effects exceed the bounded entry limit")
-	}
-	if len(value.RequestedEffects) > 0 && value.GrantRef == nil {
-		return reference("requested_effects require a declared grant_ref")
-	}
-	seenIDs := make(map[string]struct{}, len(value.ApprovalRefs))
-	if len(value.ApprovalRefs) > MaxApprovalRefs {
+	return optionalRecord(value.GrantRef, CapabilityGrantRecordType, "grant_ref")
+}
+
+func validateApprovalRefs(values []core.RecordRef) error {
+	seenIDs := make(map[string]struct{}, len(values))
+	if len(values) > MaxApprovalRefs {
 		return invalid("approval_refs exceed the bounded entry limit")
 	}
-	for _, ref := range value.ApprovalRefs {
+	for _, ref := range values {
 		if err := optionalRecord(&ref, ApprovalRecordType, "approval_ref"); err != nil {
 			return err
 		}
@@ -275,8 +299,12 @@ func validate(value AttemptRequestInput) error {
 		}
 		seenIDs[ref.RecordID] = struct{}{}
 	}
-	seenEffects := make(map[string]struct{}, len(value.RequestedEffects))
-	for _, effect := range value.RequestedEffects {
+	return nil
+}
+
+func validateRequestedEffectEntries(values []string) error {
+	seenEffects := make(map[string]struct{}, len(values))
+	for _, effect := range values {
 		if !validEffect(effect) {
 			return invalid("requested_effect is not a bounded lowercase token")
 		}
@@ -285,13 +313,11 @@ func validate(value AttemptRequestInput) error {
 		}
 		seenEffects[effect] = struct{}{}
 	}
-	if err := validateBudget(value.Budget, value.TimeoutMS); err != nil {
-		return err
-	}
-	if len(value.IdempotencyKey) < 16 || len(value.IdempotencyKey) > 128 || !visibleASCII(value.IdempotencyKey) {
-		return invalid("idempotency_key must contain 16..128 visible ASCII bytes")
-	}
-	for label, version := range map[string]int64{"objective_version": value.ControlVersions.ObjectiveVersion, "change_version": value.ControlVersions.ChangeVersion, "work_graph_version": value.ControlVersions.WorkGraphVersion, "work_item_version": value.ControlVersions.WorkItemVersion} {
+	return nil
+}
+
+func validateControlVersions(value ControlVersionBinding) error {
+	for label, version := range map[string]int64{"objective_version": value.ObjectiveVersion, "change_version": value.ChangeVersion, "work_graph_version": value.WorkGraphVersion, "work_item_version": value.WorkItemVersion} {
 		if version < 1 || version > MaxControlAggregateVersion {
 			return invalid(fmt.Sprintf("control_versions.%s is invalid", label))
 		}

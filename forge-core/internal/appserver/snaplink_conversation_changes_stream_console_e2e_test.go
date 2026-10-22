@@ -15,11 +15,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
-	"forgeos/forge-core/internal/authn"
 	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
@@ -32,19 +30,7 @@ func TestSnaplinkAuthenticatedConsoleConversationChangesStreamE2EWhenConfigured(
 
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer:              issuer,
-		Audience:            snaplinkForgeTestAudience,
-		JWKSURL:             issuer + "/.well-known/jwks.json",
-		ExpectedTenantID:    snaplinkForgeTestTenant,
-		ExpectedSubjectID:   snaplinkForgeTestUser,
-		JWKSHTTPClient:      ssoClient,
-		JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	authenticator := newSnaplinkE2EAuthenticator(t, issuer, ssoClient)
 
 	conversationID := "console-stream-conversation"
 	backend := &fakeConversationBackend{changePage: model.OwnedConversationChangePage{
@@ -56,25 +42,22 @@ func TestSnaplinkAuthenticatedConsoleConversationChangesStreamE2EWhenConfigured(
 		}},
 	}}
 	recorder := &conversationHTTPRecorder{}
-	var mu sync.Mutex
-	var streamAccept, streamAuthorization string
-	baseRoutes := newConversationRoutesWithBackend(backend)
-	serverRoutes := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.URL.EscapedPath() == conversationChangesStreamPath {
-			mu.Lock()
-			streamAccept = request.Header.Get("Accept")
-			streamAuthorization = request.Header.Get("Authorization")
-			mu.Unlock()
-		}
-		baseRoutes.ServeHTTP(writer, request)
-	})
+	headers := &snaplinkStreamRequestRecorder{}
+	serverRoutes := headers.wrap(newConversationRoutesWithBackend(backend), true)
 	server := httptest.NewServer(authenticator.Handler(recorder.wrap(serverRoutes)))
 	t.Cleanup(server.Close)
 
+	inputPath, flutterHome := writeSnaplinkConsoleStreamInput(t, server.URL, token)
+	runSnaplinkConsoleStream(t, consoleRoot, flutterExecutable, server.URL, inputPath, flutterHome)
+	assertSnaplinkConsoleStreamRequests(t, headers, recorder, backend, issuer, token)
+}
+
+func writeSnaplinkConsoleStreamInput(t *testing.T, apiURL, token string) (string, string) {
+	t.Helper()
 	input := struct {
 		APIURL      string `json:"api_url"`
 		AccessToken string `json:"access_token"`
-	}{APIURL: server.URL, AccessToken: token}
+	}{APIURL: apiURL, AccessToken: token}
 	inputJSON, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
@@ -89,11 +72,16 @@ func TestSnaplinkAuthenticatedConsoleConversationChangesStreamE2EWhenConfigured(
 		t.Fatal(err)
 	}
 
+	return inputPath, flutterHome
+}
+
+func runSnaplinkConsoleStream(t *testing.T, consoleRoot, flutterExecutable, apiURL, inputPath, flutterHome string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable,
 		"test", "--no-pub",
-		"--dart-define=FORGE_CONVERSATIONS_API_ORIGIN="+server.URL,
+		"--dart-define=FORGE_CONVERSATIONS_API_ORIGIN="+apiURL,
 		"test/forge_conversation_changes_stream_api_e2e_test.dart")
 	command.Dir = consoleRoot
 	command.Env = append(
@@ -111,9 +99,11 @@ func TestSnaplinkAuthenticatedConsoleConversationChangesStreamE2EWhenConfigured(
 		t.Fatal("Flutter Console Conversation SSE E2E output exceeded the size limit")
 	}
 
-	mu.Lock()
-	gotAccept, gotAuthorization := streamAccept, streamAuthorization
-	mu.Unlock()
+}
+
+func assertSnaplinkConsoleStreamRequests(t *testing.T, headers *snaplinkStreamRequestRecorder, recorder *conversationHTTPRecorder, backend *fakeConversationBackend, issuer, token string) {
+	t.Helper()
+	gotAccept, gotAuthorization, _ := headers.snapshot()
 	if gotAccept != "text/event-stream" || gotAuthorization != "Bearer "+token {
 		t.Fatalf("Console SSE headers accept=%q authorization=%q", gotAccept, gotAuthorization)
 	}

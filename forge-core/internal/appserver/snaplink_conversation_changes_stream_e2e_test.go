@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,19 +21,7 @@ import (
 func TestSnaplinkAuthenticatedConversationChangesStreamE2E(t *testing.T) {
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer:              issuer,
-		Audience:            snaplinkForgeTestAudience,
-		JWKSURL:             issuer + "/.well-known/jwks.json",
-		ExpectedTenantID:    snaplinkForgeTestTenant,
-		ExpectedSubjectID:   snaplinkForgeTestUser,
-		JWKSHTTPClient:      ssoClient,
-		JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	authenticator := newSnaplinkE2EAuthenticator(t, issuer, ssoClient)
 
 	backend := &fakeConversationBackend{changePage: model.OwnedConversationChangePage{
 		AfterCursor: 0, ScannedThroughCursor: 1,
@@ -48,6 +37,16 @@ func TestSnaplinkAuthenticatedConversationChangesStreamE2E(t *testing.T) {
 	server := httptest.NewServer(authenticator.Handler(newConversationRoutesWithBackend(backend)))
 	t.Cleanup(server.Close)
 
+	assertSnaplinkConversationChangesStream(t, server, token)
+	wantOwner := model.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+	if backend.changeOwner != wantOwner || backend.changeAfter != 0 || backend.changeLimit != 1 {
+		t.Fatalf("Snaplink stream backend call owner=%#v after=%d limit=%d want owner=%#v after=0 limit=1", backend.changeOwner, backend.changeAfter, backend.changeLimit, wantOwner)
+	}
+	assertSnaplinkProductionChangesStreamUnavailable(t, authenticator, server.URL, token)
+}
+
+func assertSnaplinkConversationChangesStream(t *testing.T, server *httptest.Server, token string) {
+	t.Helper()
 	request, err := http.NewRequest(http.MethodGet,
 		server.URL+conversationChangesStreamPath+"?after_cursor=0&limit=1&wait_ms=0", nil)
 	if err != nil {
@@ -73,14 +72,13 @@ func TestSnaplinkAuthenticatedConversationChangesStreamE2E(t *testing.T) {
 		!strings.Contains(string(body), `"conversation_id":"snaplink-stream-conversation"`) {
 		t.Fatalf("Snaplink stream body=%q", body)
 	}
-	wantOwner := model.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
-	if backend.changeOwner != wantOwner || backend.changeAfter != 0 || backend.changeLimit != 1 {
-		t.Fatalf("Snaplink stream backend call owner=%#v after=%d limit=%d want owner=%#v after=0 limit=1", backend.changeOwner, backend.changeAfter, backend.changeLimit, wantOwner)
-	}
+}
 
+func assertSnaplinkProductionChangesStreamUnavailable(t *testing.T, authenticator *authn.Authenticator, apiURL, token string) {
+	t.Helper()
 	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
 	productionRequest, err := http.NewRequest(http.MethodGet,
-		server.URL+conversationChangesStreamPath+"?after_cursor=0&wait_ms=0", nil)
+		apiURL+conversationChangesStreamPath+"?after_cursor=0&wait_ms=0", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,4 +91,52 @@ func TestSnaplinkAuthenticatedConversationChangesStreamE2E(t *testing.T) {
 		!strings.Contains(productionResponse.Body.String(), "conversation_service_unavailable") {
 		t.Fatalf("production stream status=%d body=%q, want unavailable without a Runtime backend", productionResponse.Code, productionResponse.Body.String())
 	}
+}
+
+func newSnaplinkE2EAuthenticator(t *testing.T, issuer string, ssoClient *http.Client) *authn.Authenticator {
+	t.Helper()
+	authenticator, err := authn.New(authn.Config{
+		Issuer: issuer, Audience: snaplinkForgeTestAudience,
+		JWKSURL:          issuer + "/.well-known/jwks.json",
+		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
+		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(authenticator.Close)
+	return authenticator
+}
+
+type snaplinkStreamRequestRecorder struct {
+	mu                    sync.Mutex
+	accept, authorization string
+	postCount             int
+}
+
+func (recorder *snaplinkStreamRequestRecorder) wrap(routes http.Handler, escapedPath bool) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		path := request.URL.Path
+		if escapedPath {
+			path = request.URL.EscapedPath()
+		}
+		if path == conversationChangesStreamPath {
+			recorder.mu.Lock()
+			recorder.accept = request.Header.Get("Accept")
+			recorder.authorization = request.Header.Get("Authorization")
+			recorder.mu.Unlock()
+		}
+		if request.Method == http.MethodPost {
+			recorder.mu.Lock()
+			recorder.postCount++
+			recorder.mu.Unlock()
+		}
+		routes.ServeHTTP(writer, request)
+	})
+}
+
+func (recorder *snaplinkStreamRequestRecorder) snapshot() (string, string, int) {
+	recorder.mu.Lock()
+	defer recorder.mu.Unlock()
+	return recorder.accept, recorder.authorization, recorder.postCount
 }

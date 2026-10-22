@@ -27,16 +27,7 @@ func TestSnaplinkAuthenticatedRunnerDispatchPlanPreviewWhenConfigured(t *testing
 	}
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	authenticator := newSnaplinkE2EAuthenticator(t, issuer, ssoClient)
 	owner := deviceplacement.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
@@ -49,8 +40,24 @@ func TestSnaplinkAuthenticatedRunnerDispatchPlanPreviewWhenConfigured(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	server := httptest.NewServer(authenticator.Handler(snaplinkDispatchPlanPreviewRoutes()))
+	t.Cleanup(server.Close)
+	path := "/api/v1/conversations/conversation-001/runs/run-001/runner-dispatch-plan-preview"
+	assertSnaplinkDispatchPlanPreviewResponse(t, server, token, path, body, preflight.DispatchPlan)
+	requestPath := filepath.Join(t.TempDir(), "runner-dispatch-plan-preview-request.json")
+	if err := os.WriteFile(requestPath, requestEnvelope, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if executable := os.Getenv("FORGE_RUNTIME_BIN"); executable != "" {
+		runForgeRuntimeRunnerDispatchPlanPreviewRemoteCLI(t, executable, server.URL, token, requestPath, preflight.DispatchPlan)
+		runForgeRuntimeRunnerDispatchPlanPreviewRemoteTUI(t, executable, server.URL, token, requestPath, owner)
+	}
+	assertSnaplinkDispatchPlanProductionClosed(t, authenticator, server.URL, token, path, body)
+}
+
+func snaplinkDispatchPlanPreviewRoutes() http.Handler {
 	candidate := newConversationRoutesWithInertExecutionAPI(nil, nil)
-	handler := authenticator.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The TUI performs its normal owner-scoped session refresh before the
 		// explicit preview command. Keep those reads on the same JWT mux.
 		switch {
@@ -66,10 +73,11 @@ func TestSnaplinkAuthenticatedRunnerDispatchPlanPreviewWhenConfigured(t *testing
 		default:
 			candidate.ServeHTTP(w, r)
 		}
-	}))
-	server := httptest.NewServer(handler)
-	t.Cleanup(server.Close)
-	path := "/api/v1/conversations/conversation-001/runs/run-001/runner-dispatch-plan-preview"
+	})
+}
+
+func assertSnaplinkDispatchPlanPreviewResponse(t *testing.T, server *httptest.Server, token, path string, body []byte, request deviceplacement.RunnerDispatchPlanPreviewRequest) {
+	t.Helper()
 	response := snaplinkConversationRequest(t, server.Client(), server.URL, token,
 		http.MethodPost, path, "", string(body))
 	if response.StatusCode != http.StatusOK {
@@ -81,7 +89,7 @@ func TestSnaplinkAuthenticatedRunnerDispatchPlanPreviewWhenConfigured(t *testing
 	if err := json.Unmarshal([]byte(responseBody), &observation); err != nil {
 		t.Fatalf("decode Snaplink Runner dispatch-plan preview: %v body=%q", err, responseBody)
 	}
-	expected, err := deviceplacement.ObserveRunnerDispatchPlanPreview(preflight.DispatchPlan)
+	expected, err := deviceplacement.ObserveRunnerDispatchPlanPreview(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,21 +97,16 @@ func TestSnaplinkAuthenticatedRunnerDispatchPlanPreviewWhenConfigured(t *testing
 		observation.SelectedTargetID != nil || observation.Authority != (deviceplacement.RunnerDispatchPlanPreviewAuthority{}) {
 		t.Fatalf("Snaplink Runner dispatch-plan preview=%#v expected=%#v err=%v", observation, expected, err)
 	}
-	if strings.Contains(responseBody, preflight.DispatchPlan.Lease.FencingToken) {
+	if strings.Contains(responseBody, request.Lease.FencingToken) {
 		t.Fatalf("Snaplink dispatch-plan preview leaked lease fencing material: %q", responseBody)
 	}
-	requestPath := filepath.Join(t.TempDir(), "runner-dispatch-plan-preview-request.json")
-	if err := os.WriteFile(requestPath, requestEnvelope, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if executable := os.Getenv("FORGE_RUNTIME_BIN"); executable != "" {
-		runForgeRuntimeRunnerDispatchPlanPreviewRemoteCLI(t, executable, server.URL, token, requestPath, preflight.DispatchPlan)
-		runForgeRuntimeRunnerDispatchPlanPreviewRemoteTUI(t, executable, server.URL, token, requestPath, owner)
-	}
+}
 
+func assertSnaplinkDispatchPlanProductionClosed(t *testing.T, authenticator *authn.Authenticator, apiURL, token, path string, body []byte) {
+	t.Helper()
 	// The normal Coordinator constructor must stay closed for the same path.
 	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
-	productionRequest := httptest.NewRequest(http.MethodPost, server.URL+path, strings.NewReader(string(body)))
+	productionRequest := httptest.NewRequest(http.MethodPost, apiURL+path, strings.NewReader(string(body)))
 	productionRequest.Header.Set("Authorization", "Bearer "+token)
 	productionRequest.Header.Set("Content-Type", "application/json")
 	productionResponse := httptest.NewRecorder()

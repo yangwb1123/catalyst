@@ -21,6 +21,14 @@ func runForgeConsoleInventoryRefreshConvergenceE2EWithToken(
 	expectedRevision, expectedGeneration, expectedHeartbeat int,
 ) {
 	t.Helper()
+	consoleRoot, flutterExecutable := snaplinkInventoryConvergenceFlutter(t)
+	inputPath, flutterHome := writeSnaplinkInventoryConvergenceInput(t, apiURL, token, issuer, subject, tenant,
+		expectedRevision, expectedGeneration, expectedHeartbeat)
+	runSnaplinkInventoryConvergenceFlutter(t, consoleRoot, flutterExecutable, inputPath, flutterHome)
+}
+
+func snaplinkInventoryConvergenceFlutter(t *testing.T) (string, string) {
+	t.Helper()
 	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
 	if consoleRoot == "" {
 		workingDirectory, err := os.Getwd()
@@ -41,6 +49,11 @@ func runForgeConsoleInventoryRefreshConvergenceE2EWithToken(
 	if err != nil {
 		t.Fatalf("Flutter is required for inventory convergence E2E: %v", err)
 	}
+	return consoleRoot, flutterExecutable
+}
+
+func writeSnaplinkInventoryConvergenceInput(t *testing.T, apiURL, token, issuer, subject, tenant string, expectedRevision, expectedGeneration, expectedHeartbeat int) (string, string) {
+	t.Helper()
 	input := struct {
 		APIURL             string `json:"api_url"`
 		AccessToken        string `json:"access_token"`
@@ -64,6 +77,11 @@ func runForgeConsoleInventoryRefreshConvergenceE2EWithToken(
 	if err := os.Mkdir(flutterHome, 0o700); err != nil {
 		t.Fatalf("create inventory convergence Flutter home: %v", err)
 	}
+	return inputPath, flutterHome
+}
+
+func runSnaplinkInventoryConvergenceFlutter(t *testing.T, consoleRoot, flutterExecutable, inputPath, flutterHome string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable, "test", "--no-pub", "test/forge_device_inventory_refresh_convergence_e2e_test.dart")

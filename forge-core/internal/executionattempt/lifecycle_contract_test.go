@@ -65,21 +65,7 @@ func TestAttemptLifecycleContractFixture(t *testing.T) {
 	}
 	for _, testCase := range fixture.Cases {
 		t.Run(testCase.Name, func(t *testing.T) {
-			value := Lifecycle{state: corestate.AttemptState(testCase.From)}
-			next, err := value.Reduce(transitionForTarget(testCase.To))
-			if testCase.Accepted {
-				if err != nil || next.State() != corestate.AttemptState(testCase.To) {
-					t.Fatalf("edge rejected or wrong state: state=%q err=%v", next.State(), err)
-				}
-				return
-			}
-			if err == nil {
-				t.Fatal("edge accepted unexpectedly")
-			}
-			code, ok := core.RejectionCodeOf(err)
-			if !ok || string(code) != testCase.Error {
-				t.Fatalf("error code=%q, want %q (%v)", code, testCase.Error, err)
-			}
+			verifyLifecycleFixtureCase(t, testCase)
 		})
 	}
 
@@ -93,6 +79,25 @@ func TestAttemptLifecycleContractFixture(t *testing.T) {
 	}
 	if initial.State() != corestate.AttemptState("requested") {
 		t.Fatal("Reduce mutated the original lifecycle")
+	}
+}
+
+func verifyLifecycleFixtureCase(t *testing.T, testCase lifecycleFixtureCase) {
+	t.Helper()
+	value := Lifecycle{state: corestate.AttemptState(testCase.From)}
+	next, err := value.Reduce(transitionForTarget(testCase.To))
+	if testCase.Accepted {
+		if err != nil || next.State() != corestate.AttemptState(testCase.To) {
+			t.Fatalf("edge rejected or wrong state: state=%q err=%v", next.State(), err)
+		}
+		return
+	}
+	if err == nil {
+		t.Fatal("edge accepted unexpectedly")
+	}
+	code, ok := core.RejectionCodeOf(err)
+	if !ok || string(code) != testCase.Error {
+		t.Fatalf("error code=%q, want %q (%v)", code, testCase.Error, err)
 	}
 }
 

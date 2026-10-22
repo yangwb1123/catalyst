@@ -59,6 +59,25 @@ func TestSnaplinkRFC8628RustCLILoginWhenConfigured(t *testing.T) {
 	var stdout, stderr boundedCLIOutput
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	login, stdoutPipe := startSnaplinkRustDeviceLogin(t, ctx, executable, issuer, home, &stdout, &stderr)
+	finishSnaplinkRustDeviceLogin(t, login, stdoutPipe, &stdout, &stderr)
+	accessToken := readSnaplinkSavedDeviceAccessToken(t, home, issuer)
+	api := &snaplinkDeviceLoginAPI{}
+	forgeAPI := httptest.NewServer(http.HandlerFunc(api.serveHTTP))
+	t.Cleanup(forgeAPI.Close)
+	assertSnaplinkSavedDeviceSessions(t, executable, issuer, forgeAPI.URL, home, accessToken, api)
+	assertSnaplinkFirstSavedDeviceChanges(t, executable, issuer, forgeAPI.URL, home)
+	assertSnaplinkSecondSavedDeviceChanges(t, executable, issuer, forgeAPI.URL, home)
+	api.mu.Lock()
+	gotCursors := append([]string(nil), api.changeCursors...)
+	api.mu.Unlock()
+	if len(gotCursors) != 2 || gotCursors[0] != "0" || gotCursors[1] != "1" {
+		t.Fatalf("saved CLI cursor was not resumed across processes: requests=%#v", gotCursors)
+	}
+}
+
+func startSnaplinkRustDeviceLogin(t *testing.T, ctx context.Context, executable, issuer, home string, stdout, stderr *boundedCLIOutput) (*exec.Cmd, io.ReadCloser) {
+	t.Helper()
 	login := exec.CommandContext(ctx, executable, "remote", "login")
 	login.Dir = home
 	login.Env = forgeRuntimeDeviceLoginEnvironment(issuer, home)
@@ -66,7 +85,7 @@ func TestSnaplinkRFC8628RustCLILoginWhenConfigured(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	login.Stderr = &stderr
+	login.Stderr = stderr
 	if err := login.Start(); err != nil {
 		t.Fatalf("start Rust remote login: %v", err)
 	}
@@ -86,7 +105,12 @@ func TestSnaplinkRFC8628RustCLILoginWhenConfigured(t *testing.T) {
 	if verification.StatusCode != http.StatusOK {
 		t.Fatalf("Snaplink device verification status=%d body=%q", verification.StatusCode, readConversationClientBody(t, verification))
 	}
-	if _, err := io.Copy(&stdout, stdoutPipe); err != nil {
+	return login, stdoutPipe
+}
+
+func finishSnaplinkRustDeviceLogin(t *testing.T, login *exec.Cmd, stdoutPipe io.ReadCloser, stdout, stderr *boundedCLIOutput) {
+	t.Helper()
+	if _, err := io.Copy(stdout, stdoutPipe); err != nil {
 		t.Fatalf("read Rust remote login output: %v", err)
 	}
 	if err := login.Wait(); err != nil {
@@ -102,6 +126,10 @@ func TestSnaplinkRFC8628RustCLILoginWhenConfigured(t *testing.T) {
 		t.Fatalf("Rust remote login exposed refresh-token material: stdout=%q stderr=%q", stdout.String(), stderr.String())
 	}
 
+}
+
+func readSnaplinkSavedDeviceAccessToken(t *testing.T, home, issuer string) string {
+	t.Helper()
 	credentialPath := findSavedForgeCredential(t, home)
 	var saved struct {
 		Issuer      string `json:"issuer"`
@@ -125,57 +153,68 @@ func TestSnaplinkRFC8628RustCLILoginWhenConfigured(t *testing.T) {
 		t.Fatal("saved Forge credential file contains refresh-token material")
 	}
 
-	var authorization string
-	var changeCursors []string
-	var forgeAPIMu sync.Mutex
-	forgeAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "unexpected Forge request", http.StatusNotFound)
-			return
-		}
-		forgeAPIMu.Lock()
-		defer forgeAPIMu.Unlock()
-		authorization = r.Header.Get("Authorization")
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/v1/conversations":
-			_, _ = io.WriteString(w, `{"conversations":[],"has_more":false}`)
-		case "/api/v1/conversation-changes":
-			afterCursor := r.URL.Query().Get("after_cursor")
-			changeCursors = append(changeCursors, afterCursor)
-			switch afterCursor {
-			case "0":
-				_, _ = io.WriteString(w, `{"after_cursor":0,"scanned_through_cursor":1,"has_more":false,"changes":[{"cursor":1,"schema_version":1,"conversation_id":"credential-e2e-conversation","entity_id":"credential-e2e-conversation","aggregate_version":1,"kind":"conversation_created","created_at_ms":1}]}`)
-			case "1":
-				_, _ = io.WriteString(w, `{"after_cursor":1,"scanned_through_cursor":1,"has_more":false,"changes":[]}`)
-			default:
-				http.Error(w, "unexpected change cursor", http.StatusBadRequest)
-			}
-		default:
-			http.Error(w, "unexpected Forge request", http.StatusNotFound)
-		}
-	}))
-	t.Cleanup(forgeAPI.Close)
+	return saved.AccessToken
+}
 
+type snaplinkDeviceLoginAPI struct {
+	mu            sync.Mutex
+	authorization string
+	changeCursors []string
+}
+
+func (api *snaplinkDeviceLoginAPI) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "unexpected Forge request", http.StatusNotFound)
+		return
+	}
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	api.authorization = r.Header.Get("Authorization")
+	w.Header().Set("Content-Type", "application/json")
+	switch r.URL.Path {
+	case "/api/v1/conversations":
+		_, _ = io.WriteString(w, `{"conversations":[],"has_more":false}`)
+	case "/api/v1/conversation-changes":
+		afterCursor := r.URL.Query().Get("after_cursor")
+		api.changeCursors = append(api.changeCursors, afterCursor)
+		switch afterCursor {
+		case "0":
+			_, _ = io.WriteString(w, `{"after_cursor":0,"scanned_through_cursor":1,"has_more":false,"changes":[{"cursor":1,"schema_version":1,"conversation_id":"credential-e2e-conversation","entity_id":"credential-e2e-conversation","aggregate_version":1,"kind":"conversation_created","created_at_ms":1}]}`)
+		case "1":
+			_, _ = io.WriteString(w, `{"after_cursor":1,"scanned_through_cursor":1,"has_more":false,"changes":[]}`)
+		default:
+			http.Error(w, "unexpected change cursor", http.StatusBadRequest)
+		}
+	default:
+		http.Error(w, "unexpected Forge request", http.StatusNotFound)
+	}
+}
+
+func assertSnaplinkSavedDeviceSessions(t *testing.T, executable, issuer, apiURL, home, accessToken string, api *snaplinkDeviceLoginAPI) {
+	t.Helper()
 	list := exec.Command(executable, "--json", "remote", "sessions", "list")
 	list.Dir = home
-	list.Env = forgeRuntimeDeviceSessionEnvironment(issuer, forgeAPI.URL, home)
+	list.Env = forgeRuntimeDeviceSessionEnvironment(issuer, apiURL, home)
 	var listStdout, listStderr boundedCLIOutput
 	list.Stdout = &listStdout
 	list.Stderr = &listStderr
 	if err := list.Run(); err != nil {
 		t.Fatalf("Rust saved-credential session list failed: stdout=%q stderr=%q err=%v", listStdout.String(), listStderr.String(), err)
 	}
-	forgeAPIMu.Lock()
-	savedAuthorization := authorization
-	forgeAPIMu.Unlock()
-	if savedAuthorization != "Bearer "+saved.AccessToken {
+	api.mu.Lock()
+	savedAuthorization := api.authorization
+	api.mu.Unlock()
+	if savedAuthorization != "Bearer "+accessToken {
 		t.Fatalf("saved credential Authorization=%q, want Bearer token from login", savedAuthorization)
 	}
 
+}
+
+func assertSnaplinkFirstSavedDeviceChanges(t *testing.T, executable, issuer, apiURL, home string) {
+	t.Helper()
 	firstChanges := exec.Command(executable, "--json", "remote", "changes", "list")
 	firstChanges.Dir = home
-	firstChanges.Env = forgeRuntimeDeviceSessionEnvironment(issuer, forgeAPI.URL, home)
+	firstChanges.Env = forgeRuntimeDeviceSessionEnvironment(issuer, apiURL, home)
 	var firstChangesStdout, firstChangesStderr boundedCLIOutput
 	firstChanges.Stdout = &firstChangesStdout
 	firstChanges.Stderr = &firstChangesStderr
@@ -198,9 +237,13 @@ func TestSnaplinkRFC8628RustCLILoginWhenConfigured(t *testing.T) {
 		t.Fatalf("first saved-credential change-feed page=%#v stdout=%q decode=%v", firstChangesPage, firstChangesStdout.String(), err)
 	}
 
+}
+
+func assertSnaplinkSecondSavedDeviceChanges(t *testing.T, executable, issuer, apiURL, home string) {
+	t.Helper()
 	secondChanges := exec.Command(executable, "--json", "remote", "changes", "list")
 	secondChanges.Dir = home
-	secondChanges.Env = forgeRuntimeDeviceSessionEnvironment(issuer, forgeAPI.URL, home)
+	secondChanges.Env = forgeRuntimeDeviceSessionEnvironment(issuer, apiURL, home)
 	var secondChangesStdout, secondChangesStderr boundedCLIOutput
 	secondChanges.Stdout = &secondChangesStdout
 	secondChanges.Stderr = &secondChangesStderr
@@ -217,12 +260,6 @@ func TestSnaplinkRFC8628RustCLILoginWhenConfigured(t *testing.T) {
 		secondChangesPage.AfterCursor != 1 || secondChangesPage.ScannedThroughCursor != 1 ||
 		secondChangesPage.HasMore || len(secondChangesPage.Changes) != 0 {
 		t.Fatalf("second saved-credential change-feed page=%#v stdout=%q decode=%v", secondChangesPage, secondChangesStdout.String(), err)
-	}
-	forgeAPIMu.Lock()
-	gotCursors := append([]string(nil), changeCursors...)
-	forgeAPIMu.Unlock()
-	if len(gotCursors) != 2 || gotCursors[0] != "0" || gotCursors[1] != "1" {
-		t.Fatalf("saved CLI cursor was not resumed across processes: requests=%#v", gotCursors)
 	}
 }
 

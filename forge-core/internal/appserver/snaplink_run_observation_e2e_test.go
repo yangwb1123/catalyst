@@ -3,7 +3,6 @@ package appserver
 import (
 	"encoding/json"
 	"forgeos/forge-core/internal/auditprojection"
-	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceplacement"
 	"forgeos/forge-core/internal/runtimebridge"
 	runtimebridgemodel "forgeos/forge-core/internal/runtimebridge/model"
@@ -23,7 +22,57 @@ func TestSnaplinkAuthenticatedRunObservationToRustHubWhenConfigured(t *testing.T
 	if executable == "" {
 		t.Skip("set FORGE_RUNTIME_BIN for Snaplink-authenticated Run observation integration")
 	}
+	fixture := newSnaplinkRunObservationFixture(t, executable)
+	placementBody := multiInstanceDevicePlacementPreviewBody(t, fixture.issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant)
+	firstCLIRequest := len(fixture.recorder.snapshot())
+	summary := fixture.readRunPage(t)
+	runObservedJSON := fixture.assertRunObserved(t, summary)
+	sessionBody, inputPath, sessionOutput := fixture.assertSessionObservation(t, summary.RunID)
+	placementInput := fixture.assertPlacementObservation(t, placementBody)
+	placement := snaplinkRunPlacementObservation(t, placementInput, sessionBody, fixture.conversationID, summary.RunID)
+	runIntentJSON := snaplinkRunIntentObservationJSON(t, placementInput.Owner, fixture.conversationID, fixture.promptID, summary, placement)
+	runner := snaplinkRunnerExecutionObservation(t, placementInput.Owner, fixture.conversationID, fixture.promptID, summary)
+	receiptJSON := runner.marshalReceipt(t, placementInput.Owner, fixture.conversationID, fixture.promptID, summary.RunID,
+		deviceplacement.RunnerTerminalDisposition{Kind: "completed", ReceiptSHA256: strings.Repeat("a", 64)},
+		"encode session Runner receipt observation for Flutter: %v")
+	fixture.assertRunTimeline(t, summary.RunID)
+	fixture.assertCLIRequests(t, fixture.recorder.snapshot()[firstCLIRequest:], summary.RunID)
+	uncertainReceiptJSON := fixture.assertReceiptPreviews(t, placementInput.Owner, summary.RunID, runner, receiptJSON)
+	evidence := snaplinkRunObservationEvidence{
+		runID: summary.RunID, runObservedJSON: runObservedJSON, sessionBody: sessionBody,
+		sessionOutput: json.RawMessage(sessionOutput), runIntentJSON: runIntentJSON,
+		runnerExecutionJSON: runner.json, receiptJSON: receiptJSON, uncertainReceiptJSON: uncertainReceiptJSON,
+	}
+	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
+		fixture.runConsoleObservationAPIs(t, evidence)
+		fixture.runConsoleObservationWidgets(t, evidence)
+	}
+	if os.Getenv("FORGE_BROWSER_E2E") == "1" {
+		fixture.runBrowserObservationClients(t, evidence)
+	}
+	firstTUIRequest := len(fixture.recorder.snapshot())
+	runObservationTUI(t, executable, fixture.server.URL, fixture.token, fixture.conversationID, summary.RunID, inputPath)
+	fixture.assertTUIRequests(t, fixture.recorder.snapshot()[firstTUIRequest:], summary.RunID)
+	firstTUIResumeRequest := len(fixture.recorder.snapshot())
+	runRunTimelineResumeTUI(t, executable, fixture.server.URL, fixture.issuer, snaplinkForgeTestUser,
+		snaplinkForgeTestTenant, fixture.token, fixture.conversationID, summary.RunID)
+	assertRunTimelineResumeTUIRequests(t, fixture.recorder.snapshot()[firstTUIResumeRequest:], fixture.conversationID, summary.RunID)
+}
 
+type snaplinkRunObservationFixture struct {
+	executable, issuer, token, conversationID, promptID string
+	server                                              *httptest.Server
+	recorder                                            *conversationHTTPRecorder
+}
+
+type snaplinkRunObservationEvidence struct {
+	runID, sessionBody                                                 string
+	runObservedJSON, sessionOutput, runIntentJSON, runnerExecutionJSON json.RawMessage
+	receiptJSON, uncertainReceiptJSON                                  []byte
+}
+
+func snaplinkRunObservationRuntime(t *testing.T, executable string) (*runtimebridge.Client, string, string, string) {
+	t.Helper()
 	runtimeState := filepath.Join(t.TempDir(), "runtime-state")
 	if err := os.Mkdir(runtimeState, 0o700); err != nil {
 		t.Fatal(err)
@@ -33,7 +82,6 @@ func TestSnaplinkAuthenticatedRunObservationToRustHubWhenConfigured(t *testing.T
 	if err := os.WriteFile(filepath.Join(projectPath, "README.md"), []byte("deterministic Run observation fixture\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-
 	appState := filepath.Join(t.TempDir(), "app-server-state")
 	if err := os.Mkdir(appState, 0o700); err != nil {
 		t.Fatal(err)
@@ -45,20 +93,15 @@ func TestSnaplinkAuthenticatedRunObservationToRustHubWhenConfigured(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	return bridge, runtimeState, projectPath, projectID
+}
 
+func newSnaplinkRunObservationFixture(t *testing.T, executable string) *snaplinkRunObservationFixture {
+	t.Helper()
+	bridge, runtimeState, projectPath, projectID := snaplinkRunObservationRuntime(t, executable)
 	issuer, ssoClient, tokenA, _, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
-
+	authenticator := newSnaplinkE2EAuthenticator(t, issuer, ssoClient)
 	recorder := &conversationHTTPRecorder{}
 	api := recorder.wrap(authenticator.Handler(newAuthenticatedSessionRoutesWithObservationCandidates(bridge, nil)))
 	serverHandler := http.Handler(api)
@@ -75,33 +118,40 @@ func TestSnaplinkAuthenticatedRunObservationToRustHubWhenConfigured(t *testing.T
 	conversation := snaplinkCreateProjectConversation(t, client, server.URL, tokenA, projectID)
 	promptID := appendSnaplinkRunObservationPrompt(t, client, server.URL, tokenA, conversation.ID)
 	seedSnaplinkDeterministicRun(t, executable, runtimeState, projectPath, conversation.ID, promptID)
-	placementBody := multiInstanceDevicePlacementPreviewBody(
-		t, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant,
-	)
+	return &snaplinkRunObservationFixture{
+		executable: executable, issuer: issuer, token: tokenA, conversationID: conversation.ID,
+		promptID: promptID, server: server, recorder: recorder,
+	}
+}
 
-	firstCLIRequest := len(recorder.snapshot())
-	output, stderr, err := runForgeRuntimeCLI(t, executable, server.URL, tokenA, t.TempDir(),
-		"--json", "remote", "runs", "list", conversation.ID, "--limit", "25")
+func (fixture *snaplinkRunObservationFixture) readRunPage(t *testing.T) runmodel.OwnedRunSummary {
+	t.Helper()
+	conversationID := fixture.conversationID
+	output, stderr, err := runForgeRuntimeCLI(t, fixture.executable, fixture.server.URL, fixture.token, t.TempDir(),
+		"--json", "remote", "runs", "list", conversationID, "--limit", "25")
 	if err != nil {
 		t.Fatalf("authenticated CLI Run list failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
 	var page runmodel.OwnedRunPage
-	if err := json.Unmarshal([]byte(output), &page); err != nil || page.ConversationID != conversation.ID ||
-		len(page.Runs) != 1 || page.HasMore || page.Runs[0].PromptID != promptID ||
+	if err := json.Unmarshal([]byte(output), &page); err != nil || page.ConversationID != conversationID ||
+		len(page.Runs) != 1 || page.HasMore || page.Runs[0].PromptID != fixture.promptID ||
 		page.Runs[0].RunID == "" || page.Runs[0].LatestSequence == 0 || page.Runs[0].Status != "completed" {
 		t.Fatalf("authenticated CLI Run page=%#v stdout=%q decode=%v", page, output, err)
 	}
-	runID := page.Runs[0].RunID
+	return page.Runs[0]
+}
+
+func (fixture *snaplinkRunObservationFixture) assertRunObserved(t *testing.T, summary runmodel.OwnedRunSummary) json.RawMessage {
+	t.Helper()
 	runObserved, err := auditprojection.ProjectRunObserved(
-		runtimebridgemodel.Owner{
-			Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
-		}, conversation.ID, page.Runs[0],
+		runtimebridgemodel.Owner{Issuer: fixture.issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant},
+		fixture.conversationID, summary,
 	)
 	if err != nil {
 		t.Fatalf("project populated Run metadata for Flutter: %v", err)
 	}
-	runObservedPath := conversationCollectionPath + "/" + conversation.ID + "/runs/" + runID + "/observation"
-	runObservedResponse := snaplinkConversationRequest(t, client, server.URL, tokenA,
+	runObservedPath := conversationCollectionPath + "/" + fixture.conversationID + "/runs/" + summary.RunID + "/observation"
+	runObservedResponse := snaplinkConversationRequest(t, fixture.server.Client(), fixture.server.URL, fixture.token,
 		http.MethodGet, runObservedPath, "", "")
 	if runObservedResponse.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(runObservedResponse.Body)
@@ -109,12 +159,11 @@ func TestSnaplinkAuthenticatedRunObservationToRustHubWhenConfigured(t *testing.T
 		t.Fatalf("authenticated Run observation status=%d body=%q", runObservedResponse.StatusCode, body)
 	}
 	var transportedRunObserved auditprojection.RunObserved
-	if !decodeSnaplinkResponse(t, runObservedResponse, &transportedRunObserved) ||
-		transportedRunObserved != runObserved {
+	if !decodeSnaplinkResponse(t, runObservedResponse, &transportedRunObserved) || transportedRunObserved != runObserved {
 		t.Fatalf("transported Run observation=%#v want=%#v", transportedRunObserved, runObserved)
 	}
-	cliObservedOutput, cliObservedStderr, err := runForgeRuntimeCLI(t, executable, server.URL, tokenA, t.TempDir(),
-		"--json", "remote", "runs", "observed", conversation.ID, runID)
+	cliObservedOutput, cliObservedStderr, err := runForgeRuntimeCLI(t, fixture.executable, fixture.server.URL, fixture.token, t.TempDir(),
+		"--json", "remote", "runs", "observed", fixture.conversationID, summary.RunID)
 	if err != nil {
 		t.Fatalf("authenticated CLI Run observation failed: stderr=%q stdout=%q err=%v", cliObservedStderr, cliObservedOutput, err)
 	}
@@ -126,179 +175,76 @@ func TestSnaplinkAuthenticatedRunObservationToRustHubWhenConfigured(t *testing.T
 	if err != nil {
 		t.Fatalf("encode populated Run metadata for Flutter: %v", err)
 	}
+	return runObservedJSON
+}
+
+func (fixture *snaplinkRunObservationFixture) assertSessionObservation(t *testing.T, runID string) (string, string, string) {
+	t.Helper()
 	sessionObservationBody := multiInstanceSessionDeviceObservationPreviewBody(
-		t, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant, conversation.ID, runID,
+		t, fixture.issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant, fixture.conversationID, runID,
 	)
 	sessionObservationInputPath := filepath.Join(t.TempDir(), "session-device-observation-request.json")
 	if err := os.WriteFile(sessionObservationInputPath, []byte(sessionObservationBody), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sessionObservationPath := conversationCollectionPath + "/" + conversation.ID + "/runs/" + runID + "/device-observation/preview"
-	sessionObservationOutput, sessionObservationStderr, err := runForgeRuntimeCLI(t, executable, server.URL, tokenA, t.TempDir(),
+	sessionObservationOutput, sessionObservationStderr, err := runForgeRuntimeCLI(t, fixture.executable, fixture.server.URL, fixture.token, t.TempDir(),
 		"--json", "remote", "session-observation", "preview", "--input", sessionObservationInputPath)
 	if err != nil {
 		t.Fatalf("authenticated CLI session observation failed: stderr=%q stdout=%q err=%v", sessionObservationStderr, sessionObservationOutput, err)
 	}
 	sessionObservation, err := deviceplacement.DecodeSessionDeviceObservation(strings.NewReader(sessionObservationOutput))
-	if err != nil || sessionObservation.Owner != (deviceplacement.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}) ||
-		sessionObservation.ConversationID != conversation.ID || sessionObservation.RunID != runID ||
+	if err != nil || sessionObservation.Owner != (deviceplacement.Owner{Issuer: fixture.issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}) ||
+		sessionObservation.ConversationID != fixture.conversationID || sessionObservation.RunID != runID ||
 		sessionObservation.SelectedDeviceID != nil || sessionObservation.SelectedInstanceID != nil ||
 		sessionObservation.Authority != (deviceplacement.SessionPlacementAuthority{}) ||
-		len(sessionObservation.Inventory.Devices) != 9 ||
-		len(sessionObservation.PlacementObservation.Decisions) != 9 ||
-		sessionObservation.ResourceSummary.DeviceCount != 9 ||
-		sessionObservation.ResourceSummary.RunnerInstanceCount != 9 ||
-		sessionObservation.ResourceSummary.AvailableCPUCores != 66 ||
-		sessionObservation.ResourceSummary.AvailableMemoryBytes != 135168 ||
-		sessionObservation.ResourceSummary.AvailableStorageBytes != 67584 ||
-		sessionObservation.ResourceSummary.EligibleDeviceCount != 2 ||
+		len(sessionObservation.Inventory.Devices) != 9 || len(sessionObservation.PlacementObservation.Decisions) != 9 ||
+		sessionObservation.ResourceSummary.DeviceCount != 9 || sessionObservation.ResourceSummary.RunnerInstanceCount != 9 ||
+		sessionObservation.ResourceSummary.AvailableCPUCores != 66 || sessionObservation.ResourceSummary.AvailableMemoryBytes != 135168 ||
+		sessionObservation.ResourceSummary.AvailableStorageBytes != 67584 || sessionObservation.ResourceSummary.EligibleDeviceCount != 2 ||
 		sessionObservation.ResourceSummary.EligibleInstanceCount != 2 {
 		t.Fatalf("authenticated CLI session observation=%#v stdout=%q decode=%v", sessionObservation, sessionObservationOutput, err)
 	}
+	return sessionObservationBody, sessionObservationInputPath, sessionObservationOutput
+}
 
+func (fixture *snaplinkRunObservationFixture) assertPlacementObservation(t *testing.T, placementBody string) deviceplacement.Request {
+	t.Helper()
 	// Bind the same authenticated owner, Conversation, and observed Run to a
-	// caller-supplied P3a placement declaration. This is a pure observation
-	// bridge: it selects no device and grants no execution authority.
-	firstPlacementRequest := len(recorder.snapshot())
-	placementResponse := snaplinkConversationRequest(t, client, server.URL, tokenA, http.MethodPost,
+	// caller-supplied P3a declaration without selecting or authorizing a device.
+	firstPlacementRequest := len(fixture.recorder.snapshot())
+	placementResponse := snaplinkConversationRequest(t, fixture.server.Client(), fixture.server.URL, fixture.token, http.MethodPost,
 		devicePlacementPreviewPath, "", placementBody)
 	var placementResult deviceplacement.Result
 	if placementResponse.StatusCode != http.StatusOK || !decodeSnaplinkResponse(t, placementResponse, &placementResult) ||
-		placementResult.SchemaVersion != deviceplacement.ResultSchemaVersion ||
-		placementResult.EvaluationMode != deviceplacement.EvaluationMode ||
-		placementResult.Owner != (deviceplacement.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}) ||
+		placementResult.SchemaVersion != deviceplacement.ResultSchemaVersion || placementResult.EvaluationMode != deviceplacement.EvaluationMode ||
+		placementResult.Owner != (deviceplacement.Owner{Issuer: fixture.issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}) ||
 		!placementResult.OwnerDeclarationUnverified || !placementResult.DeviceAttributesUnverified ||
 		placementResult.ExecutionAuthorized || placementResult.ReservationCreated || placementResult.DispatchPerformed ||
 		len(placementResult.DeviceResults) != 9 || placementResult.DeviceResults[0].DeviceID != "candidate-a" {
 		t.Fatalf("authenticated placement observation status=%d result=%#v", placementResponse.StatusCode, placementResult)
 	}
-	placementRequests := recorder.snapshot()[firstPlacementRequest:]
+	placementRequests := fixture.recorder.snapshot()[firstPlacementRequest:]
 	wantPlacement := []recordedConversationRequest{{method: http.MethodPost, path: devicePlacementPreviewPath}}
 	if len(placementRequests) != len(wantPlacement) || placementRequests[0] != wantPlacement[0] {
 		t.Fatalf("placement observation requests=%#v want=%#v", placementRequests, wantPlacement)
 	}
-
 	var placementInput deviceplacement.Request
 	if err := json.Unmarshal([]byte(placementBody), &placementInput); err != nil {
 		t.Fatalf("decode placement observation input: %v", err)
 	}
-	var sessionObservationInput struct {
-		Candidates []deviceplacement.SessionPlacementCandidate `json:"candidates"`
-	}
-	if err := json.Unmarshal([]byte(sessionObservationBody), &sessionObservationInput); err != nil {
-		t.Fatalf("decode session observation input: %v", err)
-	}
-	placementObservation, err := deviceplacement.ObserveSessionPlacement(deviceplacement.SessionPlacementObservationRequest{
-		Owner: placementInput.Owner, ConversationID: conversation.ID, RunID: runID,
-		Placement:  placementInput,
-		Candidates: sessionObservationInput.Candidates,
-	})
-	if err != nil {
-		t.Fatalf("bind placement observation to Run: %v", err)
-	}
-	runSummary := page.Runs[0]
-	runIntentObservation, err := deviceplacement.ObserveRunIntent(deviceplacement.RunIntentObservationRequest{
-		Owner: placementInput.Owner, ConversationID: conversation.ID,
-		Prompt: deviceplacement.RunIntentPromptReceipt{
-			PromptID: promptID, ConversationID: conversation.ID, Role: "user",
-			AcceptedAtMS: int64(runSummary.CreatedAtMS), IntentID: "fixture-intent",
-			InitialEventID: "fixture-event", InitialEventSequence: 1,
-			InitialEventType: "submitted", Replayed: false,
-		},
-		Run: deviceplacement.RunIntentRunReference{
-			RunID: runID, ConversationID: conversation.ID, PromptID: promptID,
-			CreatedAtMS: int64(runSummary.CreatedAtMS), LatestSequence: runSummary.LatestSequence,
-			Status: runSummary.Status,
-		},
-		Placement: placementObservation,
-	})
-	if err != nil || !runIntentObservation.PromptRunBindingValid || !runIntentObservation.PlacementObservationBound ||
-		!runIntentObservation.PreviewOnly || runIntentObservation.Owner != placementInput.Owner ||
-		runIntentObservation.ConversationID != conversation.ID || runIntentObservation.PromptID != promptID ||
-		runIntentObservation.RunID != runID || runIntentObservation.SelectedDeviceID != nil ||
-		runIntentObservation.SelectedInstanceID != nil || runIntentObservation.Authority != (deviceplacement.SessionPlacementAuthority{}) {
-		t.Fatalf("Run/placement observation=%#v err=%v", runIntentObservation, err)
-	}
-	runIntentObservationJSON, err := json.Marshal(runIntentObservation)
-	if err != nil {
-		t.Fatalf("encode Run-intent observation for Flutter: %v", err)
-	}
-	const (
-		runnerAttemptID = "attempt-1"
-		runnerCommandID = "command-1"
-		runnerTargetID  = "runner-1"
-	)
-	runnerIdempotencyKey := runID + ":" + runnerAttemptID + ":" + runnerCommandID
-	runnerLeaseProof := deviceplacement.RunnerTerminalLeaseProof{
-		AttemptID: runnerAttemptID, TargetID: runnerTargetID, Epoch: 1, FencingToken: "fence-001",
-	}
-	runnerTerminalCommand := deviceplacement.RunnerTerminalCommand{
-		V: 1, CommandID: runnerCommandID, LeaseProof: runnerLeaseProof,
-		IdempotencyKey: runnerIdempotencyKey, WorkspaceRef: "workspace-001",
-		Argv: []string{"forge-task", "--prompt-ref", promptID}, TimeoutMS: 5000, MaxOutputBytes: 65536,
-	}
-	runnerCommandSHA256, err := runnerTerminalCommand.CommandSHA256()
-	if err != nil {
-		t.Fatalf("compute Runner execution intent command digest: %v", err)
-	}
-	runnerExecutionObservation, err := deviceplacement.ObserveRunnerExecutionIntent(deviceplacement.RunnerExecutionIntentRequest{
-		Owner: placementInput.Owner, ConversationID: conversation.ID,
-		Prompt: deviceplacement.RunIntentPromptReceipt{
-			PromptID: promptID, ConversationID: conversation.ID, Role: "user",
-			AcceptedAtMS: int64(runSummary.CreatedAtMS), IntentID: "fixture-intent",
-			InitialEventID: "fixture-event", InitialEventSequence: 1,
-			InitialEventType: "submitted", Replayed: false,
-		},
-		Run: deviceplacement.RunIntentRunReference{
-			RunID: runID, ConversationID: conversation.ID, PromptID: promptID,
-			CreatedAtMS: int64(runSummary.CreatedAtMS), LatestSequence: runSummary.LatestSequence,
-			Status: runSummary.Status,
-		},
-		Binding: deviceplacement.RunnerExecutionIntentBinding{
-			ConversationID: conversation.ID, PromptID: promptID, RunID: runID,
-			AttemptID: runnerAttemptID, CommandID: runnerCommandID, TargetID: runnerTargetID,
-			CommandSHA256: runnerCommandSHA256, IdempotencyKey: runnerIdempotencyKey,
-		},
-		Command: deviceplacement.RunnerExecutionCommand{
-			V: runnerTerminalCommand.V, CommandID: runnerCommandID,
-			LeaseProof: deviceplacement.RunnerExecutionLeaseProof{
-				AttemptID: runnerLeaseProof.AttemptID, TargetID: runnerLeaseProof.TargetID,
-				Epoch: runnerLeaseProof.Epoch, FencingToken: runnerLeaseProof.FencingToken,
-			},
-			IdempotencyKey: runnerIdempotencyKey, WorkspaceRef: runnerTerminalCommand.WorkspaceRef,
-			Argv: runnerTerminalCommand.Argv, TimeoutMS: runnerTerminalCommand.TimeoutMS,
-			MaxOutputBytes: runnerTerminalCommand.MaxOutputBytes,
-		},
-	})
-	if err != nil || !runnerExecutionObservation.PromptRunBindingValid ||
-		!runnerExecutionObservation.RunnerCommandBindingValid ||
-		!runnerExecutionObservation.PreviewOnly || runnerExecutionObservation.SelectedTargetID != nil ||
-		runnerExecutionObservation.Authority != (deviceplacement.RunnerExecutionIntentAuthority{}) {
-		t.Fatalf("Runner execution observation=%#v err=%v", runnerExecutionObservation, err)
-	}
-	runnerExecutionObservationJSON, err := json.Marshal(runnerExecutionObservation)
-	if err != nil {
-		t.Fatalf("encode Runner execution observation for Flutter: %v", err)
-	}
-	sessionRunnerReceiptObservationJSON, err := marshalSessionRunnerReceiptObservation(
-		t, placementInput.Owner, conversation.ID, promptID, runID,
-		runnerExecutionObservation, runnerTerminalCommand, runnerLeaseProof,
-		runnerCommandSHA256,
-		deviceplacement.RunnerTerminalDisposition{
-			Kind: "completed", ReceiptSHA256: strings.Repeat("a", 64),
-		},
-	)
-	if err != nil {
-		t.Fatalf("encode session Runner receipt observation for Flutter: %v", err)
-	}
-	timelineOutput, timelineStderr, err := runForgeRuntimeCLI(t, executable, server.URL, tokenA, t.TempDir(),
-		"--json", "remote", "runs", "timeline", conversation.ID, runID)
+	return placementInput
+}
+
+func (fixture *snaplinkRunObservationFixture) assertRunTimeline(t *testing.T, runID string) {
+	t.Helper()
+	timelineOutput, timelineStderr, err := runForgeRuntimeCLI(t, fixture.executable, fixture.server.URL, fixture.token, t.TempDir(),
+		"--json", "remote", "runs", "timeline", fixture.conversationID, runID)
 	if err != nil {
 		t.Fatalf("authenticated CLI Run timeline failed: stderr=%q stdout=%q err=%v", timelineStderr, timelineOutput, err)
 	}
 	var timeline runmodel.OwnedRunTimelinePage
 	if err := json.Unmarshal([]byte(timelineOutput), &timeline); err != nil ||
-		timeline.ConversationID != conversation.ID || timeline.RunID != runID || timeline.AfterSequence != 0 ||
+		timeline.ConversationID != fixture.conversationID || timeline.RunID != runID || timeline.AfterSequence != 0 ||
 		len(timeline.Events) < 2 || timeline.Events[0].Sequence != 1 || timeline.Events[0].Type != "run_started" ||
 		timeline.Events[len(timeline.Events)-1].Type != "run_finished" || timeline.HasMore {
 		t.Fatalf("authenticated CLI Run timeline=%#v stdout=%q decode=%v", timeline, timelineOutput, err)
@@ -307,162 +253,19 @@ func TestSnaplinkAuthenticatedRunObservationToRustHubWhenConfigured(t *testing.T
 		strings.Contains(timelineOutput, "content") || strings.Contains(timelineOutput, "output") {
 		t.Fatalf("Run timeline leaked payload fields: %q", timelineOutput)
 	}
-	cliRequests := recorder.snapshot()[firstCLIRequest:]
-	wantCLI := []recordedConversationRequest{
-		{method: http.MethodGet, path: conversationCollectionPath + "/" + conversation.ID + "/runs", query: "limit=25"},
-		{method: http.MethodGet, path: runObservedPath},
-		{method: http.MethodGet, path: runObservedPath},
-		{method: http.MethodPost, path: sessionObservationPath},
-		{method: http.MethodPost, path: devicePlacementPreviewPath},
-		{method: http.MethodGet, path: conversationCollectionPath + "/" + conversation.ID + "/runs/" + runID + "/timeline", query: "after_sequence=0&limit=128"},
-	}
-	if len(cliRequests) != len(wantCLI) {
-		t.Fatalf("Run observation CLI issued %d requests; want %#v got %#v", len(cliRequests), wantCLI, cliRequests)
-	}
-	for index, request := range cliRequests {
-		if request != wantCLI[index] {
-			t.Fatalf("Run observation CLI request[%d]=%#v want=%#v", index, request, wantCLI[index])
-		}
-	}
+}
 
-	sessionRunnerReceiptPath := conversationCollectionPath + "/" + conversation.ID + "/runs/" + runID + "/runner-receipt-observation/preview"
-	runSessionRunnerReceiptPreviewE2E(t, executable, server.URL, tokenA, conversation.ID, promptID, runID,
-		placementInput.Owner, runnerCommandID, runnerCommandSHA256, sessionRunnerReceiptObservationJSON,
-		recorder, sessionRunnerReceiptPath, "completed", false)
-	uncertainSessionRunnerReceiptObservationJSON, err := marshalSessionRunnerReceiptObservation(
-		t, placementInput.Owner, conversation.ID, promptID, runID,
-		runnerExecutionObservation, runnerTerminalCommand, runnerLeaseProof,
-		runnerCommandSHA256,
-		deviceplacement.RunnerTerminalDisposition{
-			Kind:   "uncertain",
-			Reason: "transport ended after effect boundary",
-		},
-	)
-	if err != nil {
-		t.Fatalf("encode uncertain session Runner receipt observation: %v", err)
-	}
-	runSessionRunnerReceiptPreviewE2E(t, executable, server.URL, tokenA, conversation.ID, promptID, runID,
-		placementInput.Owner, runnerCommandID, runnerCommandSHA256, uncertainSessionRunnerReceiptObservationJSON,
-		recorder, sessionRunnerReceiptPath, "uncertain", true)
-
-	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
-		firstFlutterRequest := len(recorder.snapshot())
-		runForgeConsoleRunObservationAPITest(
-			t, server.URL, tokenA, issuer, conversation.ID, runID, sessionObservationBody,
-			json.RawMessage(sessionObservationOutput), runObservedJSON,
-			sessionRunnerReceiptObservationJSON,
-		)
-		flutterRequests := recorder.snapshot()[firstFlutterRequest:]
-		sessionObservationPath := conversationCollectionPath + "/" + conversation.ID + "/runs/" + runID + "/device-observation/preview"
-		wantFlutter := []recordedConversationRequest{
-			{method: http.MethodGet, path: conversationCollectionPath + "/" + conversation.ID + "/runs", query: "limit=25"},
-			{method: http.MethodGet, path: runObservedPath},
-			{method: http.MethodGet, path: conversationCollectionPath + "/" + conversation.ID + "/runs/" + runID + "/timeline", query: "after_sequence=0&limit=128"},
-			{method: http.MethodPost, path: sessionObservationPath},
-			{method: http.MethodPost, path: sessionRunnerReceiptPath},
-		}
-		if len(flutterRequests) != len(wantFlutter) {
-			t.Fatalf("Run observation Flutter API issued %d requests; want %#v got %#v",
-				len(flutterRequests), wantFlutter, flutterRequests)
-		}
-		for index, request := range flutterRequests {
-			if request != wantFlutter[index] {
-				t.Fatalf("Run observation Flutter request[%d]=%#v want=%#v", index, request, wantFlutter[index])
-			}
-		}
-
-		assertNoDeviceOrDispatchRequests(t, flutterRequests)
-
-		firstUncertainFlutterRequest := len(recorder.snapshot())
-		runForgeConsoleRunObservationAPITest(
-			t, server.URL, tokenA, issuer, conversation.ID, runID, sessionObservationBody,
-			json.RawMessage(sessionObservationOutput), runObservedJSON,
-			uncertainSessionRunnerReceiptObservationJSON,
-		)
-		uncertainFlutterRequests := recorder.snapshot()[firstUncertainFlutterRequest:]
-		if len(uncertainFlutterRequests) != len(wantFlutter) {
-			t.Fatalf("uncertain Run observation Flutter API issued %d requests; want %#v got %#v",
-				len(uncertainFlutterRequests), wantFlutter, uncertainFlutterRequests)
-		}
-		for index, request := range uncertainFlutterRequests {
-			if request != wantFlutter[index] {
-				t.Fatalf("uncertain Run observation Flutter request[%d]=%#v want=%#v", index, request, wantFlutter[index])
-			}
-		}
-		assertNoDeviceOrDispatchRequests(t, uncertainFlutterRequests)
-
-		firstFlutterWidgetRequest := len(recorder.snapshot())
-		runForgeConsoleRunObservationWidgetE2ETest(
-			t, server.URL, tokenA, conversation.ID, runID, runObservedJSON, sessionObservationBody,
-			runIntentObservationJSON, runnerExecutionObservationJSON,
-			sessionRunnerReceiptObservationJSON,
-		)
-		widgetRequests := recorder.snapshot()[firstFlutterWidgetRequest:]
-		assertForgeConsoleNativeRunObservationRequests(t, widgetRequests, conversation.ID, runID)
-		assertNoDeviceOrDispatchRequests(t, widgetRequests)
-
-		firstUncertainFlutterWidgetRequest := len(recorder.snapshot())
-		runForgeConsoleRunObservationWidgetE2ETest(
-			t, server.URL, tokenA, conversation.ID, runID, runObservedJSON, sessionObservationBody,
-			runIntentObservationJSON, runnerExecutionObservationJSON,
-			uncertainSessionRunnerReceiptObservationJSON,
-		)
-		uncertainWidgetRequests := recorder.snapshot()[firstUncertainFlutterWidgetRequest:]
-		assertForgeConsoleNativeRunObservationRequests(t, uncertainWidgetRequests, conversation.ID, runID)
-		assertNoDeviceOrDispatchRequests(t, uncertainWidgetRequests)
-	}
-
-	if os.Getenv("FORGE_BROWSER_E2E") == "1" {
-		firstBrowserRequest := len(recorder.snapshot())
-		runForgeConsoleBrowserRunObservationE2EWithToken(
-			t, server.URL, tokenA, conversation.ID, runID,
-			runObservedJSON, []byte(sessionObservationBody), nil,
-			sessionRunnerReceiptObservationJSON,
-		)
-		browserRequests := recorder.snapshot()[firstBrowserRequest:]
-		assertForgeConsoleBrowserRunObservationRequests(
-			t, browserRequests, conversation.ID, runID,
-			true, sessionRunnerReceiptObservationJSON != nil,
-		)
-		assertNoDeviceOrDispatchRequests(t, browserRequests)
-
-		firstUncertainBrowserRequest := len(recorder.snapshot())
-		runForgeConsoleBrowserRunObservationE2EWithToken(
-			t, server.URL, tokenA, conversation.ID, runID,
-			runObservedJSON, []byte(sessionObservationBody), nil,
-			uncertainSessionRunnerReceiptObservationJSON,
-		)
-		uncertainBrowserRequests := recorder.snapshot()[firstUncertainBrowserRequest:]
-		assertForgeConsoleBrowserRunObservationRequests(
-			t, uncertainBrowserRequests, conversation.ID, runID,
-			true, uncertainSessionRunnerReceiptObservationJSON != nil,
-		)
-		assertNoDeviceOrDispatchRequests(t, uncertainBrowserRequests)
-	}
-
-	firstTUIRequest := len(recorder.snapshot())
-	runObservationTUI(t, executable, server.URL, tokenA, conversation.ID, runID, sessionObservationInputPath)
-	tuiRequests := recorder.snapshot()[firstTUIRequest:]
-	wantTUI := []recordedConversationRequest{
-		{method: http.MethodGet, path: conversationCollectionPath, query: "limit=128"},
-		{method: http.MethodGet, path: conversationCollectionPath + "/" + conversation.ID + "/prompts", query: "limit=128"},
-		{method: http.MethodGet, path: conversationCollectionPath + "/" + conversation.ID + "/runs", query: "limit=25"},
-		{method: http.MethodGet, path: runObservedPath},
-		{method: http.MethodPost, path: sessionObservationPath},
-		{method: http.MethodGet, path: conversationCollectionPath + "/" + conversation.ID + "/runs/" + runID + "/timeline", query: "after_sequence=0&limit=128"},
-	}
-	if len(tuiRequests) != len(wantTUI) {
-		t.Fatalf("Run observation TUI issued %d requests; want %#v got %#v", len(tuiRequests), wantTUI, tuiRequests)
-	}
-	for index, request := range tuiRequests {
-		if request != wantTUI[index] {
-			t.Fatalf("Run observation TUI request[%d]=%#v want=%#v", index, request, wantTUI[index])
-		}
-	}
-
-	firstTUIResumeRequest := len(recorder.snapshot())
-	runRunTimelineResumeTUI(t, executable, server.URL, issuer, snaplinkForgeTestUser,
-		snaplinkForgeTestTenant, tokenA, conversation.ID, runID)
-	assertRunTimelineResumeTUIRequests(t, recorder.snapshot()[firstTUIResumeRequest:], conversation.ID, runID)
-
+func (fixture *snaplinkRunObservationFixture) assertReceiptPreviews(t *testing.T, owner deviceplacement.Owner, runID string, runner snaplinkRunnerObservationFixture, receiptJSON []byte) []byte {
+	t.Helper()
+	sessionRunnerReceiptPath := conversationCollectionPath + "/" + fixture.conversationID + "/runs/" + runID + "/runner-receipt-observation/preview"
+	runSessionRunnerReceiptPreviewE2E(t, fixture.executable, fixture.server.URL, fixture.token, fixture.conversationID, fixture.promptID, runID,
+		owner, runner.command.CommandID, runner.commandSHA256, receiptJSON,
+		fixture.recorder, sessionRunnerReceiptPath, "completed", false)
+	uncertainReceiptJSON := runner.marshalReceipt(t, owner, fixture.conversationID, fixture.promptID, runID,
+		deviceplacement.RunnerTerminalDisposition{Kind: "uncertain", Reason: "transport ended after effect boundary"},
+		"encode uncertain session Runner receipt observation: %v")
+	runSessionRunnerReceiptPreviewE2E(t, fixture.executable, fixture.server.URL, fixture.token, fixture.conversationID, fixture.promptID, runID,
+		owner, runner.command.CommandID, runner.commandSHA256, uncertainReceiptJSON,
+		fixture.recorder, sessionRunnerReceiptPath, "uncertain", true)
+	return uncertainReceiptJSON
 }
