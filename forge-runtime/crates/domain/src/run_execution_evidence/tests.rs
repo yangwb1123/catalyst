@@ -111,7 +111,6 @@ fn uncertain_receipt_requires_manual_reconciliation() {
     assert!(evidence.reconciliation_required);
 }
 
-#[allow(clippy::too_many_lines)]
 fn input() -> RunExecutionEvidenceInput {
     let owner = ConversationOwner {
         issuer: "https://id.example".into(),
@@ -144,29 +143,33 @@ fn input() -> RunExecutionEvidenceInput {
             conversation_id: "conversation-001".into(),
             prompt_id: "prompt-001".into(),
             run_id: "run-001".into(),
-            receipt_observation: SessionRunnerTerminalReceiptObservation {
-                schema_version: "forge.runner-command-terminal-receipt/v1".into(),
-                evaluation_mode: "pure_runner_command_receipt_only".into(),
-                command_id: "command-001".into(),
-                command_sha256: COMMAND_SHA256.into(),
-                attempt_id: "attempt-001".into(),
-                target_id: "runner-1".into(),
-                disposition_kind: "completed".into(),
-                observed_at_ms: 300,
-                receipt_valid: true,
-                preview_only: true,
-                uncertain: false,
-                reconciliation_required: false,
-                manual_review_required: false,
-                automatic_retry: false,
-                follow_up: "none".into(),
-                authority: RunnerTerminalReceiptAuthority::default(),
-            },
+            receipt_observation: terminal_receipt_observation(),
             prompt_run_binding_valid: true,
             receipt_binding_valid: true,
             preview_only: true,
             selected_target_id: None,
             authority: SessionRunnerReceiptAuthority::default(),
         },
+    }
+}
+
+fn terminal_receipt_observation() -> SessionRunnerTerminalReceiptObservation {
+    SessionRunnerTerminalReceiptObservation {
+        schema_version: "forge.runner-command-terminal-receipt/v1".into(),
+        evaluation_mode: "pure_runner_command_receipt_only".into(),
+        command_id: "command-001".into(),
+        command_sha256: COMMAND_SHA256.into(),
+        attempt_id: "attempt-001".into(),
+        target_id: "runner-1".into(),
+        disposition_kind: "completed".into(),
+        observed_at_ms: 300,
+        receipt_valid: true,
+        preview_only: true,
+        uncertain: false,
+        reconciliation_required: false,
+        manual_review_required: false,
+        automatic_retry: false,
+        follow_up: "none".into(),
+        authority: RunnerTerminalReceiptAuthority::default(),
     }
 }

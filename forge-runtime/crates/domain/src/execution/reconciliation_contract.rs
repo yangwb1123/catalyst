@@ -61,43 +61,45 @@ fn reconciliation_contract_fixture() {
         observation
             .validate()
             .unwrap_or_else(|error| panic!("{} output invalid: {error}", case.name));
-        assert_eq!(
-            observation.next_observation,
-            case.expected.next_observation.unwrap(),
-            "{}",
-            case.name
-        );
-        assert_eq!(
-            observation.lease_active,
-            case.expected.lease_active.unwrap(),
-            "{}",
-            case.name
-        );
-        assert_eq!(
-            observation.terminal_observed,
-            case.expected.terminal_observed.unwrap(),
-            "{}",
-            case.name
-        );
-        assert_eq!(
-            observation.terminal_disposition,
-            case.expected.terminal_disposition.unwrap(),
-            "{}",
-            case.name
-        );
-        assert_eq!(
-            observation.terminal_state_aligned,
-            case.expected.terminal_state_aligned.unwrap(),
-            "{}",
-            case.name
-        );
-        assert_eq!(
-            observation.reconciliation_required,
-            case.expected.reconciliation_required.unwrap(),
-            "{}",
-            case.name
-        );
+        assert_expected_observation(&observation, case.expected, &case.name);
     }
+}
+
+fn assert_expected_observation(
+    observation: &ReconciliationObservation,
+    expected: Expected,
+    name: &str,
+) {
+    assert_eq!(
+        observation.next_observation,
+        expected.next_observation.unwrap(),
+        "{name}"
+    );
+    assert_eq!(
+        observation.lease_active,
+        expected.lease_active.unwrap(),
+        "{name}"
+    );
+    assert_eq!(
+        observation.terminal_observed,
+        expected.terminal_observed.unwrap(),
+        "{name}"
+    );
+    assert_eq!(
+        observation.terminal_disposition,
+        expected.terminal_disposition.unwrap(),
+        "{name}"
+    );
+    assert_eq!(
+        observation.terminal_state_aligned,
+        expected.terminal_state_aligned.unwrap(),
+        "{name}"
+    );
+    assert_eq!(
+        observation.reconciliation_required,
+        expected.reconciliation_required.unwrap(),
+        "{name}"
+    );
 }
 
 #[test]

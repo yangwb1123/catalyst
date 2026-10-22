@@ -150,61 +150,12 @@ func (state State) Validate() error {
 // Apply computes one strict lifecycle replacement. It has no clock, I/O,
 // cryptography, network, or mutation side effects.
 func Apply(request Request) (Transition, error) {
-	if err := request.Current.Validate(); err != nil {
+	if err := validateRequest(request); err != nil {
 		return Transition{}, err
 	}
-	if request.Owner != request.Current.Owner {
-		return Transition{}, ErrOwnerMismatch
-	}
-	if request.DeviceID != request.Current.DeviceID {
-		return Transition{}, ErrDeviceMismatch
-	}
-	if !validOwner(request.Owner) {
-		return Transition{}, ErrInvalidOwner
-	}
-	if !validIdentifier(request.DeviceID) {
-		return Transition{}, ErrInvalidDeviceID
-	}
-
-	next := request.Current
-	switch request.Action {
-	case ActionApprove:
-		if request.NextKeyID != "" || request.NextPublicKeySHA256 != "" {
-			return Transition{}, ErrUnexpectedRotationKey
-		}
-		if request.Current.ApprovalState != ApprovalPending {
-			if request.Current.ApprovalState == ApprovalRevoked {
-				return Transition{}, ErrRevocationTerminal
-			}
-			return Transition{}, ErrInvalidTransition
-		}
-		next.ApprovalState = ApprovalApproved
-	case ActionRevoke:
-		if request.NextKeyID != "" || request.NextPublicKeySHA256 != "" {
-			return Transition{}, ErrUnexpectedRotationKey
-		}
-		if request.Current.ApprovalState == ApprovalRevoked {
-			return Transition{}, ErrRevocationTerminal
-		}
-		next.ApprovalState = ApprovalRevoked
-	case ActionRotateKey:
-		if request.Current.ApprovalState == ApprovalRevoked {
-			return Transition{}, ErrRevocationTerminal
-		}
-		if !validIdentifier(request.NextKeyID) || !validDigest(request.NextPublicKeySHA256) {
-			return Transition{}, ErrInvalidRotationKey
-		}
-		if request.NextKeyID == request.Current.KeyID && request.NextPublicKeySHA256 == request.Current.PublicKeySHA256 {
-			return Transition{}, ErrRotationKeyUnchanged
-		}
-		if request.Current.KeyGeneration == math.MaxUint64 {
-			return Transition{}, ErrKeyGenerationOverflow
-		}
-		next.KeyID = request.NextKeyID
-		next.PublicKeySHA256 = request.NextPublicKeySHA256
-		next.KeyGeneration++
-	default:
-		return Transition{}, ErrUnknownAction
+	next, err := nextState(request)
+	if err != nil {
+		return Transition{}, err
 	}
 
 	// Keep the replacement independently validated so a future edit cannot
@@ -212,6 +163,92 @@ func Apply(request Request) (Transition, error) {
 	if err := next.Validate(); err != nil {
 		return Transition{}, err
 	}
+	return transitionFor(request, next), nil
+}
+
+// validateRequest checks the current value and the supplied owner/device
+// binding in the exact order the error codes are declared.
+func validateRequest(request Request) error {
+	if err := request.Current.Validate(); err != nil {
+		return err
+	}
+	if request.Owner != request.Current.Owner {
+		return ErrOwnerMismatch
+	}
+	if request.DeviceID != request.Current.DeviceID {
+		return ErrDeviceMismatch
+	}
+	if !validOwner(request.Owner) {
+		return ErrInvalidOwner
+	}
+	if !validIdentifier(request.DeviceID) {
+		return ErrInvalidDeviceID
+	}
+	return nil
+}
+
+// nextState dispatches one action to its strict replacement branch.
+func nextState(request Request) (State, error) {
+	switch request.Action {
+	case ActionApprove:
+		return approveNext(request)
+	case ActionRevoke:
+		return revokeNext(request)
+	case ActionRotateKey:
+		return rotateKeyNext(request)
+	default:
+		return State{}, ErrUnknownAction
+	}
+}
+
+func approveNext(request Request) (State, error) {
+	if request.NextKeyID != "" || request.NextPublicKeySHA256 != "" {
+		return State{}, ErrUnexpectedRotationKey
+	}
+	if request.Current.ApprovalState != ApprovalPending {
+		if request.Current.ApprovalState == ApprovalRevoked {
+			return State{}, ErrRevocationTerminal
+		}
+		return State{}, ErrInvalidTransition
+	}
+	next := request.Current
+	next.ApprovalState = ApprovalApproved
+	return next, nil
+}
+
+func revokeNext(request Request) (State, error) {
+	if request.NextKeyID != "" || request.NextPublicKeySHA256 != "" {
+		return State{}, ErrUnexpectedRotationKey
+	}
+	if request.Current.ApprovalState == ApprovalRevoked {
+		return State{}, ErrRevocationTerminal
+	}
+	next := request.Current
+	next.ApprovalState = ApprovalRevoked
+	return next, nil
+}
+
+func rotateKeyNext(request Request) (State, error) {
+	if request.Current.ApprovalState == ApprovalRevoked {
+		return State{}, ErrRevocationTerminal
+	}
+	if !validIdentifier(request.NextKeyID) || !validDigest(request.NextPublicKeySHA256) {
+		return State{}, ErrInvalidRotationKey
+	}
+	if request.NextKeyID == request.Current.KeyID && request.NextPublicKeySHA256 == request.Current.PublicKeySHA256 {
+		return State{}, ErrRotationKeyUnchanged
+	}
+	if request.Current.KeyGeneration == math.MaxUint64 {
+		return State{}, ErrKeyGenerationOverflow
+	}
+	next := request.Current
+	next.KeyID = request.NextKeyID
+	next.PublicKeySHA256 = request.NextPublicKeySHA256
+	next.KeyGeneration++
+	return next, nil
+}
+
+func transitionFor(request Request, next State) Transition {
 	return Transition{
 		SchemaVersion:  SchemaVersion,
 		EvaluationMode: EvaluationMode,
@@ -227,7 +264,7 @@ func Apply(request Request) (Transition, error) {
 			InventoryAuthoritative: false,
 			ExecutionAuthorized:    false,
 		},
-	}, nil
+	}
 }
 
 func validOwner(owner deviceidentity.Owner) bool {

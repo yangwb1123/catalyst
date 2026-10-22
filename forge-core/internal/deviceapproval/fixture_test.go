@@ -40,6 +40,19 @@ type approvalFixtureCase struct {
 }
 
 func TestDeviceApprovalRotationContractFixture(t *testing.T) {
+	fixture := loadApprovalFixture(t)
+	assertFixtureEnvelope(t, fixture)
+	for _, testCase := range fixture.Cases {
+		t.Run(testCase.Name, func(t *testing.T) {
+			assertApprovalCase(t, fixture.Initial, testCase)
+		})
+	}
+}
+
+// loadApprovalFixture reads and strictly decodes the contract fixture named by
+// the environment variable, skipping when the contract test did not supply one.
+func loadApprovalFixture(t *testing.T) approvalFixture {
+	t.Helper()
 	path := os.Getenv("FORGE_DEVICE_APPROVAL_ROTATION_FIXTURE")
 	if path == "" {
 		t.Skip("FORGE_DEVICE_APPROVAL_ROTATION_FIXTURE is set by the contract test")
@@ -58,6 +71,11 @@ func TestDeviceApprovalRotationContractFixture(t *testing.T) {
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		t.Fatalf("device approval fixture has trailing JSON: %v", err)
 	}
+	return fixture
+}
+
+func assertFixtureEnvelope(t *testing.T, fixture approvalFixture) {
+	t.Helper()
 	if fixture.SchemaVersion != SchemaVersion || fixture.EvaluationMode != EvaluationMode ||
 		fixture.Initial.ApprovalState != ApprovalPending || fixture.Initial.KeyGeneration != 1 ||
 		fixture.Authority.OwnerAuthenticated || fixture.Authority.Persisted || fixture.Authority.CredentialIssued ||
@@ -67,34 +85,34 @@ func TestDeviceApprovalRotationContractFixture(t *testing.T) {
 	if err := fixture.Initial.Validate(); err != nil {
 		t.Fatalf("invalid fixture initial state: %v", err)
 	}
-	for _, testCase := range fixture.Cases {
-		t.Run(testCase.Name, func(t *testing.T) {
-			transition, err := Apply(Request{
-				Current:             fixture.Initial,
-				Action:              testCase.Action,
-				Owner:               testCase.Owner,
-				DeviceID:            testCase.DeviceID,
-				NextKeyID:           testCase.NextKeyID,
-				NextPublicKeySHA256: testCase.NextPublicKeySHA256,
-			})
-			if testCase.ExpectedError != "" {
-				if err == nil || err.Error() != testCase.ExpectedError {
-					t.Fatalf("error = %v, want %q", err, testCase.ExpectedError)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("transition error = %v", err)
-			}
-			if testCase.ExpectedState == nil || transition.Next != *testCase.ExpectedState {
-				t.Fatalf("next = %#v, want %#v", transition.Next, testCase.ExpectedState)
-			}
-			if transition.SchemaVersion != SchemaVersion || transition.EvaluationMode != EvaluationMode ||
-				!transition.PreviewOnly || !transition.Authority.OwnerBindingMatched || transition.Authority.OwnerAuthenticated ||
-				transition.Authority.Persisted || transition.Authority.CredentialIssued ||
-				transition.Authority.InventoryAuthoritative || transition.Authority.ExecutionAuthorized {
-				t.Fatalf("authority boundary = %#v", transition)
-			}
-		})
+}
+
+func assertApprovalCase(t *testing.T, initial State, testCase approvalFixtureCase) {
+	t.Helper()
+	transition, err := Apply(Request{
+		Current:             initial,
+		Action:              testCase.Action,
+		Owner:               testCase.Owner,
+		DeviceID:            testCase.DeviceID,
+		NextKeyID:           testCase.NextKeyID,
+		NextPublicKeySHA256: testCase.NextPublicKeySHA256,
+	})
+	if testCase.ExpectedError != "" {
+		if err == nil || err.Error() != testCase.ExpectedError {
+			t.Fatalf("error = %v, want %q", err, testCase.ExpectedError)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("transition error = %v", err)
+	}
+	if testCase.ExpectedState == nil || transition.Next != *testCase.ExpectedState {
+		t.Fatalf("next = %#v, want %#v", transition.Next, testCase.ExpectedState)
+	}
+	if transition.SchemaVersion != SchemaVersion || transition.EvaluationMode != EvaluationMode ||
+		!transition.PreviewOnly || !transition.Authority.OwnerBindingMatched || transition.Authority.OwnerAuthenticated ||
+		transition.Authority.Persisted || transition.Authority.CredentialIssued ||
+		transition.Authority.InventoryAuthoritative || transition.Authority.ExecutionAuthorized {
+		t.Fatalf("authority boundary = %#v", transition)
 	}
 }

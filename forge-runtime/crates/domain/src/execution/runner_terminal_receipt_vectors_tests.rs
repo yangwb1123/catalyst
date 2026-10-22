@@ -58,43 +58,47 @@ fn runner_terminal_receipt_vectors_match_all_outcomes() {
     assert_eq!(fixture.vectors.len(), 3);
 
     for vector in fixture.vectors {
-        assert!(!vector.name.is_empty());
-        assert_eq!(vector.grant.validate(), Ok(()), "grant {}", vector.name);
-        assert_eq!(
-            vector.command.command_sha256().expect("command digest"),
-            vector.expected.command_sha256,
-            "digest {}",
-            vector.name
-        );
-        assert_eq!(
-            vector.receipt.command_sha256,
-            vector.expected.command_sha256
-        );
-        let observation =
-            observe_runner_terminal_receipt(&vector.command, &vector.grant, &vector.receipt)
-                .expect("terminal observation");
-        assert_eq!(
-            observation.disposition_kind,
-            vector.expected.disposition_kind
-        );
-        assert_eq!(observation.receipt_valid, vector.expected.receipt_valid);
-        assert_eq!(observation.uncertain, vector.expected.uncertain);
-        assert_eq!(
-            observation.reconciliation_required,
-            vector.expected.reconciliation_required
-        );
-        assert_eq!(
-            observation.manual_review_required,
-            vector.expected.manual_review_required
-        );
-        assert_eq!(observation.automatic_retry, vector.expected.automatic_retry);
-        assert_eq!(observation.follow_up, vector.expected.follow_up);
-        assert!(observation.preview_only);
-        assert_eq!(
-            observation.authority,
-            RunnerTerminalReceiptAuthority::default()
-        );
+        assert_receipt_vector(&vector);
     }
+}
+
+fn assert_receipt_vector(vector: &ReceiptVector) {
+    assert!(!vector.name.is_empty());
+    assert_eq!(vector.grant.validate(), Ok(()), "grant {}", vector.name);
+    assert_eq!(
+        vector.command.command_sha256().expect("command digest"),
+        vector.expected.command_sha256,
+        "digest {}",
+        vector.name
+    );
+    assert_eq!(
+        vector.receipt.command_sha256,
+        vector.expected.command_sha256
+    );
+    let observation =
+        observe_runner_terminal_receipt(&vector.command, &vector.grant, &vector.receipt)
+            .expect("terminal observation");
+    assert_eq!(
+        observation.disposition_kind,
+        vector.expected.disposition_kind
+    );
+    assert_eq!(observation.receipt_valid, vector.expected.receipt_valid);
+    assert_eq!(observation.uncertain, vector.expected.uncertain);
+    assert_eq!(
+        observation.reconciliation_required,
+        vector.expected.reconciliation_required
+    );
+    assert_eq!(
+        observation.manual_review_required,
+        vector.expected.manual_review_required
+    );
+    assert_eq!(observation.automatic_retry, vector.expected.automatic_retry);
+    assert_eq!(observation.follow_up, vector.expected.follow_up);
+    assert!(observation.preview_only);
+    assert_eq!(
+        observation.authority,
+        RunnerTerminalReceiptAuthority::default()
+    );
 }
 
 #[test]
