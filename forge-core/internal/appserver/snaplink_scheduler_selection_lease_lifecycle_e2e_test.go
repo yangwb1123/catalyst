@@ -133,26 +133,7 @@ func runForgeConsoleSchedulerLeaseFlutterTest(
 	label string,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for %s: %v", label, err)
-	}
+	consoleRoot, flutterExecutable := schedulerLeaseFlutterEnvironment(t, label)
 	inputJSON, err := json.Marshal(input)
 	if err != nil {
 		t.Fatalf("encode %s input: %v", label, err)

@@ -42,8 +42,13 @@ async fn coding_agent_reads_edits_verifies_and_finishes() {
         .filter(|event| matches!(event.kind, RuntimeEventKind::RunFinished { .. }))
         .count();
     assert_eq!(terminal_count, 1);
+    assert_single_exec_command_events(sink.events());
+    assert_local_execution_evidence(sink.events());
+}
+
+fn assert_single_exec_command_events(events: &[forge_runtime_domain::RuntimeEvent]) {
     assert_eq!(
-        sink.events()
+        events
             .iter()
             .filter(|event| matches!(
                 &event.kind,
@@ -54,7 +59,7 @@ async fn coding_agent_reads_edits_verifies_and_finishes() {
         "the local adapter must preserve the existing ToolStarted event"
     );
     assert_eq!(
-        sink.events()
+        events
             .iter()
             .filter(|event| matches!(
                 &event.kind,
@@ -64,7 +69,6 @@ async fn coding_agent_reads_edits_verifies_and_finishes() {
         1,
         "the local adapter must preserve the existing ToolFinished event"
     );
-    assert_local_execution_evidence(sink.events());
 }
 
 fn assert_local_execution_evidence(events: &[forge_runtime_domain::RuntimeEvent]) {

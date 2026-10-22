@@ -35,6 +35,40 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 		t.Fatalf("resolve forge-runtime executable path: %v", err)
 	}
 
+	projection, authenticator := startSchedulerLeaseProjectionE2E(t, executable)
+	requirements := deviceplacement.Requirements{
+		OS: "linux", Architecture: "amd64", MinCPUCores: 1,
+		MinMemoryBytes: 1, MinStorageBytes: 1, Runtime: "go",
+		GPU: deviceplacement.GPURequirement{}, DataResidencyZones: []string{"us-west"},
+		MinimumTrustZone: "untrusted", SandboxFloor: "process", ConcurrencySlots: 1,
+	}
+	claimRequest := schedulerSelectionLeaseRequest{
+		ConversationID: "conversation-lease-instance-a", RunID: "run-lease-instance-a",
+		AttemptID: "attempt-lease-instance", Requirements: requirements, TTLMS: 30_000,
+	}
+	claimBody, claimInput, claimed := projection.claim(t, claimRequest)
+	projection.assertConsoleReplay(t, claimRequest)
+	projection.assertHiddenClaim(t, claimInput)
+	renewalBody, renewalInput, renewed := projection.renew(t, claimed)
+	projection.assertHiddenRenewal(t, renewalInput)
+	releaseInput := projection.release(t, renewed)
+	projection.assertHiddenRelease(t, releaseInput)
+	projection.assertTUI(t, requirements)
+	projection.assertDependencyConvergence(t)
+	assertSchedulerLeaseProjectionProductionClosed(t, authenticator, projection.token, claimBody, renewalBody, renewed)
+}
+
+type schedulerLeaseProjectionE2E struct {
+	executable, apiURL, token string
+	owner                     deviceplacement.Owner
+	sessionSource             *fixtureClientInstanceSessionViewSource
+	resourceSource            *fixtureClientInstanceResourceViewSource
+	backend                   *fakeConversationBackend
+	requestOrder              []string
+}
+
+func startSchedulerLeaseProjectionE2E(t *testing.T, executable string) (*schedulerLeaseProjectionE2E, *authn.Authenticator) {
+	t.Helper()
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
 	authenticator, err := authn.New(authn.Config{
@@ -51,6 +85,19 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 	owner := deviceplacement.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
+	sessionSource, resourceSource := schedulerLeaseProjectionSources(t, owner)
+	inventorySource, policySource := schedulerLeaseProjectionPlacementSources(owner)
+	projection := &schedulerLeaseProjectionE2E{
+		executable: executable, token: token, owner: owner,
+		sessionSource: sessionSource, resourceSource: resourceSource,
+		backend: schedulerLeaseProjectionConversationBackend(),
+	}
+	projection.startServer(t, authenticator, inventorySource, policySource)
+	return projection, authenticator
+}
+
+func schedulerLeaseProjectionSources(t *testing.T, owner deviceplacement.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource) {
+	t.Helper()
 	instances := []deviceplacement.ClientInstanceSessionViewInstance{
 		{InstanceID: "client-cli-001", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
 		// Keep the TUI declaration on the same owner-scoped Conversation as
@@ -83,7 +130,10 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 	}
 	sessionSource := &fixtureClientInstanceSessionViewSource{value: sessionView}
 	resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}
+	return sessionSource, resourceSource
+}
 
+func schedulerLeaseProjectionPlacementSources(owner deviceplacement.Owner) (*fixtureDeviceInventoryReadV2Source, *fixtureSchedulerSelectionPolicySource) {
 	// The lease candidate consumes the same owner-scoped resource image as the
 	// paired client-instance projection.  The policy image supplies the
 	// planning attributes intentionally absent from the read-only resource view.
@@ -117,11 +167,15 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 			ConcurrencyLimit: 1, ActiveConcurrency: 0,
 		}},
 	}}
+	return inventorySource, policySource
+}
+
+func schedulerLeaseProjectionConversationBackend() *fakeConversationBackend {
 	conversation := runtimebridgemodel.Conversation{
 		ID: "conversation-lease-instance-a", Scope: runtimebridgemodel.ConversationScope{Kind: "global"},
 		Title: "Scheduler lease instance projection", CreatedAtMS: 1, UpdatedAtMS: 2,
 	}
-	backend := &fakeConversationBackend{
+	return &fakeConversationBackend{
 		listPage: runtimebridgemodel.OwnedConversationPage{
 			Conversations: []runtimebridgemodel.OwnedConversationEntry{{Conversation: conversation, AggregateVersion: 1}},
 		},
@@ -141,6 +195,11 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 			AfterSequence: 0, ScannedThroughSequence: 0, Events: []runmodel.OwnedRunEventSummary{},
 		},
 	}
+}
+
+func (projection *schedulerLeaseProjectionE2E) startServer(t *testing.T, authenticator *authn.Authenticator, inventorySource *fixtureDeviceInventoryReadV2Source, policySource *fixtureSchedulerSelectionPolicySource) {
+	t.Helper()
+	backend := projection.backend
 	leaseRegistryDir := t.TempDir()
 	if err := os.Chmod(leaseRegistryDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -161,11 +220,11 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 	testRoutes.Handle(conversationCollectionPath+"/", conversationRoutes)
 	testRoutes.Handle(clientInstanceSessionViewCandidatePath,
 		newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
-			Enabled: true, Source: sessionSource,
+			Enabled: true, Source: projection.sessionSource,
 		}))
 	testRoutes.Handle(clientInstanceResourceViewCandidatePath,
 		newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
-			Enabled: true, Source: resourceSource,
+			Enabled: true, Source: projection.resourceSource,
 		}))
 	testRoutes.Handle(deviceInventoryReadCandidateV2Path,
 		newDeviceInventoryReadCandidateV2Routes(&deviceInventoryReadCandidateV2Config{
@@ -174,26 +233,20 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 	testRoutes.Handle(schedulerSelectionLeasePath, newSchedulerSelectionLeaseRoutes(leaseConfig))
 	testRoutes.Handle(schedulerSelectionLeaseRenewalPath, newSchedulerSelectionLeaseRenewalRoutes(leaseConfig))
 	testRoutes.Handle(schedulerSelectionLeaseReleasePath, newSchedulerSelectionLeaseReleaseRoutes(leaseConfig))
-	var requestOrder []string
 	recordedRoutes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.EscapedPath() != conversationCollectionPath {
-			requestOrder = append(requestOrder, r.Method+" "+r.URL.EscapedPath())
+			projection.requestOrder = append(projection.requestOrder, r.Method+" "+r.URL.EscapedPath())
 		}
 		testRoutes.ServeHTTP(w, r)
 	})
 	server := httptest.NewServer(authenticator.Handler(recordedRoutes))
 	t.Cleanup(server.Close)
+	projection.apiURL = server.URL
+}
 
-	requirements := deviceplacement.Requirements{
-		OS: "linux", Architecture: "amd64", MinCPUCores: 1,
-		MinMemoryBytes: 1, MinStorageBytes: 1, Runtime: "go",
-		GPU: deviceplacement.GPURequirement{}, DataResidencyZones: []string{"us-west"},
-		MinimumTrustZone: "untrusted", SandboxFloor: "process", ConcurrencySlots: 1,
-	}
-	claimRequest := schedulerSelectionLeaseRequest{
-		ConversationID: "conversation-lease-instance-a", RunID: "run-lease-instance-a",
-		AttemptID: "attempt-lease-instance", Requirements: requirements, TTLMS: 30_000,
-	}
+func (projection *schedulerLeaseProjectionE2E) claim(t *testing.T, claimRequest schedulerSelectionLeaseRequest) ([]byte, string, schedulerSelectionLeaseResponse) {
+	t.Helper()
+	owner := projection.owner
 	claimBody, err := json.Marshal(claimRequest)
 	if err != nil {
 		t.Fatal(err)
@@ -202,9 +255,9 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 	if err := os.WriteFile(claimInput, claimBody, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	claimStart := len(requestOrder)
+	claimStart := len(projection.requestOrder)
 	claimOutput, claimStderr, err := runForgeRuntimeCLI(
-		t, executable, server.URL, token, t.TempDir(),
+		t, projection.executable, projection.apiURL, projection.token, t.TempDir(),
 		"--json", "--idempotency-key", "scheduler-lease-instance-claim-00001",
 		"remote", "placement", "scheduler-lease", "--input", claimInput, "--instance", "client-cli-001",
 	)
@@ -218,66 +271,12 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 	assertSchedulerLeaseE2EReceipt(t, claimed, deviceidentity.Owner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}, claimRequest, "device-a", "runner-a", false)
-	assertSchedulerLeaseProjectionRequestOrder(t, requestOrder[claimStart:], schedulerSelectionLeasePath)
+	assertSchedulerLeaseProjectionRequestOrder(t, projection.requestOrder[claimStart:], schedulerSelectionLeasePath)
+	return claimBody, claimInput, claimed
+}
 
-	// The shared Flutter Sessions Gate serves Web, desktop App, and Mobile. Give
-	// each selected instance the same visible Conversation for this bounded
-	// replay, then require both independently composed observation pairs before
-	// the existing fenced lease can be replayed. The source image is restored
-	// before the CLI/TUI hidden-instance assertions below.
-	consoleSessionView, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{
-			Owner: owner,
-			Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-				{InstanceID: "client-cli-001", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "idle"},
-				{InstanceID: "client-app-001", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-mobile-001", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "idle"},
-			},
-		},
-	)
-	if err != nil {
-		t.Fatalf("observe Console scheduler lease session view: %v", err)
-	}
-	consoleResourceView := resourceView
-	consoleResourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), consoleSessionView.Instances...)
-	if err := consoleResourceView.Validate(); err != nil {
-		t.Fatalf("validate Console scheduler lease resource view: %v", err)
-	}
-	originalSessionView := sessionSource.value
-	originalResourceView := resourceSource.value
-	sessionSource.value = consoleSessionView
-	resourceSource.value = consoleResourceView
-	consoleStart := len(requestOrder)
-	t.Cleanup(func() {
-		if t.Failed() {
-			t.Logf("Console scheduler lease projection requests: %#v backend list=%d detail=%d prompts=%d runs=%d timeline=%d",
-				requestOrder[consoleStart:], backend.listCalls, backend.detailCalls, backend.promptCalls, backend.runCalls, backend.timelineCalls)
-		}
-	})
-	runForgeConsoleClientInstanceSchedulerLeaseProjectionE2EWithToken(
-		t, server.URL, token, owner, claimRequest,
-		"scheduler-lease-instance-claim-00001", "device-a", "runner-a",
-		"conversation-lease-instance-b",
-	)
-	assertConsoleClientInstanceSchedulerLeaseProjectionRequests(t, requestOrder[consoleStart:])
-	sessionSource.value = originalSessionView
-	resourceSource.value = originalResourceView
-
-	// The Web instance does not declare the claimed Conversation.  The CLI
-	// must read both pair members, then fail locally without contacting lease.
-	hiddenClaimStart := len(requestOrder)
-	_, hiddenClaimStderr, hiddenClaimErr := runForgeRuntimeCLI(
-		t, executable, server.URL, token, t.TempDir(),
-		"--json", "--idempotency-key", "scheduler-lease-instance-hidden-00001",
-		"remote", "placement", "scheduler-lease", "--input", claimInput, "--instance", "client-web-001",
-	)
-	if hiddenClaimErr == nil || !strings.Contains(hiddenClaimStderr, "no scheduler lease request was sent") {
-		t.Fatalf("hidden instance scheduler lease claim escaped pair guard: stderr=%q err=%v", hiddenClaimStderr, hiddenClaimErr)
-	}
-	assertSchedulerLeaseProjectionReadOnlyPair(t, requestOrder[hiddenClaimStart:])
-
+func (projection *schedulerLeaseProjectionE2E) renew(t *testing.T, claimed schedulerSelectionLeaseResponse) ([]byte, string, schedulerSelectionLeaseResponse) {
+	t.Helper()
 	renewalRequest := schedulerSelectionLeaseRenewalRequest{
 		ConversationID: claimed.ConversationID, RunID: claimed.RunID, AttemptID: claimed.AttemptID,
 		TargetID: claimed.Grant.TargetID, Epoch: claimed.Grant.Epoch,
@@ -291,9 +290,9 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 	if err := os.WriteFile(renewalInput, renewalBody, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	renewalStart := len(requestOrder)
+	renewalStart := len(projection.requestOrder)
 	renewalOutput, renewalStderr, err := runForgeRuntimeCLI(
-		t, executable, server.URL, token, t.TempDir(),
+		t, projection.executable, projection.apiURL, projection.token, t.TempDir(),
 		"--json", "--idempotency-key", "scheduler-lease-instance-renew-00001",
 		"remote", "placement", "scheduler-lease-renew", "--input", renewalInput, "--instance", "client-cli-001",
 	)
@@ -311,19 +310,13 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 		renewed.Authority.ExecutionAuthorized || renewed.Authority.DispatchPerformed || renewed.Authority.AuditPublished {
 		t.Fatalf("instance-aware scheduler lease renewal=%#v claimed=%#v", renewed, claimed)
 	}
-	assertSchedulerLeaseProjectionRequestOrder(t, requestOrder[renewalStart:], schedulerSelectionLeaseRenewalPath)
+	assertSchedulerLeaseProjectionRequestOrder(t, projection.requestOrder[renewalStart:], schedulerSelectionLeaseRenewalPath)
+	return renewalBody, renewalInput, renewed
+}
 
-	hiddenRenewalStart := len(requestOrder)
-	_, hiddenRenewalStderr, hiddenRenewalErr := runForgeRuntimeCLI(
-		t, executable, server.URL, token, t.TempDir(),
-		"--json", "--idempotency-key", "scheduler-lease-instance-hidden-renew-00001",
-		"remote", "placement", "scheduler-lease-renew", "--input", renewalInput, "--instance", "client-web-001",
-	)
-	if hiddenRenewalErr == nil || !strings.Contains(hiddenRenewalStderr, "no scheduler lease renewal request was sent") {
-		t.Fatalf("hidden instance scheduler lease renewal escaped pair guard: stderr=%q err=%v", hiddenRenewalStderr, hiddenRenewalErr)
-	}
-	assertSchedulerLeaseProjectionReadOnlyPair(t, requestOrder[hiddenRenewalStart:])
-
+func (projection *schedulerLeaseProjectionE2E) release(t *testing.T, renewed schedulerSelectionLeaseResponse) string {
+	t.Helper()
+	owner := projection.owner
 	releaseRequest := schedulerSelectionLeaseReleaseRequest{
 		ConversationID: renewed.ConversationID, RunID: renewed.RunID, AttemptID: renewed.AttemptID,
 		TargetID: renewed.Grant.TargetID, Epoch: renewed.Grant.Epoch,
@@ -337,9 +330,9 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 	if err := os.WriteFile(releaseInput, releaseBody, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	releaseStart := len(requestOrder)
+	releaseStart := len(projection.requestOrder)
 	releaseOutput, releaseStderr, err := runForgeRuntimeCLI(
-		t, executable, server.URL, token, t.TempDir(),
+		t, projection.executable, projection.apiURL, projection.token, t.TempDir(),
 		"--json", "--idempotency-key", "scheduler-lease-instance-release-00001",
 		"remote", "placement", "scheduler-lease-release", "--input", releaseInput, "--instance", "client-cli-001",
 	)
@@ -353,19 +346,12 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 	assertSchedulerLeaseReleaseE2EReceipt(t, released, deviceidentity.Owner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}, releaseRequest, "device-a", "runner-a", false)
-	assertSchedulerLeaseProjectionRequestOrder(t, requestOrder[releaseStart:], schedulerSelectionLeaseReleasePath)
+	assertSchedulerLeaseProjectionRequestOrder(t, projection.requestOrder[releaseStart:], schedulerSelectionLeaseReleasePath)
+	return releaseInput
+}
 
-	hiddenReleaseStart := len(requestOrder)
-	_, hiddenReleaseStderr, hiddenReleaseErr := runForgeRuntimeCLI(
-		t, executable, server.URL, token, t.TempDir(),
-		"--json", "--idempotency-key", "scheduler-lease-instance-hidden-release-00001",
-		"remote", "placement", "scheduler-lease-release", "--input", releaseInput, "--instance", "client-web-001",
-	)
-	if hiddenReleaseErr == nil || !strings.Contains(hiddenReleaseStderr, "no scheduler lease release request was sent") {
-		t.Fatalf("hidden instance scheduler lease release escaped pair guard: stderr=%v err=%v", hiddenReleaseStderr, hiddenReleaseErr)
-	}
-	assertSchedulerLeaseProjectionReadOnlyPair(t, requestOrder[hiddenReleaseStart:])
-
+func (projection *schedulerLeaseProjectionE2E) assertTUI(t *testing.T, requirements deviceplacement.Requirements) {
+	t.Helper()
 	// The authenticated TUI consumes the same owner-scoped pair through its
 	// interactive client-instance projection.  This claim runs after the CLI
 	// release, so it proves the TUI path can acquire a fresh fenced lease while
@@ -383,71 +369,23 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 	if err := os.WriteFile(tuiClaimInput, tuiClaimBody, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	tuiClaimStart := len(requestOrder)
+	tuiClaimStart := len(projection.requestOrder)
 	runForgeRuntimeSchedulerLeaseRemoteTUIWithClientInstance(
-		t, executable, server.URL, token, tuiClaimInput, "client-tui-001", "device-b", "runner-b",
+		t, projection.executable, projection.apiURL, projection.token, tuiClaimInput, "client-tui-001", "device-b", "runner-b",
 		true,
 	)
-	assertSchedulerLeaseProjectionRequestOrder(t, requestOrder[tuiClaimStart:], schedulerSelectionLeasePath)
+	assertSchedulerLeaseProjectionRequestOrder(t, projection.requestOrder[tuiClaimStart:], schedulerSelectionLeasePath)
 
 	// A foreign instance still reads the same pair, then stops before the
 	// lease POST.  The TUI must expose the local display-filter rejection and
 	// never turn that observation into an authorization attempt.
-	tuiHiddenStart := len(requestOrder)
+	tuiHiddenStart := len(projection.requestOrder)
 	foreignTUIOutput := runForgeRuntimeSchedulerLeaseRemoteTUIWithClientInstance(
-		t, executable, server.URL, token, tuiClaimInput, "client-web-001", "device-b", "runner-b", false,
+		t, projection.executable, projection.apiURL, projection.token, tuiClaimInput, "client-web-001", "device-b", "runner-b", false,
 	)
 	if !strings.Contains(foreignTUIOutput, "not declared") ||
 		!strings.Contains(foreignTUIOutput, "No request was sent.") {
 		t.Fatalf("hidden instance scheduler lease TUI was not rejected locally: %q", foreignTUIOutput)
 	}
-	assertSchedulerLeaseProjectionReadOnlyPair(t, requestOrder[tuiHiddenStart:])
-	expectedSessionReads := countSchedulerLeaseProjectionRequest(requestOrder, http.MethodGet+" "+clientInstanceSessionViewCandidatePath)
-	expectedResourceReads := countSchedulerLeaseProjectionRequest(requestOrder, http.MethodGet+" "+clientInstanceResourceViewCandidatePath)
-	expectedRunReads := countSchedulerLeaseProjectionRequest(requestOrder, http.MethodPost+" "+schedulerSelectionLeasePath) +
-		countSchedulerLeaseProjectionRequest(requestOrder, http.MethodPost+" "+schedulerSelectionLeaseRenewalPath) +
-		countSchedulerLeaseProjectionRunCollectionReads(requestOrder)
-	if sessionSource.calls != expectedSessionReads || resourceSource.calls != expectedResourceReads || backend.runCalls != expectedRunReads ||
-		sessionSource.calls < 12 || resourceSource.calls < 15 || backend.runCalls < 6 ||
-		sessionSource.owner != (runtimebridgemodel.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
-		resourceSource.owner != (runtimebridgemodel.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) {
-		t.Fatalf("instance-aware lease dependency convergence session=%d resource=%d backend_runs=%d session_source=%#v resource_source=%#v",
-			sessionSource.calls, resourceSource.calls, backend.runCalls, sessionSource, resourceSource)
-	}
-
-	// The ordinary constructor is still closed even with the same real JWT.
-	production := httptest.NewServer(authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil)))
-	t.Cleanup(production.Close)
-	productionCases := []struct {
-		path string
-		body string
-		key  string
-	}{
-		{path: schedulerSelectionLeasePath, body: string(claimBody), key: "production-lease-closed-00001"},
-		{path: schedulerSelectionLeaseRenewalPath, body: string(renewalBody), key: "production-renew-closed-00001"},
-		{path: schedulerSelectionLeaseReleasePath, body: string(mustJSON(t, schedulerSelectionLeaseReleaseRequest{
-			ConversationID: renewed.ConversationID, RunID: renewed.RunID, AttemptID: renewed.AttemptID,
-			TargetID: renewed.Grant.TargetID, Epoch: renewed.Grant.Epoch, FencingToken: renewed.Grant.FencingToken,
-		})), key: "production-release-closed-00001"},
-	}
-	for _, candidate := range productionCases {
-		response := snaplinkConversationRequest(t, production.Client(), production.URL, token,
-			http.MethodPost, candidate.path, candidate.key, candidate.body)
-		body := readConversationClientBody(t, response)
-		if response.StatusCode != http.StatusNotFound || body != string(notFoundBody) {
-			t.Fatalf("default production scheduler lease path=%s status=%d body=%q, want closed 404", candidate.path, response.StatusCode, body)
-		}
-	}
-	for _, path := range []string{
-		clientInstanceSessionViewCandidatePath,
-		clientInstanceResourceViewCandidatePath,
-		deviceInventoryReadCandidateV2Path,
-	} {
-		response := snaplinkConversationRequest(t, production.Client(), production.URL, token,
-			http.MethodGet, path, "", "")
-		body := readConversationClientBody(t, response)
-		if response.StatusCode != http.StatusNotFound || body != string(notFoundBody) {
-			t.Fatalf("default production scheduler lease dependency path=%s status=%d body=%q, want closed 404", path, response.StatusCode, body)
-		}
-	}
+	assertSchedulerLeaseProjectionReadOnlyPair(t, projection.requestOrder[tuiHiddenStart:])
 }

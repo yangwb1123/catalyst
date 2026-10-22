@@ -354,14 +354,7 @@ impl AgentRuntime {
         let mut calls = calls.into_iter();
         while let Some(call) = calls.next() {
             if cancellation.is_cancelled() {
-                let rejected: Vec<_> = std::iter::once(call).chain(calls).collect();
-                reject_calls(
-                    &rejected,
-                    "cancelled",
-                    request.limits.max_tool_output_bytes,
-                    state,
-                    emitter,
-                )?;
+                Self::reject_cancelled(request, call, calls, state, emitter)?;
                 return Ok(true);
             }
             let tool_started_sequence = emitter.next_sequence();
@@ -394,6 +387,23 @@ impl AgentRuntime {
         Ok(cancellation.is_cancelled())
     }
 
+    fn reject_cancelled(
+        request: &RunRequest,
+        call: ToolCall,
+        remaining: impl Iterator<Item = ToolCall>,
+        state: &mut RunState,
+        emitter: &mut EventEmitter<'_>,
+    ) -> Result<(), RuntimeError> {
+        let rejected: Vec<_> = std::iter::once(call).chain(remaining).collect();
+        reject_calls(
+            &rejected,
+            "cancelled",
+            request.limits.max_tool_output_bytes,
+            state,
+            emitter,
+        )
+    }
+
     async fn execute_call(
         &self,
         request: &RunRequest,
@@ -409,12 +419,7 @@ impl AgentRuntime {
             )
         })?;
         let spec = tool.spec();
-        if !request.allowed_capabilities.contains(&spec.capability) {
-            return Err((
-                "capability_denied".into(),
-                format!("capability {:?} was not granted", spec.capability),
-            ));
-        }
+        Self::validate_tool_capability(request, &spec)?;
         let context = ToolContext {
             workspace: workspace.clone(),
             cancellation: cancellation.clone(),
@@ -445,6 +450,19 @@ impl AgentRuntime {
                 "run cancelled during tool execution".into(),
             )),
         }
+    }
+
+    fn validate_tool_capability(
+        request: &RunRequest,
+        spec: &crate::runtime_domain::ToolSpec,
+    ) -> Result<(), (String, String)> {
+        if request.allowed_capabilities.contains(&spec.capability) {
+            return Ok(());
+        }
+        Err((
+            "capability_denied".into(),
+            format!("capability {:?} was not granted", spec.capability),
+        ))
     }
 
     fn finish_run(

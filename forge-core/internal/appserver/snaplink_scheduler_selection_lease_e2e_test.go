@@ -36,6 +36,24 @@ func TestRunAcceptedExecuteSchedulerLeaseClaimsAcrossClients(t *testing.T) {
 
 	root := privateTestParent(t)
 	stateDir := filepath.Join(root, "app-state-scheduler-lease-e2e")
+	runtimeExecutable, runtimeStateDir, configuredRuntime := initializeSchedulerLeaseE2ERuntime(t, root)
+	owner := deviceidentity.Owner{
+		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
+	}
+	conversationID := "conversation-lease-e2e"
+	runID := "run-lease-e2e"
+	if configuredRuntime != "" {
+		conversationID, runID = seedSchedulerLeaseE2ERun(t, root, runtimeExecutable, runtimeStateDir, owner)
+	}
+	config := newSchedulerLeaseE2EConfig(t, stateDir, runtimeExecutable, runtimeStateDir, issuer, ssoClient, owner)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ready := startSchedulerLeaseE2EServer(t, ctx, cancel, config)
+	exerciseSchedulerLeaseE2EClients(t, ready.Listen, token, configuredRuntime, owner, conversationID, runID)
+}
+
+func initializeSchedulerLeaseE2ERuntime(t *testing.T, root string) (string, string, string) {
+	t.Helper()
 	runtimeStateDir := filepath.Join(root, "runtime-state-scheduler-lease-e2e")
 	if err := os.Mkdir(runtimeStateDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -49,65 +67,72 @@ func TestRunAcceptedExecuteSchedulerLeaseClaimsAcrossClients(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	owner := deviceidentity.Owner{
-		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
+	return runtimeExecutable, runtimeStateDir, configuredRuntime
+}
+
+func seedSchedulerLeaseE2ERun(t *testing.T, root, runtimeExecutable, runtimeStateDir string, owner deviceidentity.Owner) (string, string) {
+	t.Helper()
+	projectPath, projectID, _ := seedRuntimeConversationScopes(t, runtimeExecutable, runtimeStateDir)
+	if err := os.WriteFile(filepath.Join(projectPath, "README.md"), []byte("deterministic scheduler lease fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	conversationID := "conversation-lease-e2e"
-	runID := "run-lease-e2e"
-	if configuredRuntime != "" {
-		projectPath, projectID, _ := seedRuntimeConversationScopes(t, runtimeExecutable, runtimeStateDir)
-		if err := os.WriteFile(filepath.Join(projectPath, "README.md"), []byte("deterministic scheduler lease fixture\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		bridgeStateDir := filepath.Join(root, "bridge-state-scheduler-lease-e2e")
-		if err := os.Mkdir(bridgeStateDir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		bridge, err := runtimebridge.New(runtimebridge.Config{
-			Executable: runtimeExecutable, AppServerStateDir: bridgeStateDir,
-			RuntimeStateDir: runtimeStateDir, Timeout: 5 * time.Second,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		conversation, err := bridge.CreateOwnedConversation(
-			context.Background(),
-			runtimebridgemodel.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			runtimebridgemodel.ConversationScope{Kind: "project", ID: projectID},
-			"Scheduler lease E2E", "scheduler-lease-e2e-create",
-		)
-		if err != nil {
-			t.Fatalf("create Runtime conversation for scheduler lease Gate E2E: %v", err)
-		}
-		conversationID = conversation.ID
-		prompt, _, replayed, err := bridge.AppendOwnedPrompt(
-			context.Background(),
-			runtimebridgemodel.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			conversationID, "reserve a target for this scheduler lease preview", "scheduler-lease-e2e-prompt", 1,
-		)
-		if err != nil || replayed || prompt.ID == "" {
-			t.Fatalf("append Runtime Prompt for scheduler lease E2E: prompt=%#v replayed=%v err=%v", prompt, replayed, err)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		command := exec.CommandContext(ctx, runtimeExecutable,
-			"--state-dir", runtimeStateDir, "--json", "--idempotency-key", "scheduler-lease-e2e-start",
-			"-C", projectPath, "run", "start", conversationID, prompt.ID, "--read", "README.md")
-		command.Env = []string{}
-		output, err := command.CombinedOutput()
-		cancel()
-		if err != nil || len(output) == 0 {
-			t.Fatalf("seed deterministic scheduler lease Run: %v: %s", err, output)
-		}
-		page, err := bridge.OwnedConversationRuns(
-			context.Background(),
-			runtimebridgemodel.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			conversationID, nil, 25,
-		)
-		if err != nil || len(page.Runs) != 1 || page.Runs[0].PromptID != prompt.ID {
-			t.Fatalf("read seeded scheduler lease Run page=%#v err=%v", page, err)
-		}
-		runID = page.Runs[0].RunID
+	bridgeStateDir := filepath.Join(root, "bridge-state-scheduler-lease-e2e")
+	if err := os.Mkdir(bridgeStateDir, 0o700); err != nil {
+		t.Fatal(err)
 	}
+	bridge, err := runtimebridge.New(runtimebridge.Config{
+		Executable: runtimeExecutable, AppServerStateDir: bridgeStateDir,
+		RuntimeStateDir: runtimeStateDir, Timeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conversation, err := bridge.CreateOwnedConversation(
+		context.Background(),
+		runtimebridgemodel.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		runtimebridgemodel.ConversationScope{Kind: "project", ID: projectID},
+		"Scheduler lease E2E", "scheduler-lease-e2e-create",
+	)
+	if err != nil {
+		t.Fatalf("create Runtime conversation for scheduler lease Gate E2E: %v", err)
+	}
+	conversationID := conversation.ID
+	prompt, _, replayed, err := bridge.AppendOwnedPrompt(
+		context.Background(),
+		runtimebridgemodel.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		conversationID, "reserve a target for this scheduler lease preview", "scheduler-lease-e2e-prompt", 1,
+	)
+	if err != nil || replayed || prompt.ID == "" {
+		t.Fatalf("append Runtime Prompt for scheduler lease E2E: prompt=%#v replayed=%v err=%v", prompt, replayed, err)
+	}
+	return conversationID, startSchedulerLeaseE2ERun(t, runtimeExecutable, runtimeStateDir, projectPath, bridge, owner, conversationID, prompt.ID)
+}
+
+func startSchedulerLeaseE2ERun(t *testing.T, runtimeExecutable, runtimeStateDir, projectPath string, bridge *runtimebridge.Client, owner deviceidentity.Owner, conversationID, promptID string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	command := exec.CommandContext(ctx, runtimeExecutable,
+		"--state-dir", runtimeStateDir, "--json", "--idempotency-key", "scheduler-lease-e2e-start",
+		"-C", projectPath, "run", "start", conversationID, promptID, "--read", "README.md")
+	command.Env = []string{}
+	output, err := command.CombinedOutput()
+	cancel()
+	if err != nil || len(output) == 0 {
+		t.Fatalf("seed deterministic scheduler lease Run: %v: %s", err, output)
+	}
+	page, err := bridge.OwnedConversationRuns(
+		context.Background(),
+		runtimebridgemodel.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		conversationID, nil, 25,
+	)
+	if err != nil || len(page.Runs) != 1 || page.Runs[0].PromptID != promptID {
+		t.Fatalf("read seeded scheduler lease Run page=%#v err=%v", page, err)
+	}
+	return page.Runs[0].RunID
+}
+
+func newSchedulerLeaseE2EConfig(t *testing.T, stateDir, runtimeExecutable, runtimeStateDir, issuer string, ssoClient *http.Client, owner deviceidentity.Owner) Config {
+	t.Helper()
 	now := time.Now().UnixMilli()
 	first := schedulerLeaseFreshLifecycleState(t, owner, "device-a", "runner-a", 1, now)
 	second := schedulerLeaseFreshLifecycleState(t, owner, "device-b", "runner-b", 1, now)
@@ -118,17 +143,8 @@ func TestRunAcceptedExecuteSchedulerLeaseClaimsAcrossClients(t *testing.T) {
 	})
 	clientInstancePath := writeClientInstanceSessionViewSourceFile(t, owner)
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	activation := acceptedInventoryActivation()
-	activation.Mode = devicefabricgate.ModeExecute
-	activation.P4 = devicefabricgate.Decision{
-		Status: "accepted", AcceptanceID: "p4-scheduler-lease-e2e-001", AcceptedAtUnixMS: 1,
-	}
-	activation.Evidence.RunnerIsolation = true
-	activation.Evidence.LeaseFencing = true
-	activation.Evidence.CancellationAndUncertainWork = true
-	activation.Evidence.VaultArtifactAuthorization = true
-	activation.Evidence.AuditOutbox = true
-	config := Config{
+	activation := schedulerLeaseE2EActivation()
+	return Config{
 		ListenAddress:                        "127.0.0.1:0",
 		StateDir:                             stateDir,
 		Build:                                BuildInfo{Version: "test"},
@@ -147,8 +163,24 @@ func TestRunAcceptedExecuteSchedulerLeaseClaimsAcrossClients(t *testing.T) {
 		DeviceExecutionLeaseRegistryFile:     leasePath,
 		DeviceExecutionPolicyRegistryFile:    policyPath,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+}
+
+func schedulerLeaseE2EActivation() devicefabricgate.Request {
+	activation := acceptedInventoryActivation()
+	activation.Mode = devicefabricgate.ModeExecute
+	activation.P4 = devicefabricgate.Decision{
+		Status: "accepted", AcceptanceID: "p4-scheduler-lease-e2e-001", AcceptedAtUnixMS: 1,
+	}
+	activation.Evidence.RunnerIsolation = true
+	activation.Evidence.LeaseFencing = true
+	activation.Evidence.CancellationAndUncertainWork = true
+	activation.Evidence.VaultArtifactAuthorization = true
+	activation.Evidence.AuditOutbox = true
+	return activation
+}
+
+func startSchedulerLeaseE2EServer(t *testing.T, ctx context.Context, cancel context.CancelFunc, config Config) Ready {
+	t.Helper()
 	readyChannel := make(chan Ready, 1)
 	result := make(chan error, 1)
 	go func() {
@@ -171,7 +203,11 @@ func TestRunAcceptedExecuteSchedulerLeaseClaimsAcrossClients(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	return ready
+}
 
+func exerciseSchedulerLeaseE2EClients(t *testing.T, apiURL, token, configuredRuntime string, owner deviceidentity.Owner, conversationID, runID string) {
+	t.Helper()
 	requirements := deviceplacement.Requirements{
 		OS: "linux", Architecture: "amd64", MinCPUCores: 1,
 		MinMemoryBytes: 1, MinStorageBytes: 1, Runtime: "oci",
@@ -195,8 +231,17 @@ func TestRunAcceptedExecuteSchedulerLeaseClaimsAcrossClients(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := &http.Client{Timeout: 5 * time.Second}
+	assertSchedulerLeaseE2EPreview(t, client, apiURL, token, previewBody)
+	runSchedulerLeaseE2EPreviewClients(t, apiURL, token, configuredRuntime, owner, previewRequest)
+	const idempotencyKey = "scheduler-lease-e2e-key-00000001"
+	firstLease := assertSchedulerLeaseE2EClaimReplay(t, client, apiURL, token, body, owner, leaseRequest, idempotencyKey)
+	runSchedulerLeaseE2ELeaseClients(t, apiURL, token, configuredRuntime, body, owner, leaseRequest, firstLease, idempotencyKey)
+}
+
+func assertSchedulerLeaseE2EPreview(t *testing.T, client *http.Client, apiURL, token string, previewBody []byte) {
+	t.Helper()
 	previewReq, err := http.NewRequest(
-		http.MethodPost, ready.Listen+schedulerSelectionPreviewPath, strings.NewReader(string(previewBody)),
+		http.MethodPost, apiURL+schedulerSelectionPreviewPath, strings.NewReader(string(previewBody)),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -226,6 +271,10 @@ func TestRunAcceptedExecuteSchedulerLeaseClaimsAcrossClients(t *testing.T) {
 		preview.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
 		t.Fatalf("policy-complete scheduler preview=%#v err=%v", preview, err)
 	}
+}
+
+func runSchedulerLeaseE2EPreviewClients(t *testing.T, apiURL, token, configuredRuntime string, owner deviceidentity.Owner, previewRequest schedulerSelectionPreviewRequest) {
+	t.Helper()
 	policyPreviewExpectation := schedulerSelectionPreviewExpectation{
 		SelectionAvailable: true,
 		SelectionReason:    "first_sorted_eligible_candidate",
@@ -234,35 +283,39 @@ func TestRunAcceptedExecuteSchedulerLeaseClaimsAcrossClients(t *testing.T) {
 	}
 	if configuredRuntime != "" {
 		runtimeOwner := runtimebridgemodel.Owner{
-			Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
+			Issuer: owner.Issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 		}
 		runForgeRuntimeSchedulerSelectionRemoteCLIWithRequest(
-			t, configuredRuntime, ready.Listen, token, runtimeOwner, previewRequest,
+			t, configuredRuntime, apiURL, token, runtimeOwner, previewRequest,
 			policyPreviewExpectation,
 		)
 		runForgeRuntimeSchedulerSelectionRemoteTUIWithRequest(
-			t, configuredRuntime, ready.Listen, token, runtimeOwner, previewRequest,
+			t, configuredRuntime, apiURL, token, runtimeOwner, previewRequest,
 			policyPreviewExpectation,
 		)
 	}
 	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
 		runForgeConsoleSchedulerSelectionPreviewE2EWithToken(
-			t, ready.Listen, token,
-			runtimebridgemodel.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant},
-			requirements, conversationID, runID, policyPreviewExpectation,
+			t, apiURL, token,
+			runtimebridgemodel.Owner{Issuer: owner.Issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant},
+			previewRequest.Requirements, previewRequest.ConversationID, previewRequest.RunID, policyPreviewExpectation,
 		)
 		if configuredRuntime != "" {
 			runForgeConsoleSchedulerSelectionPreviewGateE2EWithToken(
-				t, ready.Listen, token,
-				runtimebridgemodel.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant},
-				requirements, conversationID, runID,
+				t, apiURL, token,
+				runtimebridgemodel.Owner{Issuer: owner.Issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant},
+				previewRequest.Requirements, previewRequest.ConversationID, previewRequest.RunID,
 				policyPreviewExpectation,
 			)
 		}
 	}
-	request := func(idempotencyKey string) (int, []byte) {
+}
+
+func schedulerLeaseE2ERequester(t *testing.T, client *http.Client, apiURL, token string, body []byte) func(string) (int, []byte) {
+	t.Helper()
+	return func(idempotencyKey string) (int, []byte) {
 		t.Helper()
-		req, err := http.NewRequest(http.MethodPost, ready.Listen+schedulerSelectionLeasePath, strings.NewReader(string(body)))
+		req, err := http.NewRequest(http.MethodPost, apiURL+schedulerSelectionLeasePath, strings.NewReader(string(body)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -280,8 +333,11 @@ func TestRunAcceptedExecuteSchedulerLeaseClaimsAcrossClients(t *testing.T) {
 		}
 		return response.StatusCode, payload
 	}
+}
 
-	const idempotencyKey = "scheduler-lease-e2e-key-00000001"
+func assertSchedulerLeaseE2EClaimReplay(t *testing.T, client *http.Client, apiURL, token string, body []byte, owner deviceidentity.Owner, leaseRequest schedulerSelectionLeaseRequest, idempotencyKey string) schedulerSelectionLeaseResponse {
+	t.Helper()
+	request := schedulerLeaseE2ERequester(t, client, apiURL, token, body)
 	status, payload := request(idempotencyKey)
 	if status != http.StatusOK {
 		t.Fatalf("production scheduler lease claim status=%d body=%q", status, payload)
@@ -304,17 +360,21 @@ func TestRunAcceptedExecuteSchedulerLeaseClaimsAcrossClients(t *testing.T) {
 	if replay.Grant != firstLease.Grant {
 		t.Fatalf("scheduler lease replay changed grant: first=%#v replay=%#v", firstLease.Grant, replay.Grant)
 	}
+	return firstLease
+}
 
+func runSchedulerLeaseE2ELeaseClients(t *testing.T, apiURL, token, configuredRuntime string, body []byte, owner deviceidentity.Owner, leaseRequest schedulerSelectionLeaseRequest, firstLease schedulerSelectionLeaseResponse, idempotencyKey string) {
+	t.Helper()
 	var runtimeRenewal schedulerSelectionLeaseResponse
 	if configuredRuntime != "" {
-		runForgeRuntimeSchedulerLeaseRemoteCLI(t, configuredRuntime, ready.Listen, token, body, owner, idempotencyKey, "device-a", "runner-a", true)
-		runtimeRenewal = runForgeRuntimeSchedulerLeaseRenewalRemoteCLI(t, configuredRuntime, ready.Listen, token, firstLease, owner)
-		runForgeRuntimeSchedulerLeaseRemoteTUI(t, configuredRuntime, ready.Listen, token, body, owner, "device-b", "runner-b")
+		runForgeRuntimeSchedulerLeaseRemoteCLI(t, configuredRuntime, apiURL, token, body, owner, idempotencyKey, "device-a", "runner-a", true)
+		runtimeRenewal = runForgeRuntimeSchedulerLeaseRenewalRemoteCLI(t, configuredRuntime, apiURL, token, firstLease, owner)
+		runForgeRuntimeSchedulerLeaseRemoteTUI(t, configuredRuntime, apiURL, token, body, owner, "device-b", "runner-b")
 	}
 	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
-		runForgeConsoleSchedulerSelectionLeaseE2EWithToken(t, ready.Listen, token, owner, leaseRequest, idempotencyKey, "device-a", "runner-a")
+		runForgeConsoleSchedulerSelectionLeaseE2EWithToken(t, apiURL, token, owner, leaseRequest, idempotencyKey, "device-a", "runner-a")
 		if configuredRuntime != "" {
-			runForgeConsoleSchedulerSelectionLeaseGateE2EWithToken(t, ready.Listen, token, owner, leaseRequest, idempotencyKey, "device-a", "runner-a")
+			runForgeConsoleSchedulerSelectionLeaseGateE2EWithToken(t, apiURL, token, owner, leaseRequest, idempotencyKey, "device-a", "runner-a")
 			if runtimeRenewal.Grant.Epoch == 0 {
 				t.Fatalf("runtime scheduler lease renewal did not produce a valid grant")
 			}
@@ -328,10 +388,10 @@ func TestRunAcceptedExecuteSchedulerLeaseClaimsAcrossClients(t *testing.T) {
 				TTLMS: 30_000,
 			}
 			consoleRenewal := postSchedulerSelectionLeaseRenewal(
-				t, ready.Listen, token, consoleRenewalRequest, "scheduler-lease-console-renew-key-00001",
+				t, apiURL, token, consoleRenewalRequest, "scheduler-lease-console-renew-key-00001",
 			)
 			runForgeConsoleSchedulerSelectionLeaseRenewalE2EWithToken(
-				t, ready.Listen, token, owner, consoleRenewalRequest,
+				t, apiURL, token, owner, consoleRenewalRequest,
 				"scheduler-lease-console-renew-key-00001", consoleRenewal,
 			)
 			consoleReleaseRequest := schedulerSelectionLeaseReleaseRequest{
@@ -340,7 +400,7 @@ func TestRunAcceptedExecuteSchedulerLeaseClaimsAcrossClients(t *testing.T) {
 				Epoch: consoleRenewal.Grant.Epoch, FencingToken: consoleRenewal.Grant.FencingToken,
 			}
 			runForgeConsoleSchedulerSelectionLeaseReleaseGateE2EWithToken(
-				t, ready.Listen, token, consoleReleaseRequest,
+				t, apiURL, token, consoleReleaseRequest,
 				"scheduler-lease-console-release-key-00001", consoleRenewal,
 			)
 		}
