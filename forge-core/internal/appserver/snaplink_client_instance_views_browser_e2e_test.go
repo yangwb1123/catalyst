@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceplacement"
 )
 
@@ -24,24 +23,51 @@ func TestSnaplinkAuthenticatedClientInstanceViewsBrowserE2EWhenConfigured(t *tes
 		t.Skip("set FORGE_BROWSER_E2E=1 and FORGE_CLIENT_INSTANCE_BROWSER_E2E=1 for client-instance Chromium E2E")
 	}
 
-	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
-	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	issuer, token, authenticator := newSnaplinkObservationE2EAuthenticator(t)
 
 	owner := deviceplacement.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	sessionView := fixtureClientInstanceSessionView(owner)
 	resourceView := fixtureClientInstanceResourceView(owner)
+	testRoutes := clientInstanceViewsBrowserRoutes(sessionView, resourceView)
+	serverHandler := http.Handler(authenticator.Handler(testRoutes))
+	webBuildDir := os.Getenv("FORGE_WEB_BUILD_DIR")
+	if webBuildDir == "" {
+		t.Fatal("FORGE_WEB_BUILD_DIR is required when FORGE_BROWSER_E2E=1")
+	}
+	serverHandler = serveForgeConsoleWebAssets(webBuildDir, serverHandler)
+	server := httptest.NewServer(serverHandler)
+	t.Cleanup(server.Close)
+
+	assertClientInstanceViewsBrowserCandidates(t, server, token)
+
+	runForgeConsoleBrowserClientInstanceViewsE2EWithToken(
+		t, server.URL, token, owner, sessionView, resourceView,
+	)
+
+	production := authenticator.Handler(newConversationRoutes(nil))
+	for path := range map[string]struct{}{
+		clientInstanceSessionViewCandidatePath:  {},
+		clientInstanceResourceViewCandidatePath: {},
+	} {
+		request, err := http.NewRequest(http.MethodGet, server.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Authorization", "Bearer "+token)
+		productionResponse := httptest.NewRecorder()
+		production.ServeHTTP(productionResponse, request)
+		if productionResponse.Code != http.StatusNotFound {
+			t.Fatalf("production %s route status=%d body=%q", path, productionResponse.Code, productionResponse.Body.String())
+		}
+	}
+}
+
+func clientInstanceViewsBrowserRoutes(
+	sessionView deviceplacement.ClientInstanceSessionViewObservation,
+	resourceView deviceplacement.ClientInstanceResourceViewObservation,
+) http.Handler {
 	testRoutes := http.NewServeMux()
 	testRoutes.Handle(clientInstanceSessionViewCandidatePath,
 		newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
@@ -66,15 +92,11 @@ func TestSnaplinkAuthenticatedClientInstanceViewsBrowserE2EWhenConfigured(t *tes
 		}
 		newConversationRoutes(nil).ServeHTTP(writer, request)
 	}))
-	serverHandler := http.Handler(authenticator.Handler(testRoutes))
-	webBuildDir := os.Getenv("FORGE_WEB_BUILD_DIR")
-	if webBuildDir == "" {
-		t.Fatal("FORGE_WEB_BUILD_DIR is required when FORGE_BROWSER_E2E=1")
-	}
-	serverHandler = serveForgeConsoleWebAssets(webBuildDir, serverHandler)
-	server := httptest.NewServer(serverHandler)
-	t.Cleanup(server.Close)
+	return testRoutes
+}
 
+func assertClientInstanceViewsBrowserCandidates(t *testing.T, server *httptest.Server, token string) {
+	t.Helper()
 	for path := range map[string]struct{}{
 		clientInstanceSessionViewCandidatePath:  {},
 		clientInstanceResourceViewCandidatePath: {},
@@ -86,36 +108,9 @@ func TestSnaplinkAuthenticatedClientInstanceViewsBrowserE2EWhenConfigured(t *tes
 		}
 		_ = response.Body.Close()
 	}
-
-	runForgeConsoleBrowserClientInstanceViewsE2EWithToken(
-		t, server.URL, token, owner, sessionView, resourceView,
-	)
-
-	production := authenticator.Handler(newConversationRoutes(nil))
-	for path := range map[string]struct{}{
-		clientInstanceSessionViewCandidatePath:  {},
-		clientInstanceResourceViewCandidatePath: {},
-	} {
-		request, err := http.NewRequest(http.MethodGet, server.URL+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		request.Header.Set("Authorization", "Bearer "+token)
-		productionResponse := httptest.NewRecorder()
-		production.ServeHTTP(productionResponse, request)
-		if productionResponse.Code != http.StatusNotFound {
-			t.Fatalf("production %s route status=%d body=%q", path, productionResponse.Code, productionResponse.Body.String())
-		}
-	}
 }
 
-func runForgeConsoleBrowserClientInstanceViewsE2EWithToken(
-	t *testing.T,
-	apiURL, token string,
-	owner deviceplacement.Owner,
-	sessionView deviceplacement.ClientInstanceSessionViewObservation,
-	resourceView deviceplacement.ClientInstanceResourceViewObservation,
-) {
+func clientInstanceViewsBrowserRunner(t *testing.T) (string, string) {
 	t.Helper()
 	pythonBinary := os.Getenv("FORGE_BROWSER_PYTHON")
 	if pythonBinary == "" {
@@ -134,6 +129,18 @@ func runForgeConsoleBrowserClientInstanceViewsE2EWithToken(
 	if _, err := os.Stat(runnerPath); err != nil {
 		t.Fatalf("Forge Web client-instance browser runner not found at %s: %v", runnerPath, err)
 	}
+	return pythonExecutable, runnerPath
+}
+
+func runForgeConsoleBrowserClientInstanceViewsE2EWithToken(
+	t *testing.T,
+	apiURL, token string,
+	owner deviceplacement.Owner,
+	sessionView deviceplacement.ClientInstanceSessionViewObservation,
+	resourceView deviceplacement.ClientInstanceResourceViewObservation,
+) {
+	t.Helper()
+	pythonExecutable, runnerPath := clientInstanceViewsBrowserRunner(t)
 	input := struct {
 		PageURL      string                                                `json:"page_url"`
 		AccessToken  string                                                `json:"access_token"`

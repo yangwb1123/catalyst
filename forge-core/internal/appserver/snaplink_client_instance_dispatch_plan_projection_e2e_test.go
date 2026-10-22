@@ -30,40 +30,7 @@ func TestSnaplinkAuthenticatedClientInstanceDispatchPlanProjectionE2EWhenConfigu
 	owner := deviceplacement.Owner{
 		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 	}
-	resourceView := clientInstanceDispatchPlanResourceView(owner)
-	resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}
-	sessionView, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{
-			Owner:     owner,
-			Instances: append([]deviceplacement.ClientInstanceSessionViewInstance(nil), resourceView.Instances...),
-		},
-	)
-	if err != nil {
-		t.Fatalf("observe client-instance dispatch session view: %v", err)
-	}
-	sessionSource := &fixtureClientInstanceSessionViewSource{value: sessionView}
-	sessionCandidate := newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
-		Enabled: true,
-		Source:  sessionSource,
-	})
-	resourceCandidate := newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
-		Enabled: true,
-		Source:  resourceSource,
-	})
-	dispatchCandidate := newRunnerDispatchPlanPreviewRoutes()
-	handler := authenticator.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == clientInstanceSessionViewCandidatePath {
-			sessionCandidate.ServeHTTP(w, r)
-			return
-		}
-		if r.Method == http.MethodGet && r.URL.Path == clientInstanceResourceViewCandidatePath {
-			resourceCandidate.ServeHTTP(w, r)
-			return
-		}
-		dispatchCandidate.ServeHTTP(w, r)
-	}))
-	server := httptest.NewServer(handler)
-	t.Cleanup(server.Close)
+	server := newClientInstanceDispatchPlanProjectionServer(t, authenticator.Handler, owner)
 
 	preflight := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-001", "run-001")
 	for _, client := range []struct {
@@ -87,7 +54,16 @@ func TestSnaplinkAuthenticatedClientInstanceDispatchPlanProjectionE2EWhenConfigu
 		})
 	}
 
-	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
+	assertClientInstanceDispatchPlanProductionClosed(t, authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil)), identity, preflight)
+}
+
+func assertClientInstanceDispatchPlanProductionClosed(
+	t *testing.T,
+	production http.Handler,
+	identity *conversationTestIdentity,
+	preflight deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+) {
+	t.Helper()
 	resourceRequest := httptest.NewRequest(http.MethodGet, clientInstanceResourceViewCandidatePath, nil)
 	resourceRequest.Header.Set("Authorization", "Bearer "+tokenForIndependentClient(
 		identity, "forge:devices:read", "dispatch-plan-production-resource",
@@ -113,6 +89,47 @@ func TestSnaplinkAuthenticatedClientInstanceDispatchPlanProjectionE2EWhenConfigu
 	if dispatchResponse.Code != http.StatusNotFound {
 		t.Fatalf("production dispatch-plan route status=%d body=%q", dispatchResponse.Code, dispatchResponse.Body.String())
 	}
+}
+
+func newClientInstanceDispatchPlanProjectionServer(
+	t *testing.T, authenticate func(http.Handler) http.Handler, owner deviceplacement.Owner,
+) *httptest.Server {
+	t.Helper()
+	resourceView := clientInstanceDispatchPlanResourceView(owner)
+	resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}
+	sessionView, err := deviceplacement.ObserveClientInstanceSessionView(
+		deviceplacement.ClientInstanceSessionViewRequest{
+			Owner:     owner,
+			Instances: append([]deviceplacement.ClientInstanceSessionViewInstance(nil), resourceView.Instances...),
+		},
+	)
+	if err != nil {
+		t.Fatalf("observe client-instance dispatch session view: %v", err)
+	}
+	sessionSource := &fixtureClientInstanceSessionViewSource{value: sessionView}
+	sessionCandidate := newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
+		Enabled: true,
+		Source:  sessionSource,
+	})
+	resourceCandidate := newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
+		Enabled: true,
+		Source:  resourceSource,
+	})
+	dispatchCandidate := newRunnerDispatchPlanPreviewRoutes()
+	handler := authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == clientInstanceSessionViewCandidatePath {
+			sessionCandidate.ServeHTTP(w, r)
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == clientInstanceResourceViewCandidatePath {
+			resourceCandidate.ServeHTTP(w, r)
+			return
+		}
+		dispatchCandidate.ServeHTTP(w, r)
+	}))
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return server
 }
 
 func clientInstanceDispatchPlanResourceView(owner deviceplacement.Owner) deviceplacement.ClientInstanceResourceViewObservation {
@@ -148,13 +165,7 @@ func clientInstanceDispatchPlanResourceView(owner deviceplacement.Owner) devicep
 	return view
 }
 
-func runForgeConsoleClientInstanceDispatchPlanProjectionE2E(
-	t *testing.T,
-	apiURL, token string,
-	owner deviceplacement.Owner,
-	instanceID string,
-	request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
-) {
+func clientInstanceProjectionConsole(t *testing.T, flutterRequiredMessage string) (string, string) {
 	t.Helper()
 	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
 	if consoleRoot == "" {
@@ -174,8 +185,43 @@ func runForgeConsoleClientInstanceDispatchPlanProjectionE2E(
 	}
 	flutterExecutable, err := exec.LookPath(flutterBinary)
 	if err != nil {
-		t.Fatalf("Flutter is required for dispatch-plan projection E2E: %v", err)
+		t.Fatalf(flutterRequiredMessage, err)
 	}
+	return consoleRoot, flutterExecutable
+}
+
+func marshalClientInstanceProjectionConsoleInput(t *testing.T, filename string, input any, encodeFailure, writeFailure string) (string, string) {
+	t.Helper()
+	inputJSON, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf(encodeFailure, err)
+	}
+	return writeClientInstanceProjectionConsoleInput(t, filename, inputJSON, writeFailure)
+}
+
+func writeClientInstanceProjectionConsoleInput(t *testing.T, filename string, inputJSON []byte, writeFailure string) (string, string) {
+	t.Helper()
+	temporaryDirectory := t.TempDir()
+	inputPath := filepath.Join(temporaryDirectory, filename)
+	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
+		t.Fatalf(writeFailure, err)
+	}
+	flutterHome := filepath.Join(temporaryDirectory, "home")
+	if err := os.Mkdir(flutterHome, 0o700); err != nil {
+		t.Fatalf("create isolated Flutter home: %v", err)
+	}
+	return inputPath, flutterHome
+}
+
+func runForgeConsoleClientInstanceDispatchPlanProjectionE2E(
+	t *testing.T,
+	apiURL, token string,
+	owner deviceplacement.Owner,
+	instanceID string,
+	request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+) {
+	t.Helper()
+	consoleRoot, flutterExecutable := clientInstanceProjectionConsole(t, "Flutter is required for dispatch-plan projection E2E: %v")
 	inputJSON, err := json.Marshal(struct {
 		APIURL         string                                                  `json:"api_url"`
 		AccessToken    string                                                  `json:"access_token"`
@@ -191,15 +237,9 @@ func runForgeConsoleClientInstanceDispatchPlanProjectionE2E(
 	if err != nil {
 		t.Fatalf("encode Flutter dispatch-plan projection input: %v", err)
 	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "client-instance-dispatch-plan-projection-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private Flutter dispatch-plan projection input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
+	inputPath, flutterHome := writeClientInstanceProjectionConsoleInput(t,
+		"client-instance-dispatch-plan-projection-input.json", inputJSON,
+		"write private Flutter dispatch-plan projection input: %v")
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable,

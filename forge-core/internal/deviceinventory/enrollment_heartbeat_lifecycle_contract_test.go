@@ -132,6 +132,23 @@ func TestEnrollmentHeartbeatLifecycleContractFixture(t *testing.T) {
 	if path == "" {
 		t.Skip("FORGE_DEVICE_ENROLLMENT_HEARTBEAT_LIFECYCLE_FIXTURE is set by the cross-repository contract test")
 	}
+	fixture := loadEnrollmentHeartbeatLifecycleFixture(t, path)
+
+	owner := deviceidentity.Owner{Issuer: fixture.Owner.Issuer, Subject: fixture.Owner.Subject, TenantID: fixture.Owner.TenantID}
+	var currentHeartbeat *deviceheartbeat.PersistedInstance
+	var currentInventory *PersistedInventoryState
+	for _, testCase := range fixture.Cases {
+		t.Run(testCase.Name, func(t *testing.T) {
+			currentHeartbeat, currentInventory = runEnrollmentHeartbeatLifecycleCase(
+				t, fixture, owner, testCase, currentHeartbeat, currentInventory,
+			)
+		})
+	}
+	assertLifecycleFixtureRestartImage(t, owner, currentHeartbeat, currentInventory)
+}
+
+func loadEnrollmentHeartbeatLifecycleFixture(t *testing.T, path string) enrollmentHeartbeatLifecycleFixture {
+	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -147,81 +164,113 @@ func TestEnrollmentHeartbeatLifecycleContractFixture(t *testing.T) {
 		t.Fatalf("lifecycle fixture has trailing JSON: %v", err)
 	}
 	assertLifecycleFixtureEnvelope(t, fixture)
+	return fixture
+}
 
-	owner := deviceidentity.Owner{Issuer: fixture.Owner.Issuer, Subject: fixture.Owner.Subject, TenantID: fixture.Owner.TenantID}
-	var currentHeartbeat *deviceheartbeat.PersistedInstance
-	var currentInventory *PersistedInventoryState
-	for _, testCase := range fixture.Cases {
-		t.Run(testCase.Name, func(t *testing.T) {
-			proofOwner := owner
-			if testCase.ProofOwner == "foreign" {
-				proofOwner.Subject = "user-foreign"
-			}
-			proof := deviceidentity.Proof{
-				DeviceID: fixture.Proof.DeviceID, KeyID: fixture.Proof.KeyID,
-				PublicKeySHA256: fixture.Proof.PublicKeySHA256, Owner: proofOwner,
-				ChallengeID: fixture.Proof.ChallengeID, ChallengeSHA256: fixture.Proof.ChallengeSHA256,
-				ProofSHA256: fixture.Proof.ProofSHA256, IssuedAtMS: fixture.Proof.IssuedAtMS,
-				ExpiresAtMS: fixture.Proof.ExpiresAtMS,
-			}
-			input := EnrollmentHeartbeatLifecycleInput{
-				Owner: owner,
-				Device: deviceidentity.DeviceBinding{
-					DeviceID: fixture.Device.DeviceID, Owner: owner,
-					KeyID: fixture.Device.KeyID, PublicKeySHA256: fixture.Device.PublicKeySHA256,
-					ApprovalState: testCase.ApprovalState, CredentialState: testCase.CredentialState,
-				},
-				Challenge: deviceidentity.Challenge{
-					ChallengeID: fixture.Challenge.ChallengeID, ChallengeSHA256: fixture.Challenge.ChallengeSHA256,
-					IssuedAtMS: fixture.Challenge.IssuedAtMS, ExpiresAtMS: fixture.Challenge.ExpiresAtMS,
-					Consumed: testCase.ChallengeConsumed,
-				},
-				Proof: proof,
-				Heartbeat: deviceheartbeat.Heartbeat{
-					DeviceID: testCase.Heartbeat.DeviceID, InstanceID: testCase.Heartbeat.InstanceID,
-					Generation: testCase.Heartbeat.Generation, Sequence: testCase.Heartbeat.Sequence,
-					Capabilities: lifecycleCapabilities(fixture.Capabilities),
-				},
-				CurrentHeartbeat: currentHeartbeat, ExpectedHeartbeatRevision: testCase.ExpectedHeartbeatRevision,
-				CurrentInventory: currentInventory, ExpectedInventoryRevision: testCase.ExpectedInventoryRevision,
-				CordonState: fixture.Device.CordonState, ReservationState: fixture.Device.ReservationState,
-				ServerObservedAtMS: testCase.ServerObservedAtMS, LeaseTTLMS: testCase.LeaseTTLMS,
-				IdentityNowMS: testCase.IdentityNowMS, EvaluatedAtMS: testCase.EvaluatedAtMS,
-				StaleAfterMS: testCase.StaleAfterMS,
-			}
-			beforeHeartbeat, beforeInventory := currentHeartbeat, currentInventory
-			result, err := ObserveEnrollmentHeartbeatLifecycle(input)
-			if !testCase.Expected.Accepted {
-				if err == nil || err.Error() != testCase.Expected.Error {
-					t.Fatalf("error=%v want=%q", err, testCase.Expected.Error)
-				}
-				if !reflect.DeepEqual(result, EnrollmentHeartbeatLifecycleResult{}) {
-					t.Fatalf("rejected lifecycle exposed partial result: %#v", result)
-				}
-				if currentHeartbeat != beforeHeartbeat || currentInventory != beforeInventory {
-					t.Fatal("rejected lifecycle changed caller state")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("lifecycle rejected: %v", err)
-			}
-			if result.Heartbeat.Revision != testCase.Expected.HeartbeatRevision ||
-				result.Inventory.Revision != testCase.Expected.InventoryRevision ||
-				result.Projection.Status != testCase.Expected.Status ||
-				result.Projection.Fresh != testCase.Expected.Fresh ||
-				result.Projection.DeclaredEligible != testCase.Expected.DeclaredEligible ||
-				result.Heartbeat.Instance.Generation != testCase.Expected.Generation ||
-				result.Heartbeat.Instance.HeartbeatSequence != testCase.Expected.HeartbeatSequence {
-				t.Fatalf("lifecycle result=%#v expected=%#v", result, testCase.Expected)
-			}
-			if !result.PreviewOnly || result.Authority != (LifecycleAuthority{}) || !result.IdentityBound || result.IdentityReason != "bound_approved" {
-				t.Fatalf("lifecycle authority/binding=%#v", result)
-			}
-			currentHeartbeat = &result.Heartbeat
-			currentInventory = &result.Inventory
-		})
+// runEnrollmentHeartbeatLifecycleCase runs one fixture case and returns the
+// current images unchanged when the transition is rejected.
+func runEnrollmentHeartbeatLifecycleCase(
+	t *testing.T,
+	fixture enrollmentHeartbeatLifecycleFixture,
+	owner deviceidentity.Owner,
+	testCase enrollmentHeartbeatLifecycleCase,
+	currentHeartbeat *deviceheartbeat.PersistedInstance,
+	currentInventory *PersistedInventoryState,
+) (*deviceheartbeat.PersistedInstance, *PersistedInventoryState) {
+	t.Helper()
+	input := lifecycleCaseInput(fixture, owner, testCase, currentHeartbeat, currentInventory)
+	beforeHeartbeat, beforeInventory := currentHeartbeat, currentInventory
+	result, err := ObserveEnrollmentHeartbeatLifecycle(input)
+	if !testCase.Expected.Accepted {
+		if err == nil || err.Error() != testCase.Expected.Error {
+			t.Fatalf("error=%v want=%q", err, testCase.Expected.Error)
+		}
+		if !reflect.DeepEqual(result, EnrollmentHeartbeatLifecycleResult{}) {
+			t.Fatalf("rejected lifecycle exposed partial result: %#v", result)
+		}
+		if currentHeartbeat != beforeHeartbeat || currentInventory != beforeInventory {
+			t.Fatal("rejected lifecycle changed caller state")
+		}
+		return currentHeartbeat, currentInventory
 	}
+	if err != nil {
+		t.Fatalf("lifecycle rejected: %v", err)
+	}
+	assertAcceptedLifecycleCase(t, testCase.Expected, result)
+	return &result.Heartbeat, &result.Inventory
+}
+
+func lifecycleCaseInput(
+	fixture enrollmentHeartbeatLifecycleFixture,
+	owner deviceidentity.Owner,
+	testCase enrollmentHeartbeatLifecycleCase,
+	currentHeartbeat *deviceheartbeat.PersistedInstance,
+	currentInventory *PersistedInventoryState,
+) EnrollmentHeartbeatLifecycleInput {
+	proofOwner := owner
+	if testCase.ProofOwner == "foreign" {
+		proofOwner.Subject = "user-foreign"
+	}
+	return EnrollmentHeartbeatLifecycleInput{
+		Owner: owner,
+		Device: deviceidentity.DeviceBinding{
+			DeviceID: fixture.Device.DeviceID, Owner: owner,
+			KeyID: fixture.Device.KeyID, PublicKeySHA256: fixture.Device.PublicKeySHA256,
+			ApprovalState: testCase.ApprovalState, CredentialState: testCase.CredentialState,
+		},
+		Challenge: deviceidentity.Challenge{
+			ChallengeID: fixture.Challenge.ChallengeID, ChallengeSHA256: fixture.Challenge.ChallengeSHA256,
+			IssuedAtMS: fixture.Challenge.IssuedAtMS, ExpiresAtMS: fixture.Challenge.ExpiresAtMS,
+			Consumed: testCase.ChallengeConsumed,
+		},
+		Proof: deviceidentity.Proof{
+			DeviceID: fixture.Proof.DeviceID, KeyID: fixture.Proof.KeyID,
+			PublicKeySHA256: fixture.Proof.PublicKeySHA256, Owner: proofOwner,
+			ChallengeID: fixture.Proof.ChallengeID, ChallengeSHA256: fixture.Proof.ChallengeSHA256,
+			ProofSHA256: fixture.Proof.ProofSHA256, IssuedAtMS: fixture.Proof.IssuedAtMS,
+			ExpiresAtMS: fixture.Proof.ExpiresAtMS,
+		},
+		Heartbeat: deviceheartbeat.Heartbeat{
+			DeviceID: testCase.Heartbeat.DeviceID, InstanceID: testCase.Heartbeat.InstanceID,
+			Generation: testCase.Heartbeat.Generation, Sequence: testCase.Heartbeat.Sequence,
+			Capabilities: lifecycleCapabilities(fixture.Capabilities),
+		},
+		CurrentHeartbeat: currentHeartbeat, ExpectedHeartbeatRevision: testCase.ExpectedHeartbeatRevision,
+		CurrentInventory: currentInventory, ExpectedInventoryRevision: testCase.ExpectedInventoryRevision,
+		CordonState: fixture.Device.CordonState, ReservationState: fixture.Device.ReservationState,
+		ServerObservedAtMS: testCase.ServerObservedAtMS, LeaseTTLMS: testCase.LeaseTTLMS,
+		IdentityNowMS: testCase.IdentityNowMS, EvaluatedAtMS: testCase.EvaluatedAtMS,
+		StaleAfterMS: testCase.StaleAfterMS,
+	}
+}
+
+func assertAcceptedLifecycleCase(
+	t *testing.T,
+	expected lifecycleExpectedFixture,
+	result EnrollmentHeartbeatLifecycleResult,
+) {
+	t.Helper()
+	if result.Heartbeat.Revision != expected.HeartbeatRevision ||
+		result.Inventory.Revision != expected.InventoryRevision ||
+		result.Projection.Status != expected.Status ||
+		result.Projection.Fresh != expected.Fresh ||
+		result.Projection.DeclaredEligible != expected.DeclaredEligible ||
+		result.Heartbeat.Instance.Generation != expected.Generation ||
+		result.Heartbeat.Instance.HeartbeatSequence != expected.HeartbeatSequence {
+		t.Fatalf("lifecycle result=%#v expected=%#v", result, expected)
+	}
+	if !result.PreviewOnly || result.Authority != (LifecycleAuthority{}) || !result.IdentityBound || result.IdentityReason != "bound_approved" {
+		t.Fatalf("lifecycle authority/binding=%#v", result)
+	}
+}
+
+func assertLifecycleFixtureRestartImage(
+	t *testing.T,
+	owner deviceidentity.Owner,
+	currentHeartbeat *deviceheartbeat.PersistedInstance,
+	currentInventory *PersistedInventoryState,
+) {
+	t.Helper()
 	if currentInventory == nil || currentHeartbeat == nil {
 		t.Fatal("fixture did not produce a successful replacement")
 	}

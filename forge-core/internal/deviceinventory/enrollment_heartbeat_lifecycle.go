@@ -82,75 +82,21 @@ func (e LifecycleError) Error() string { return string(e) }
 func ObserveEnrollmentHeartbeatLifecycle(
 	input EnrollmentHeartbeatLifecycleInput,
 ) (EnrollmentHeartbeatLifecycleResult, error) {
-	decision, err := deviceidentity.Evaluate(
-		input.Owner,
-		input.Device,
-		input.Challenge,
-		input.Proof,
-		input.IdentityNowMS,
-	)
+	decision, err := evaluateLifecycleIdentity(input)
 	if err != nil {
 		return EnrollmentHeartbeatLifecycleResult{}, err
 	}
-	if decision.ApprovalRequired {
-		return EnrollmentHeartbeatLifecycleResult{}, ErrApprovalRequired
-	}
-	if input.Owner != input.Device.Owner {
-		return EnrollmentHeartbeatLifecycleResult{}, ErrOwnerMismatch
-	}
-
-	device := deviceheartbeat.Device{
-		DeviceID:      input.Device.DeviceID,
-		TenantID:      input.Owner.TenantID,
-		ApprovalState: input.Device.ApprovalState,
-	}
-	nextHeartbeat, err := deviceheartbeat.Commit(
-		device,
-		input.CurrentHeartbeat,
-		input.ExpectedHeartbeatRevision,
-		input.Heartbeat,
-		input.ServerObservedAtMS,
-		input.LeaseTTLMS,
-	)
+	nextHeartbeat, err := commitLifecycleHeartbeat(input)
 	if err != nil {
 		return EnrollmentHeartbeatLifecycleResult{}, err
 	}
-
-	owner := SnapshotOwner{
-		Issuer:   input.Owner.Issuer,
-		Subject:  input.Owner.Subject,
-		TenantID: input.Owner.TenantID,
-	}
-	instance := nextHeartbeat.Instance
-	runner := RunnerInstanceRecord{
-		DeviceID:                   instance.DeviceID,
-		InstanceID:                 instance.InstanceID,
-		Generation:                 instance.Generation,
-		HeartbeatSequence:          instance.HeartbeatSequence,
-		ServerObservedAtMS:         instance.ServerObservedAtMS,
-		CapabilityLeaseExpiresAtMS: instance.CapabilityLeaseExpiresAtMS,
-		Liveness:                   "online",
-		Capabilities:               instance.Capabilities,
-	}
-	deviceRecord := DeviceRecord{
-		DeviceID:         input.Device.DeviceID,
-		Owner:            owner,
-		ApprovalState:    input.Device.ApprovalState,
-		CordonState:      input.CordonState,
-		ReservationState: input.ReservationState,
-	}
-	nextInventory, err := CommitPersistedInventory(
-		input.CurrentInventory,
-		input.ExpectedInventoryRevision,
-		deviceRecord,
-		runner,
-	)
+	nextInventory, err := commitLifecycleInventory(input, nextHeartbeat)
 	if err != nil {
 		return EnrollmentHeartbeatLifecycleResult{}, err
 	}
 	projection, err := ProjectPersistedInventory(
 		nextInventory,
-		owner,
+		lifecycleSnapshotOwner(input.Owner),
 		input.EvaluatedAtMS,
 		input.StaleAfterMS,
 	)
@@ -168,4 +114,73 @@ func ObserveEnrollmentHeartbeatLifecycle(
 		PreviewOnly:      true,
 		Authority:        LifecycleAuthority{},
 	}, nil
+}
+
+// evaluateLifecycleIdentity applies the existing pure identity transition and
+// its approval/owner gates before any replacement value is computed.
+func evaluateLifecycleIdentity(input EnrollmentHeartbeatLifecycleInput) (deviceidentity.Decision, error) {
+	decision, err := deviceidentity.Evaluate(
+		input.Owner,
+		input.Device,
+		input.Challenge,
+		input.Proof,
+		input.IdentityNowMS,
+	)
+	if err != nil {
+		return deviceidentity.Decision{}, err
+	}
+	if decision.ApprovalRequired {
+		return deviceidentity.Decision{}, ErrApprovalRequired
+	}
+	if input.Owner != input.Device.Owner {
+		return deviceidentity.Decision{}, ErrOwnerMismatch
+	}
+	return decision, nil
+}
+
+// commitLifecycleHeartbeat applies the existing heartbeat CAS to the
+// caller-supplied current instance.
+func commitLifecycleHeartbeat(input EnrollmentHeartbeatLifecycleInput) (deviceheartbeat.PersistedInstance, error) {
+	return deviceheartbeat.Commit(
+		deviceheartbeat.Device{
+			DeviceID:      input.Device.DeviceID,
+			TenantID:      input.Owner.TenantID,
+			ApprovalState: input.Device.ApprovalState,
+		},
+		input.CurrentHeartbeat,
+		input.ExpectedHeartbeatRevision,
+		input.Heartbeat,
+		input.ServerObservedAtMS,
+		input.LeaseTTLMS,
+	)
+}
+
+// commitLifecycleInventory joins the committed heartbeat instance to the
+// inventory CAS. The resulting value is still caller-owned, never persisted.
+func commitLifecycleInventory(
+	input EnrollmentHeartbeatLifecycleInput,
+	nextHeartbeat deviceheartbeat.PersistedInstance,
+) (PersistedInventoryState, error) {
+	instance := nextHeartbeat.Instance
+	return CommitPersistedInventory(
+		input.CurrentInventory,
+		input.ExpectedInventoryRevision,
+		DeviceRecord{
+			DeviceID:         input.Device.DeviceID,
+			Owner:            lifecycleSnapshotOwner(input.Owner),
+			ApprovalState:    input.Device.ApprovalState,
+			CordonState:      input.CordonState,
+			ReservationState: input.ReservationState,
+		},
+		RunnerInstanceRecord{
+			DeviceID:                   instance.DeviceID,
+			InstanceID:                 instance.InstanceID,
+			Generation:                 instance.Generation,
+			HeartbeatSequence:          instance.HeartbeatSequence,
+			ServerObservedAtMS:         instance.ServerObservedAtMS,
+			CapabilityLeaseExpiresAtMS: instance.CapabilityLeaseExpiresAtMS,
+			Liveness:                   "online",
+			Capabilities:               instance.Capabilities,
+		},
+	)
 }

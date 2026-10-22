@@ -126,8 +126,8 @@ func (adapter PersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter) ReplaceS
 	snapshot PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
 	next []PersistedEnrollmentHeartbeatLifecycleState,
 ) (published PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, err error) {
-	if strings.TrimSpace(adapter.path) == "" || filepath.Clean(adapter.path) == "." || !validLifecycleOwner(adapter.owner) {
-		return PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, ErrPersistedLifecycleRegistryFileCASInvalid
+	if err := validateLifecycleRegistryFilePathAndOwner(adapter.path, adapter.owner); err != nil {
+		return PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, err
 	}
 	// The exact-image check in statefs protects against stale snapshots, but a
 	// read/check/rename sequence still needs one inter-process serialization
@@ -147,26 +147,7 @@ func (adapter PersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter) ReplaceS
 		}
 	}()
 
-	if snapshot.path != adapter.path || snapshot.owner != adapter.owner ||
-		(!snapshot.present && (snapshot.mode != 0 || len(snapshot.data) != 0)) ||
-		(snapshot.present && snapshot.mode.Perm() != 0o600) {
-		return PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, ErrPersistedLifecycleRegistryFileCASInvalid
-	}
-	var current []PersistedEnrollmentHeartbeatLifecycleState
-	if snapshot.present {
-		current, err = decodeAndRestoreLifecycleRegistryFile(snapshot.data, adapter.owner)
-		if err != nil {
-			return PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, fmt.Errorf("%w: expected image: %v", ErrPersistedLifecycleRegistryFileCASInvalid, err)
-		}
-	}
-	canonical, err := canonicalLifecycleRegistryStates(next, adapter.owner)
-	if err != nil {
-		return PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, err
-	}
-	if err := validateLifecycleRegistryReplacementProgress(current, canonical); err != nil {
-		return PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, err
-	}
-	data, err := marshalLifecycleRegistryFile(adapter.owner, canonical)
+	data, canonical, err := prepareLifecycleRegistryReplacement(snapshot, next, adapter.path, adapter.owner)
 	if err != nil {
 		return PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, err
 	}
@@ -178,13 +159,7 @@ func (adapter PersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter) ReplaceS
 		data,
 		0o600,
 	); err != nil {
-		if currentData, currentMode, currentPresent, readErr := readTrackedLifecycleRegistryFile(adapter.path); readErr == nil {
-			if currentPresent != snapshot.present || currentMode.Perm() != snapshot.mode.Perm() ||
-				!bytes.Equal(currentData, snapshot.data) {
-				return PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, fmt.Errorf("%w: expected image is stale", ErrPersistedLifecycleRegistryFileCASConflict)
-			}
-		}
-		return PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, fmt.Errorf("%w: %v", ErrPersistedLifecycleRegistryFileCASWrite, err)
+		return PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, lifecycleRegistryWriteFailure(adapter.path, snapshot, err)
 	}
 	return PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{
 		path:    adapter.path,
@@ -194,6 +169,80 @@ func (adapter PersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter) ReplaceS
 		present: true,
 		states:  canonical,
 	}, nil
+}
+
+// prepareLifecycleRegistryReplacement validates the expected image and the
+// next value, enforces monotonic progress, and returns the encoded image that
+// is safe to publish. All validation happens before any file write.
+func prepareLifecycleRegistryReplacement(
+	snapshot PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+	next []PersistedEnrollmentHeartbeatLifecycleState,
+	path string,
+	owner deviceidentity.Owner,
+) ([]byte, []PersistedEnrollmentHeartbeatLifecycleState, error) {
+	current, err := currentLifecycleRegistrySnapshotImage(snapshot, path, owner)
+	if err != nil {
+		return nil, nil, err
+	}
+	canonical, err := canonicalLifecycleRegistryStates(next, owner)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := validateLifecycleRegistryReplacementProgress(current, canonical); err != nil {
+		return nil, nil, err
+	}
+	data, err := marshalLifecycleRegistryFile(owner, canonical)
+	if err != nil {
+		return nil, nil, err
+	}
+	return data, canonical, nil
+}
+
+// validateLifecycleRegistryFilePathAndOwner checks the fixed adapter tuple
+// without touching the filesystem.
+func validateLifecycleRegistryFilePathAndOwner(path string, owner deviceidentity.Owner) error {
+	if strings.TrimSpace(path) == "" || filepath.Clean(path) == "." || !validLifecycleOwner(owner) {
+		return ErrPersistedLifecycleRegistryFileCASInvalid
+	}
+	return nil
+}
+
+// currentLifecycleRegistrySnapshotImage validates the opaque token shape and
+// restores the exact image it claims to represent.
+func currentLifecycleRegistrySnapshotImage(
+	snapshot PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+	path string,
+	owner deviceidentity.Owner,
+) ([]PersistedEnrollmentHeartbeatLifecycleState, error) {
+	if snapshot.path != path || snapshot.owner != owner ||
+		(!snapshot.present && (snapshot.mode != 0 || len(snapshot.data) != 0)) ||
+		(snapshot.present && snapshot.mode.Perm() != 0o600) {
+		return nil, ErrPersistedLifecycleRegistryFileCASInvalid
+	}
+	if !snapshot.present {
+		return nil, nil
+	}
+	current, err := decodeAndRestoreLifecycleRegistryFile(snapshot.data, owner)
+	if err != nil {
+		return nil, fmt.Errorf("%w: expected image: %v", ErrPersistedLifecycleRegistryFileCASInvalid, err)
+	}
+	return current, nil
+}
+
+// lifecycleRegistryWriteFailure separates a stale expected image (a retryable
+// conflict) from an unrelated write failure.
+func lifecycleRegistryWriteFailure(
+	path string,
+	snapshot PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+	err error,
+) error {
+	if currentData, currentMode, currentPresent, readErr := readTrackedLifecycleRegistryFile(path); readErr == nil {
+		if currentPresent != snapshot.present || currentMode.Perm() != snapshot.mode.Perm() ||
+			!bytes.Equal(currentData, snapshot.data) {
+			return fmt.Errorf("%w: expected image is stale", ErrPersistedLifecycleRegistryFileCASConflict)
+		}
+	}
+	return fmt.Errorf("%w: %v", ErrPersistedLifecycleRegistryFileCASWrite, err)
 }
 
 // validateLifecycleRegistryReplacementProgress keeps the file boundary from
@@ -220,47 +269,77 @@ func validateLifecycleRegistryReplacementProgress(
 		if !present {
 			return lifecycleRegistryRollbackError("existing device was removed")
 		}
-		if candidate.Revision == prior.Revision {
-			if !sameLifecycleImageExceptCandidates(candidate, prior) {
-				return lifecycleRegistryRollbackError("same revision changed")
-			}
-			continue
-		}
-		if prior.Revision == ^uint64(0) || candidate.Revision != prior.Revision+1 {
-			return lifecycleRegistryRollbackError("revision did not advance by one")
-		}
-		if candidate.Device != prior.Device ||
-			candidate.Inventory.Device.CordonState != prior.Inventory.Device.CordonState ||
-			candidate.Inventory.Device.ReservationState != prior.Inventory.Device.ReservationState {
-			return lifecycleRegistryRollbackError("immutable binding or server state changed")
-		}
-		priorInstance := prior.Heartbeat.Instance
-		candidateInstance := candidate.Heartbeat.Instance
-		if candidateInstance.ServerObservedAtMS < priorInstance.ServerObservedAtMS {
-			return lifecycleRegistryRollbackError("server observation time regressed")
-		}
-		if candidateInstance.Generation < priorInstance.Generation {
-			return lifecycleRegistryRollbackError("generation regressed")
-		}
-		if candidateInstance.Generation == priorInstance.Generation {
-			if candidateInstance.InstanceID != priorInstance.InstanceID ||
-				candidateInstance.HeartbeatSequence <= priorInstance.HeartbeatSequence {
-				return lifecycleRegistryRollbackError("heartbeat sequence did not advance")
-			}
-			continue
-		}
-		if priorInstance.Generation == ^uint64(0) || candidateInstance.Generation != priorInstance.Generation+1 ||
-			candidateInstance.HeartbeatSequence != 1 {
-			return lifecycleRegistryRollbackError("generation transition is invalid")
+		if err := validateLifecycleRegistryMemberProgress(prior, candidate); err != nil {
+			return err
 		}
 	}
 	for _, candidate := range next {
 		if _, present := currentByDevice[candidate.Device.DeviceID]; !present &&
-			(candidate.Revision != 1 || candidate.Heartbeat.Instance.Generation != 1 || candidate.Heartbeat.Instance.HeartbeatSequence != 1) {
+			!isInitialLifecycleRegistryMember(candidate) {
 			return lifecycleRegistryRollbackError("new device did not start at revision one")
 		}
 	}
 	return nil
+}
+
+// validateLifecycleRegistryMemberProgress checks one retained member: either
+// an exact same-revision retry, or exactly one outer revision of forward
+// movement with an immutable binding and monotonic heartbeat progression.
+func validateLifecycleRegistryMemberProgress(
+	prior PersistedEnrollmentHeartbeatLifecycleState,
+	candidate PersistedEnrollmentHeartbeatLifecycleState,
+) error {
+	if candidate.Revision == prior.Revision {
+		if !sameLifecycleImageExceptCandidates(candidate, prior) {
+			return lifecycleRegistryRollbackError("same revision changed")
+		}
+		return nil
+	}
+	if prior.Revision == ^uint64(0) || candidate.Revision != prior.Revision+1 {
+		return lifecycleRegistryRollbackError("revision did not advance by one")
+	}
+	if candidate.Device != prior.Device ||
+		candidate.Inventory.Device.CordonState != prior.Inventory.Device.CordonState ||
+		candidate.Inventory.Device.ReservationState != prior.Inventory.Device.ReservationState {
+		return lifecycleRegistryRollbackError("immutable binding or server state changed")
+	}
+	return validateLifecycleRegistryHeartbeatProgress(prior, candidate)
+}
+
+// validateLifecycleRegistryHeartbeatProgress rejects a regressed server
+// observation, generation, or heartbeat sequence within one revision step.
+func validateLifecycleRegistryHeartbeatProgress(
+	prior PersistedEnrollmentHeartbeatLifecycleState,
+	candidate PersistedEnrollmentHeartbeatLifecycleState,
+) error {
+	priorInstance := prior.Heartbeat.Instance
+	candidateInstance := candidate.Heartbeat.Instance
+	if candidateInstance.ServerObservedAtMS < priorInstance.ServerObservedAtMS {
+		return lifecycleRegistryRollbackError("server observation time regressed")
+	}
+	if candidateInstance.Generation < priorInstance.Generation {
+		return lifecycleRegistryRollbackError("generation regressed")
+	}
+	if candidateInstance.Generation == priorInstance.Generation {
+		if candidateInstance.InstanceID != priorInstance.InstanceID ||
+			candidateInstance.HeartbeatSequence <= priorInstance.HeartbeatSequence {
+			return lifecycleRegistryRollbackError("heartbeat sequence did not advance")
+		}
+		return nil
+	}
+	if priorInstance.Generation == ^uint64(0) || candidateInstance.Generation != priorInstance.Generation+1 ||
+		candidateInstance.HeartbeatSequence != 1 {
+		return lifecycleRegistryRollbackError("generation transition is invalid")
+	}
+	return nil
+}
+
+// isInitialLifecycleRegistryMember reports the only shape a newly added device
+// may have: revision one with a first generation and first heartbeat sequence.
+func isInitialLifecycleRegistryMember(candidate PersistedEnrollmentHeartbeatLifecycleState) bool {
+	return candidate.Revision == 1 &&
+		candidate.Heartbeat.Instance.Generation == 1 &&
+		candidate.Heartbeat.Instance.HeartbeatSequence == 1
 }
 
 // Approval and credential candidates are the only same-revision mutations

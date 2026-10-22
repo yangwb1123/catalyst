@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceplacement"
 	model "forgeos/forge-core/internal/runtimebridge/model"
 	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
@@ -28,18 +27,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightProj
 	if os.Getenv("FORGE_CLIENT_INSTANCE_RUN_ATTEMPT_LEASE_DISPATCH_PREFLIGHT_PROJECTION_E2E") != "1" {
 		t.Skip("set FORGE_CLIENT_INSTANCE_RUN_ATTEMPT_LEASE_DISPATCH_PREFLIGHT_PROJECTION_E2E=1 for Console Run/Attempt/lease preflight projection E2E")
 	}
-	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
-	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	issuer, token, authenticator := newSnaplinkObservationE2EAuthenticator(t)
 
 	owner := deviceplacement.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
@@ -52,6 +40,17 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightProj
 	sessionSource := &fixtureClientInstanceSessionViewSource{value: visibleSession}
 	resourceSource := &fixtureClientInstanceResourceViewSource{value: visibleResource}
 	inventorySource := &fixtureDeviceInventoryReadV2Source{value: visibleInventory}
+	server, recorder, preflightPath := newPreflightProjectionServer(t, authenticator.Handler, conversationID, runID, sessionSource, resourceSource, inventorySource)
+	runPreflightProjectionClients(t, server.URL, token, owner, request, sessionSource, resourceSource, inventorySource, recorder, preflightPath)
+	assertPreflightProjectionProductionClosed(t, authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil)), token, preflightPath, request)
+}
+
+func newPreflightProjectionServer(
+	t *testing.T, authenticate func(http.Handler) http.Handler, conversationID, runID string,
+	sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource,
+	inventorySource *fixtureDeviceInventoryReadV2Source,
+) (*httptest.Server, *conversationHTTPRecorder, string) {
+	t.Helper()
 	backend := preflightProjectionConversationBackend(conversationID, runID)
 
 	baseRoutes := newAuthenticatedSessionRoutesWithObservationCandidatesBackend(backend, nil)
@@ -81,12 +80,20 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightProj
 		}
 	})
 	recorder := &conversationHTTPRecorder{}
-	server := httptest.NewServer(authenticator.Handler(recorder.wrap(testRoutes)))
+	server := httptest.NewServer(authenticate(recorder.wrap(testRoutes)))
 	t.Cleanup(server.Close)
+	return server, recorder, preflightPath
+}
 
+func runPreflightProjectionClients(
+	t *testing.T, apiURL, token string, owner deviceplacement.Owner, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource,
+	inventorySource *fixtureDeviceInventoryReadV2Source, recorder *conversationHTTPRecorder, preflightPath string,
+) {
+	t.Helper()
 	visibleStart := len(recorder.snapshot())
 	runForgeConsoleClientInstanceRunAttemptLeaseDispatchPreflightProjectionE2E(
-		t, server.URL, token, owner, request,
+		t, apiURL, token, owner, request,
 		[]string{"web", "app", "mobile"}, true,
 	)
 	visibleRequests := recorder.snapshot()[visibleStart:]
@@ -107,7 +114,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightProj
 	resourceSource.value = hiddenResource
 	hiddenStart := len(recorder.snapshot())
 	runForgeConsoleClientInstanceRunAttemptLeaseDispatchPreflightProjectionE2E(
-		t, server.URL, token, owner, request, []string{"web"}, false,
+		t, apiURL, token, owner, request, []string{"web"}, false,
 	)
 	hiddenRequests := recorder.snapshot()[hiddenStart:]
 	for _, request := range hiddenRequests {
@@ -118,10 +125,14 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightProj
 	if sessionSource.calls < 2 || resourceSource.calls < 2 {
 		t.Fatalf("hidden projection did not re-read the pair: session=%d resource=%d", sessionSource.calls, resourceSource.calls)
 	}
+}
 
+func assertPreflightProjectionProductionClosed(
+	t *testing.T, production http.Handler, token, preflightPath string, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+) {
+	t.Helper()
 	// The same authenticated production constructor remains default-off for the
 	// preflight, pair, resource, and inventory candidate paths.
-	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
 	productionCases := []struct {
 		method string
 		path   string
@@ -300,26 +311,7 @@ func runForgeConsoleClientInstanceRunAttemptLeaseDispatchPreflightProjectionE2E(
 	expectPreflight bool,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatal(err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for preflight projection E2E: %v", err)
-	}
+	consoleRoot, flutterExecutable := preflightProjectionConsole(t)
 	inputJSON, err := json.Marshal(struct {
 		APIURL          string                                                  `json:"api_url"`
 		AccessToken     string                                                  `json:"access_token"`
@@ -334,15 +326,9 @@ func runForgeConsoleClientInstanceRunAttemptLeaseDispatchPreflightProjectionE2E(
 	if err != nil {
 		t.Fatalf("encode preflight projection E2E input: %v", err)
 	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "client-instance-preflight-projection-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private preflight projection E2E input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
+	inputPath, flutterHome := writeClientInstanceProjectionConsoleInput(t,
+		"client-instance-preflight-projection-input.json", inputJSON,
+		"write private preflight projection E2E input: %v")
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable,
@@ -363,6 +349,31 @@ func runForgeConsoleClientInstanceRunAttemptLeaseDispatchPreflightProjectionE2E(
 	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
 		t.Fatal("Flutter preflight projection E2E output exceeded the size limit")
 	}
+}
+
+func preflightProjectionConsole(t *testing.T) (string, string) {
+	t.Helper()
+	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
+	if consoleRoot == "" {
+		workingDirectory, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
+		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
+	}
+	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
+		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
+	}
+	flutterBinary := os.Getenv("FLUTTER_BIN")
+	if flutterBinary == "" {
+		flutterBinary = "flutter"
+	}
+	flutterExecutable, err := exec.LookPath(flutterBinary)
+	if err != nil {
+		t.Fatalf("Flutter is required for preflight projection E2E: %v", err)
+	}
+	return consoleRoot, flutterExecutable
 }
 
 func mustMarshalPreflightRequest(t *testing.T, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest) string {

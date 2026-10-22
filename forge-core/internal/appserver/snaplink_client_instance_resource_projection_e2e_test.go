@@ -30,6 +30,43 @@ func TestSnaplinkAuthenticatedClientInstanceResourceProjectionE2EWhenConfigured(
 	if os.Getenv("FORGE_CLIENT_INSTANCE_RESOURCE_PROJECTION_E2E") != "1" {
 		t.Skip("set FORGE_CLIENT_INSTANCE_RESOURCE_PROJECTION_E2E=1 for client-instance resource projection E2E")
 	}
+	executable, bridge := newResourceProjectionRuntime(t)
+	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
+	owner := deviceplacement.Owner{
+		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
+	}
+	resourceSource := &fixtureClientInstanceResourceViewSource{}
+	server, inventorySource, recorder, promptBodies := newResourceProjectionServer(t, bridge, authenticator.Handler, owner, resourceSource)
+	instances := resourceProjectionSessionInstances(t, owner)
+	const scopes = "forge:conversations:read forge:conversations:write forge:devices:read"
+	ownerToken := tokenForIndependentClient(identity, scopes, "resource-projection-http-owner")
+	httpClient := &http.Client{Timeout: 20 * time.Second}
+	first, second := bindResourceProjectionConversations(t, httpClient, server.URL, ownerToken, owner, resourceSource, instances)
+	assertServedResourceProjection(t, httpClient, server.URL, ownerToken)
+	assertResourceProjectionTUI(t, executable, server.URL, identity, scopes, second.ID, recorder)
+	runResourceProjectionConsoleClients(t, server.URL, owner, identity, scopes, first, second, recorder)
+
+	assertResourceProjectionPrompt(t, executable, server.URL, identity, scopes,
+		first.ID, "Prompt submitted from authenticated resource-view Web Console instance")
+	assertResourceProjectionPrompt(t, executable, server.URL, identity, scopes,
+		first.ID, "Prompt submitted from authenticated resource-view desktop App instance")
+	assertResourceProjectionPrompt(t, executable, server.URL, identity, scopes,
+		second.ID, "Prompt submitted from authenticated resource-view Mobile instance")
+	assertResourceProjectionPrompt(t, executable, server.URL, identity, scopes,
+		second.ID, "Prompt submitted from resource-view TUI")
+
+	assertResourceProjectionRequestsHaveNoSessionOrExecutionEffects(t, recorder.snapshot())
+	t.Logf("resource projection prompt bodies=%v", *promptBodies)
+	if inventorySource.calls == 0 || inventorySource.owner != (model.Owner{
+		Issuer: identity.issuer, Subject: owner.Subject, TenantID: owner.TenantID,
+	}) {
+		t.Fatalf("inventory/resource convergence source=%#v; expected an owner-bound inventory read", inventorySource)
+	}
+	assertResourceProjectionProductionClosed(t, authenticator.Handler(newConversationRoutes(bridge)), ownerToken)
+}
+
+func newResourceProjectionRuntime(t *testing.T) (string, *runtimebridge.Client) {
+	t.Helper()
 	configuredExecutable := os.Getenv("FORGE_RUNTIME_BIN")
 	if configuredExecutable == "" {
 		t.Skip("set FORGE_RUNTIME_BIN for client-instance resource projection E2E")
@@ -57,12 +94,14 @@ func TestSnaplinkAuthenticatedClientInstanceResourceProjectionE2EWhenConfigured(
 	if err != nil {
 		t.Fatal(err)
 	}
+	return executable, bridge
+}
 
-	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
-	owner := deviceplacement.Owner{
-		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
-	}
-	resourceSource := &fixtureClientInstanceResourceViewSource{}
+func newResourceProjectionServer(
+	t *testing.T, bridge *runtimebridge.Client, authenticate func(http.Handler) http.Handler,
+	owner deviceplacement.Owner, resourceSource *fixtureClientInstanceResourceViewSource,
+) (*httptest.Server, *fixtureDeviceInventoryReadV2Source, *conversationHTTPRecorder, *[]string) {
+	t.Helper()
 	// Keep the inventory/resource write boundary honest: the resource-only
 	// projection below also has to converge with the owner-bound lossless v2
 	// inventory before the Console Prompt append. This remains a test-mux
@@ -96,9 +135,13 @@ func TestSnaplinkAuthenticatedClientInstanceResourceProjectionE2EWhenConfigured(
 		sessions.ServeHTTP(writer, request)
 	}))
 	recorder := &conversationHTTPRecorder{}
-	server := httptest.NewServer(authenticator.Handler(recorder.wrap(testRoutes)))
+	server := httptest.NewServer(authenticate(recorder.wrap(testRoutes)))
 	t.Cleanup(server.Close)
+	return server, inventorySource, recorder, &promptBodies
+}
 
+func resourceProjectionSessionInstances(t *testing.T, owner deviceplacement.Owner) deviceplacement.ClientInstanceSessionViewObservation {
+	t.Helper()
 	// The resource candidate carries the same five client declarations as the
 	// session candidate, plus one bounded display-only device row. No row is
 	// inferred from the bearer or from the Conversation list.
@@ -117,11 +160,16 @@ func TestSnaplinkAuthenticatedClientInstanceResourceProjectionE2EWhenConfigured(
 	if err != nil {
 		t.Fatalf("build resource projection instances: %v", err)
 	}
-	const scopes = "forge:conversations:read forge:conversations:write forge:devices:read"
-	ownerToken := tokenForIndependentClient(identity, scopes, "resource-projection-http-owner")
-	httpClient := &http.Client{Timeout: 20 * time.Second}
-	first := createSharedConversationAsClientA(t, httpClient, server.URL, ownerToken)
-	second := createProjectionConversation(t, httpClient, server.URL, ownerToken)
+	return instances
+}
+
+func bindResourceProjectionConversations(
+	t *testing.T, httpClient *http.Client, apiURL, ownerToken string, owner deviceplacement.Owner,
+	resourceSource *fixtureClientInstanceResourceViewSource, instances deviceplacement.ClientInstanceSessionViewObservation,
+) (model.Conversation, model.Conversation) {
+	t.Helper()
+	first := createSharedConversationAsClientA(t, httpClient, apiURL, ownerToken)
+	second := createProjectionConversation(t, httpClient, apiURL, ownerToken)
 	for index := range instances.Instances {
 		switch instances.Instances[index].InstanceID {
 		case "client-mobile-001", "client-tui-001":
@@ -139,9 +187,13 @@ func TestSnaplinkAuthenticatedClientInstanceResourceProjectionE2EWhenConfigured(
 		t.Fatalf("validate resource projection source: %v", err)
 	}
 	resourceSource.value = resourceView
+	return first, second
+}
 
+func assertServedResourceProjection(t *testing.T, httpClient *http.Client, apiURL, ownerToken string) {
+	t.Helper()
 	response := doConversationClientRequest(
-		t, httpClient, server.URL, ownerToken, http.MethodGet,
+		t, httpClient, apiURL, ownerToken, http.MethodGet,
 		clientInstanceResourceViewCandidatePath, "", "", "",
 	)
 	if response.StatusCode != http.StatusOK {
@@ -159,10 +211,17 @@ func TestSnaplinkAuthenticatedClientInstanceResourceProjectionE2EWhenConfigured(
 		t.Fatalf("served resource projection=%#v err=%v", served, err)
 	}
 
+}
+
+func assertResourceProjectionTUI(
+	t *testing.T, executable, apiURL string, identity *conversationTestIdentity,
+	scopes, conversationID string, recorder *conversationHTTPRecorder,
+) {
+	t.Helper()
 	resourceTUIStart := len(recorder.snapshot())
 	tuiToken := tokenForIndependentClient(identity, scopes, "resource-projection-tui")
 	tuiOutput := runForgeRuntimeClientInstanceResourceProjectionTUI(
-		t, executable, server.URL, tuiToken, second.ID,
+		t, executable, apiURL, tuiToken, conversationID,
 	)
 	for _, want := range []string{
 		"remote client-instance/resource-view [forge.client-instance-resource-view/v1]",
@@ -176,16 +235,20 @@ func TestSnaplinkAuthenticatedClientInstanceResourceProjectionE2EWhenConfigured(
 	}
 	resourceTUIRequests := recorder.snapshot()[resourceTUIStart:]
 	assertResourceProjectionRequestsHaveNoSessionOrExecutionEffects(t, resourceTUIRequests)
-	assertResourceProjectionTUIRefreshesInventoryResourceBeforePrompt(t, resourceTUIRequests, second.ID)
+	assertResourceProjectionTUIRefreshesInventoryResourceBeforePrompt(t, resourceTUIRequests, conversationID)
+}
 
-	consoleCases := []struct {
-		name       string
-		instanceID string
-		token      string
-		visible    model.Conversation
-		hidden     model.Conversation
-		prompt     string
-	}{
+type resourceProjectionConsoleClient struct {
+	name       string
+	instanceID string
+	token      string
+	visible    model.Conversation
+	hidden     model.Conversation
+	prompt     string
+}
+
+func resourceProjectionConsoleClients(identity *conversationTestIdentity, scopes string, first, second model.Conversation) []resourceProjectionConsoleClient {
+	return []resourceProjectionConsoleClient{
 		{
 			name:       "web",
 			instanceID: "client-web-001",
@@ -211,36 +274,29 @@ func TestSnaplinkAuthenticatedClientInstanceResourceProjectionE2EWhenConfigured(
 			prompt:     "Prompt submitted from authenticated resource-view Mobile instance",
 		},
 	}
-	for _, projection := range consoleCases {
+}
+
+func runResourceProjectionConsoleClients(
+	t *testing.T, apiURL string, owner deviceplacement.Owner, identity *conversationTestIdentity,
+	scopes string, first, second model.Conversation, recorder *conversationHTTPRecorder,
+) {
+	t.Helper()
+	for _, projection := range resourceProjectionConsoleClients(identity, scopes, first, second) {
 		projection := projection
 		t.Run("console_"+projection.name, func(t *testing.T) {
 			resourceConsoleStart := len(recorder.snapshot())
 			runForgeConsoleClientInstanceResourceProjectionE2EWithToken(
-				t, server.URL, projection.token, owner, projection.instanceID,
+				t, apiURL, projection.token, owner, projection.instanceID,
 				projection.visible, projection.hidden, projection.prompt, recorder,
 			)
 			resourceConsoleRequests := recorder.snapshot()[resourceConsoleStart:]
 			assertResourceProjectionRequestsHaveNoSessionOrExecutionEffects(t, resourceConsoleRequests)
 		})
 	}
+}
 
-	assertResourceProjectionPrompt(t, executable, server.URL, identity, scopes,
-		first.ID, "Prompt submitted from authenticated resource-view Web Console instance")
-	assertResourceProjectionPrompt(t, executable, server.URL, identity, scopes,
-		first.ID, "Prompt submitted from authenticated resource-view desktop App instance")
-	assertResourceProjectionPrompt(t, executable, server.URL, identity, scopes,
-		second.ID, "Prompt submitted from authenticated resource-view Mobile instance")
-	assertResourceProjectionPrompt(t, executable, server.URL, identity, scopes,
-		second.ID, "Prompt submitted from resource-view TUI")
-
-	assertResourceProjectionRequestsHaveNoSessionOrExecutionEffects(t, recorder.snapshot())
-	t.Logf("resource projection prompt bodies=%v", promptBodies)
-	if inventorySource.calls == 0 || inventorySource.owner != (model.Owner{
-		Issuer: identity.issuer, Subject: owner.Subject, TenantID: owner.TenantID,
-	}) {
-		t.Fatalf("inventory/resource convergence source=%#v; expected an owner-bound inventory read", inventorySource)
-	}
-	production := authenticator.Handler(newConversationRoutes(bridge))
+func assertResourceProjectionProductionClosed(t *testing.T, production http.Handler, ownerToken string) {
+	t.Helper()
 	for _, path := range []string{
 		clientInstanceSessionViewCandidatePath,
 		deviceInventoryReadCandidateV2Path,
@@ -338,27 +394,8 @@ func runForgeConsoleClientInstanceResourceProjectionE2EWithToken(
 	recorder *conversationHTTPRecorder,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for resource-view projection E2E: %v", err)
-	}
-	inputJSON, err := json.Marshal(struct {
+	consoleRoot, flutterExecutable := clientInstanceProjectionConsole(t, "Flutter is required for resource-view projection E2E: %v")
+	inputPath, flutterHome := marshalClientInstanceProjectionConsoleInput(t, "client-instance-resource-projection-input.json", struct {
 		APIURL              string                `json:"api_url"`
 		AccessToken         string                `json:"access_token"`
 		Owner               deviceplacement.Owner `json:"owner"`
@@ -374,19 +411,7 @@ func runForgeConsoleClientInstanceResourceProjectionE2EWithToken(
 		HiddenConversation: hidden.ID, VisibleTitle: visible.Title,
 		HiddenTitle: hidden.Title,
 		Prompt:      prompt,
-	})
-	if err != nil {
-		t.Fatalf("encode Flutter resource projection input: %v", err)
-	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "client-instance-resource-projection-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private Flutter resource projection input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
+	}, "encode Flutter resource projection input: %v", "write private Flutter resource projection input: %v")
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable,

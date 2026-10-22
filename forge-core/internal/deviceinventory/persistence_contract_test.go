@@ -67,6 +67,16 @@ func TestPersistedInventoryContractFixture(t *testing.T) {
 	if path == "" {
 		t.Skip("FORGE_DEVICE_INVENTORY_PERSISTENCE_FIXTURE is set by the cross-repository contract test")
 	}
+	fixture := loadPersistedInventoryFixture(t, path)
+	for _, testCase := range fixture.Cases {
+		t.Run(testCase.Name, func(t *testing.T) {
+			runPersistedInventoryContractCase(t, fixture, testCase)
+		})
+	}
+}
+
+func loadPersistedInventoryFixture(t *testing.T, path string) persistedInventoryFixture {
+	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -90,41 +100,53 @@ func TestPersistedInventoryContractFixture(t *testing.T) {
 		len(fixture.Cases) != 12 {
 		t.Fatalf("invalid persisted inventory fixture envelope: %#v", fixture)
 	}
-	for _, testCase := range fixture.Cases {
-		t.Run(testCase.Name, func(t *testing.T) {
-			state := persistedInventoryCaseState(fixture.State, testCase)
-			switch testCase.Operation {
-			case "restore":
-				_, err := RestorePersistedInventory(state.Revision, state.Device, state.Runner)
-				assertPersistedInventoryError(t, testCase.Expected, err)
-			case "commit":
-				replacement := state.Runner
-				if testCase.Replacement.HeartbeatSequence != 0 {
-					replacement.HeartbeatSequence = testCase.Replacement.HeartbeatSequence
-				}
-				if testCase.Replacement.ServerObservedAtMS != 0 {
-					replacement.ServerObservedAtMS = testCase.Replacement.ServerObservedAtMS
-				}
-				if testCase.Replacement.CapabilityLeaseExpiresAtMS != 0 {
-					replacement.CapabilityLeaseExpiresAtMS = testCase.Replacement.CapabilityLeaseExpiresAtMS
-				}
-				result, err := CommitPersistedInventory(&state, testCase.ExpectedRevision, state.Device, replacement)
-				assertPersistedInventoryCommit(t, testCase.Expected, result, err)
-			case "project":
-				owner := state.Device.Owner
-				switch testCase.EvaluationOwner {
-				case "foreign":
-					owner.Subject = "other-user"
-				case "invalid":
-					owner = SnapshotOwner{}
-				}
-				result, err := ProjectPersistedInventory(state, owner, testCase.EvaluatedAtMS, fixture.StaleAfterMS)
-				assertPersistedInventoryProjection(t, testCase.Expected, result, err)
-			default:
-				t.Fatalf("unknown operation %q", testCase.Operation)
-			}
-		})
+	return fixture
+}
+
+func runPersistedInventoryContractCase(
+	t *testing.T,
+	fixture persistedInventoryFixture,
+	testCase persistedInventoryFixtureCase,
+) {
+	t.Helper()
+	state := persistedInventoryCaseState(fixture.State, testCase)
+	switch testCase.Operation {
+	case "restore":
+		_, err := RestorePersistedInventory(state.Revision, state.Device, state.Runner)
+		assertPersistedInventoryError(t, testCase.Expected, err)
+	case "commit":
+		replacement := applyPersistedInventoryReplacement(state.Runner, testCase.Replacement)
+		result, err := CommitPersistedInventory(&state, testCase.ExpectedRevision, state.Device, replacement)
+		assertPersistedInventoryCommit(t, testCase.Expected, result, err)
+	case "project":
+		owner := state.Device.Owner
+		switch testCase.EvaluationOwner {
+		case "foreign":
+			owner.Subject = "other-user"
+		case "invalid":
+			owner = SnapshotOwner{}
+		}
+		result, err := ProjectPersistedInventory(state, owner, testCase.EvaluatedAtMS, fixture.StaleAfterMS)
+		assertPersistedInventoryProjection(t, testCase.Expected, result, err)
+	default:
+		t.Fatalf("unknown operation %q", testCase.Operation)
 	}
+}
+
+func applyPersistedInventoryReplacement(
+	runner RunnerInstanceRecord,
+	replacement persistedInventoryReplacement,
+) RunnerInstanceRecord {
+	if replacement.HeartbeatSequence != 0 {
+		runner.HeartbeatSequence = replacement.HeartbeatSequence
+	}
+	if replacement.ServerObservedAtMS != 0 {
+		runner.ServerObservedAtMS = replacement.ServerObservedAtMS
+	}
+	if replacement.CapabilityLeaseExpiresAtMS != 0 {
+		runner.CapabilityLeaseExpiresAtMS = replacement.CapabilityLeaseExpiresAtMS
+	}
+	return runner
 }
 
 func persistedInventoryCaseState(base PersistedInventoryState, testCase persistedInventoryFixtureCase) PersistedInventoryState {

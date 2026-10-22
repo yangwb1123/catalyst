@@ -230,31 +230,7 @@ func TestPersistedInventoryFileSetReadAdapterRejectsForeignDuplicateAndOversized
 	second.Device.DeviceID = "device-b"
 	second.Runner.DeviceID = "device-b"
 	second.Runner.InstanceID = "runner-b"
-	tests := []struct {
-		name   string
-		owner  SnapshotOwner
-		states []PersistedInventoryState
-		want   error
-	}{
-		{name: "foreign envelope owner", owner: SnapshotOwner{Issuer: owner.Issuer, Subject: "foreign", TenantID: owner.TenantID}, states: []PersistedInventoryState{first}, want: ErrInventoryOwnerMismatch},
-		{name: "foreign state owner", owner: owner, states: []PersistedInventoryState{func() PersistedInventoryState {
-			value := first
-			value.Device.Owner.Subject = "foreign"
-			return value
-		}()}, want: ErrInventoryOwnerMismatch},
-		{name: "duplicate device", owner: owner, states: []PersistedInventoryState{first, func() PersistedInventoryState {
-			value := second
-			value.Device.DeviceID = first.Device.DeviceID
-			value.Runner.DeviceID = first.Runner.DeviceID
-			return value
-		}()}},
-		{name: "duplicate instance", owner: owner, states: []PersistedInventoryState{first, func() PersistedInventoryState {
-			value := second
-			value.Runner.InstanceID = first.Runner.InstanceID
-			return value
-		}()}},
-	}
-	for _, test := range tests {
+	for _, test := range persistedInventoryFileSetRejectionCases(owner, first, second) {
 		t.Run(test.name, func(t *testing.T) {
 			path := writePersistedInventoryFileSetPreviewFile(t, test.owner, test.states)
 			adapter, err := NewPersistedInventoryFileSetReadAdapter(path, owner)
@@ -262,26 +238,11 @@ func TestPersistedInventoryFileSetReadAdapterRejectsForeignDuplicateAndOversized
 				t.Fatalf("construct adapter: %v", err)
 			}
 			_, err = adapter.ReadStates()
-			if test.want == ErrInventoryOwnerMismatch {
-				if err != test.want {
-					t.Fatalf("error=%v, want %v", err, test.want)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), string(ErrPersistedInventoryFileInvalid)) {
-				t.Fatalf("error=%v, want invalid file-set image", err)
-			}
+			assertPersistedInventoryFileSetRejection(t, test.want, err)
 		})
 	}
 
-	oversized := make([]PersistedInventoryState, 0, maxPersistedInventoryFileSetStates+1)
-	for index := 0; index < maxPersistedInventoryFileSetStates+1; index++ {
-		value := first
-		value.Device.DeviceID = fmt.Sprintf("device-%03d", index)
-		value.Runner.DeviceID = value.Device.DeviceID
-		value.Runner.InstanceID = fmt.Sprintf("runner-%03d", index)
-		oversized = append(oversized, value)
-	}
+	oversized := oversizedPersistedInventoryStates(first, maxPersistedInventoryFileSetStates+1)
 	path := writePersistedInventoryFileSetPreviewFile(t, owner, oversized)
 	adapter, err := NewPersistedInventoryFileSetReadAdapter(path, owner)
 	if err != nil {
@@ -290,6 +251,59 @@ func TestPersistedInventoryFileSetReadAdapterRejectsForeignDuplicateAndOversized
 	if _, err := adapter.ReadStates(); err == nil || !strings.Contains(err.Error(), string(ErrPersistedInventoryFileInvalid)) {
 		t.Fatalf("oversized error=%v, want invalid file-set image", err)
 	}
+}
+
+type persistedInventoryFileSetRejectionCase struct {
+	name   string
+	owner  SnapshotOwner
+	states []PersistedInventoryState
+	want   error
+}
+
+func persistedInventoryFileSetRejectionCases(
+	owner SnapshotOwner,
+	first PersistedInventoryState,
+	second PersistedInventoryState,
+) []persistedInventoryFileSetRejectionCase {
+	foreignOwner := SnapshotOwner{Issuer: owner.Issuer, Subject: "foreign", TenantID: owner.TenantID}
+	foreignState := first
+	foreignState.Device.Owner.Subject = "foreign"
+	duplicateDevice := second
+	duplicateDevice.Device.DeviceID = first.Device.DeviceID
+	duplicateDevice.Runner.DeviceID = first.Runner.DeviceID
+	duplicateInstance := second
+	duplicateInstance.Runner.InstanceID = first.Runner.InstanceID
+	return []persistedInventoryFileSetRejectionCase{
+		{name: "foreign envelope owner", owner: foreignOwner, states: []PersistedInventoryState{first}, want: ErrInventoryOwnerMismatch},
+		{name: "foreign state owner", owner: owner, states: []PersistedInventoryState{foreignState}, want: ErrInventoryOwnerMismatch},
+		{name: "duplicate device", owner: owner, states: []PersistedInventoryState{first, duplicateDevice}},
+		{name: "duplicate instance", owner: owner, states: []PersistedInventoryState{first, duplicateInstance}},
+	}
+}
+
+func assertPersistedInventoryFileSetRejection(t *testing.T, want error, err error) {
+	t.Helper()
+	if want == ErrInventoryOwnerMismatch {
+		if err != want {
+			t.Fatalf("error=%v, want %v", err, want)
+		}
+		return
+	}
+	if err == nil || !strings.Contains(err.Error(), string(ErrPersistedInventoryFileInvalid)) {
+		t.Fatalf("error=%v, want invalid file-set image", err)
+	}
+}
+
+func oversizedPersistedInventoryStates(base PersistedInventoryState, count int) []PersistedInventoryState {
+	oversized := make([]PersistedInventoryState, 0, count)
+	for index := 0; index < count; index++ {
+		value := base
+		value.Device.DeviceID = fmt.Sprintf("device-%03d", index)
+		value.Runner.DeviceID = value.Device.DeviceID
+		value.Runner.InstanceID = fmt.Sprintf("runner-%03d", index)
+		oversized = append(oversized, value)
+	}
+	return oversized
 }
 
 func TestPersistedInventoryFileSetReadAdapterRejectsAmbiguousUnknownTrailingAndNonPrivateFiles(t *testing.T) {
@@ -301,18 +315,7 @@ func TestPersistedInventoryFileSetReadAdapterRejectsAmbiguousUnknownTrailingAndN
 		t.Fatal(err)
 	}
 
-	checks := []struct {
-		name string
-		data []byte
-	}{
-		{name: "trailing json", data: append(append([]byte(nil), validBytes...), []byte("{}")...)},
-		{name: "unknown field", data: append(func() []byte {
-			base := bytes.TrimSpace(validBytes)
-			return base[:len(base)-1]
-		}(), []byte(`,"extra":true}`)...)},
-		{name: "duplicate root key", data: []byte(`{"schema_version":"forge.device-inventory-file-set/v1","schema_version":"forge.device-inventory-file-set/v1","owner":{"issuer":"issuer","subject":"user","tenant_id":"tenant"},"states":[]}`)},
-	}
-	for _, check := range checks {
+	for _, check := range persistedInventoryFileSetCorruptionCases(validBytes) {
 		t.Run(check.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "inventory-set.json")
 			if err := statefs.AtomicWrite(path, check.data, 0o600); err != nil {
@@ -328,32 +331,53 @@ func TestPersistedInventoryFileSetReadAdapterRejectsAmbiguousUnknownTrailingAndN
 		})
 	}
 
-	permissivePath := writePersistedInventoryFileSetPreviewFile(t, owner, []PersistedInventoryState{state})
-	if err := os.Chmod(permissivePath, 0o640); err != nil {
+	assertPersistedInventoryFileSetModeRejected(t, owner, state, 0o640, "permissive file")
+	assertPersistedInventoryFileSetModeRejected(t, owner, state, 0o400, "non-0600 file")
+	assertPersistedInventoryFileSetSymlinkRejected(t, owner, validPath)
+}
+
+type persistedInventoryFileSetCorruptionCase struct {
+	name string
+	data []byte
+}
+
+func persistedInventoryFileSetCorruptionCases(validBytes []byte) []persistedInventoryFileSetCorruptionCase {
+	trailing := append(append([]byte(nil), validBytes...), []byte("{}")...)
+	base := bytes.TrimSpace(validBytes)
+	unknownField := append(append([]byte(nil), base[:len(base)-1]...), []byte(`,"extra":true}`)...)
+	duplicateRoot := []byte(`{"schema_version":"forge.device-inventory-file-set/v1","schema_version":"forge.device-inventory-file-set/v1","owner":{"issuer":"issuer","subject":"user","tenant_id":"tenant"},"states":[]}`)
+	return []persistedInventoryFileSetCorruptionCase{
+		{name: "trailing json", data: trailing},
+		{name: "unknown field", data: unknownField},
+		{name: "duplicate root key", data: duplicateRoot},
+	}
+}
+
+func assertPersistedInventoryFileSetModeRejected(
+	t *testing.T,
+	owner SnapshotOwner,
+	state PersistedInventoryState,
+	mode os.FileMode,
+	label string,
+) {
+	t.Helper()
+	path := writePersistedInventoryFileSetPreviewFile(t, owner, []PersistedInventoryState{state})
+	if err := os.Chmod(path, mode); err != nil {
 		t.Fatal(err)
 	}
-	permissiveAdapter, err := NewPersistedInventoryFileSetReadAdapter(permissivePath, owner)
+	adapter, err := NewPersistedInventoryFileSetReadAdapter(path, owner)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := permissiveAdapter.ReadStates(); err == nil || !strings.Contains(err.Error(), string(ErrPersistedInventoryFileInvalid)) {
-		t.Fatalf("permissive file error=%v, want invalid file-set image", err)
+	if _, err := adapter.ReadStates(); err == nil || !strings.Contains(err.Error(), string(ErrPersistedInventoryFileInvalid)) {
+		t.Fatalf("%s error=%v, want invalid file-set image", label, err)
 	}
+}
 
-	readOnlyPath := writePersistedInventoryFileSetPreviewFile(t, owner, []PersistedInventoryState{state})
-	if err := os.Chmod(readOnlyPath, 0o400); err != nil {
-		t.Fatal(err)
-	}
-	readOnlyAdapter, err := NewPersistedInventoryFileSetReadAdapter(readOnlyPath, owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readOnlyAdapter.ReadStates(); err == nil || !strings.Contains(err.Error(), string(ErrPersistedInventoryFileInvalid)) {
-		t.Fatalf("non-0600 file error=%v, want invalid file-set image", err)
-	}
-
+func assertPersistedInventoryFileSetSymlinkRejected(t *testing.T, owner SnapshotOwner, target string) {
+	t.Helper()
 	aliasPath := filepath.Join(t.TempDir(), "alias.json")
-	if err := os.Symlink(validPath, aliasPath); err != nil {
+	if err := os.Symlink(target, aliasPath); err != nil {
 		t.Fatal(err)
 	}
 	aliasAdapter, err := NewPersistedInventoryFileSetReadAdapter(aliasPath, owner)

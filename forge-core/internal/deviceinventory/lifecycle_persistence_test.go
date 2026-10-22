@@ -20,15 +20,7 @@ func TestPersistedEnrollmentHeartbeatLifecycleCommitsAndRestoresOneImage(t *test
 		t.Fatalf("first image=%#v result=%#v", first, firstResult)
 	}
 
-	restored, err := RestorePersistedEnrollmentHeartbeatLifecycle(
-		first.Revision, first.Owner, first.Device, first.Heartbeat, first.Inventory,
-	)
-	if err != nil {
-		t.Fatalf("restore lifecycle image: %v", err)
-	}
-	if !reflect.DeepEqual(restored, first) {
-		t.Fatalf("restored=%#v, want %#v", restored, first)
-	}
+	assertLifecycleRestoredImage(t, first)
 
 	// The complete image owns its capability slices across a restart boundary.
 	firstResult.Heartbeat.Instance.Capabilities.Runtimes[0] = "mutated"
@@ -123,6 +115,21 @@ func TestPersistedEnrollmentHeartbeatLifecycleRejectsReplayAndOverflow(t *testin
 	overflow.Inventory.Revision = math.MaxUint64
 	if _, _, err := CommitPersistedEnrollmentHeartbeatLifecycle(&overflow, math.MaxUint64, input); err != ErrLifecycleRevisionOverflow {
 		t.Fatalf("outer revision overflow error=%v, want %v", err, ErrLifecycleRevisionOverflow)
+	}
+}
+
+// assertLifecycleRestoredImage verifies that a committed image survives an
+// independent restore with identical content.
+func assertLifecycleRestoredImage(t *testing.T, want PersistedEnrollmentHeartbeatLifecycleState) {
+	t.Helper()
+	restored, err := RestorePersistedEnrollmentHeartbeatLifecycle(
+		want.Revision, want.Owner, want.Device, want.Heartbeat, want.Inventory,
+	)
+	if err != nil {
+		t.Fatalf("restore lifecycle image: %v", err)
+	}
+	if !reflect.DeepEqual(restored, want) {
+		t.Fatalf("restored=%#v, want %#v", restored, want)
 	}
 }
 

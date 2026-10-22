@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/executionprofile"
 	intentmodel "forgeos/forge-core/internal/runtimebridge/intentmodel"
 	model "forgeos/forge-core/internal/runtimebridge/model"
@@ -35,62 +34,13 @@ func TestSnaplinkAuthenticatedExecutionConsentPreviewE2EWhenConfigured(t *testin
 	const profileID = "profile-consent-preview-v1"
 	profileDigest := sha256.Sum256([]byte("snaplink-execution-consent-preview-profile-v1"))
 	profileDigestText := hex.EncodeToString(profileDigest[:])
-	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
-	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
-	profiles, err := executionprofile.New([]executionprofile.Binding{{
-		ProjectID: projectID,
-		Profile:   intentmodel.ServerExecutionProfile{ID: profileID, SHA256: profileDigest},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	backend := &fakeConversationBackend{
-		listPage: model.OwnedConversationPage{
-			Conversations: []model.OwnedConversationEntry{{
-				Conversation: model.Conversation{
-					ID: conversationID, Scope: model.ConversationScope{Kind: "project", ID: projectID},
-					Title: "Execution consent preview fixture", CreatedAtMS: 1, UpdatedAtMS: 1,
-				},
-				AggregateVersion: 1,
-			}},
-			HasMore: false,
-		},
-		projectIdentity: model.OwnedProjectConversationIdentity{
-			ConversationID: conversationID, ProjectID: projectID,
-		},
-	}
+	issuer, token, authenticator := newSnaplinkObservationE2EAuthenticator(t)
+	profiles, backend := newExecutionConsentPreviewFixture(t, conversationID, projectID, profileID, profileDigest)
 	candidate := authenticator.Handler(newConversationRoutesWithInertExecutionAPI(backend, profiles))
 	server := httptest.NewServer(candidate)
 	t.Cleanup(server.Close)
 	path := conversationCollectionPath + "/" + conversationID + "/execution-consents"
-	response := snaplinkConversationRequest(t, server.Client(), server.URL, token, http.MethodGet, path, "", "")
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("Snaplink execution-consent preview status=%d body=%q", response.StatusCode, readConversationClientBody(t, response))
-	}
-	body := readConversationClientBody(t, response)
-	var preview executionConsentPreviewResponse
-	if err := json.Unmarshal([]byte(body), &preview); err != nil {
-		t.Fatalf("decode Snaplink execution-consent preview: %v body=%q", err, body)
-	}
-	if preview.ConversationID != conversationID || preview.ProjectID != projectID ||
-		preview.ProfileID != profileID || preview.ProfileSHA256 != profileDigestText ||
-		preview.MaximumTTLMS != maxExecutionConsentTTLMS {
-		t.Fatalf("Snaplink execution-consent preview=%#v", preview)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(body), &fields); err != nil || len(fields) != 5 {
-		t.Fatalf("execution-consent preview fields=%d err=%v body=%q", len(fields), err, body)
-	}
+	body, preview := readSnaplinkExecutionConsentPreview(t, server, token, path, conversationID, projectID, profileID, profileDigestText)
 
 	inputPath := filepath.Join(t.TempDir(), "execution-consent-preview.json")
 	if err := os.WriteFile(inputPath, []byte(body), 0o600); err != nil {
@@ -115,6 +65,60 @@ func TestSnaplinkAuthenticatedExecutionConsentPreviewE2EWhenConfigured(t *testin
 	if productionResponse.Code != http.StatusNotFound || productionResponse.Body.String() != string(notFoundBody) {
 		t.Fatalf("production execution-consent preview status=%d body=%q", productionResponse.Code, productionResponse.Body.String())
 	}
+}
+
+func newExecutionConsentPreviewFixture(
+	t *testing.T, conversationID, projectID, profileID string, profileDigest [32]byte,
+) (*executionprofile.Catalog, *fakeConversationBackend) {
+	t.Helper()
+	profiles, err := executionprofile.New([]executionprofile.Binding{{
+		ProjectID: projectID,
+		Profile:   intentmodel.ServerExecutionProfile{ID: profileID, SHA256: profileDigest},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := &fakeConversationBackend{
+		listPage: model.OwnedConversationPage{
+			Conversations: []model.OwnedConversationEntry{{
+				Conversation: model.Conversation{
+					ID: conversationID, Scope: model.ConversationScope{Kind: "project", ID: projectID},
+					Title: "Execution consent preview fixture", CreatedAtMS: 1, UpdatedAtMS: 1,
+				},
+				AggregateVersion: 1,
+			}},
+			HasMore: false,
+		},
+		projectIdentity: model.OwnedProjectConversationIdentity{
+			ConversationID: conversationID, ProjectID: projectID,
+		},
+	}
+	return profiles, backend
+}
+
+func readSnaplinkExecutionConsentPreview(
+	t *testing.T, server *httptest.Server, token, path, conversationID, projectID, profileID, profileDigestText string,
+) (string, executionConsentPreviewResponse) {
+	t.Helper()
+	response := snaplinkConversationRequest(t, server.Client(), server.URL, token, http.MethodGet, path, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("Snaplink execution-consent preview status=%d body=%q", response.StatusCode, readConversationClientBody(t, response))
+	}
+	body := readConversationClientBody(t, response)
+	var preview executionConsentPreviewResponse
+	if err := json.Unmarshal([]byte(body), &preview); err != nil {
+		t.Fatalf("decode Snaplink execution-consent preview: %v body=%q", err, body)
+	}
+	if preview.ConversationID != conversationID || preview.ProjectID != projectID ||
+		preview.ProfileID != profileID || preview.ProfileSHA256 != profileDigestText ||
+		preview.MaximumTTLMS != maxExecutionConsentTTLMS {
+		t.Fatalf("Snaplink execution-consent preview=%#v", preview)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(body), &fields); err != nil || len(fields) != 5 {
+		t.Fatalf("execution-consent preview fields=%d err=%v body=%q", len(fields), err, body)
+	}
+	return body, preview
 }
 
 func runForgeRuntimeExecutionConsentPreviewCLI(t *testing.T, executable, apiURL, accessToken, conversationID string, expected executionConsentPreviewResponse) {
@@ -174,26 +178,7 @@ func runForgeRuntimeExecutionConsentPreviewTUI(t *testing.T, executable, apiURL,
 
 func runForgeConsoleExecutionConsentPreviewE2EWithToken(t *testing.T, apiURL, token, issuer, subject, tenant, conversationID, projectID, profileID, profileDigest string) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for execution-consent preview E2E: %v", err)
-	}
+	consoleRoot, flutterExecutable := clientInstanceProjectionConsole(t, "Flutter is required for execution-consent preview E2E: %v")
 	input := struct {
 		APIURL                string `json:"api_url"`
 		AccessToken           string `json:"access_token"`

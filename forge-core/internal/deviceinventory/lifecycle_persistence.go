@@ -107,36 +107,16 @@ func CommitPersistedEnrollmentHeartbeatLifecycle(
 	expectedRevision uint64,
 	input EnrollmentHeartbeatLifecycleInput,
 ) (PersistedEnrollmentHeartbeatLifecycleState, EnrollmentHeartbeatLifecycleResult, error) {
-	actualRevision := uint64(0)
-	if current != nil {
-		if err := validatePersistedEnrollmentHeartbeatLifecycle(*current); err != nil {
-			return PersistedEnrollmentHeartbeatLifecycleState{}, EnrollmentHeartbeatLifecycleResult{}, err
-		}
-		actualRevision = current.Revision
-	}
-	if expectedRevision != actualRevision {
-		return PersistedEnrollmentHeartbeatLifecycleState{}, EnrollmentHeartbeatLifecycleResult{}, ErrLifecycleRevisionConflict
+	actualRevision, err := lifecycleCommitBaseRevision(current, expectedRevision)
+	if err != nil {
+		return PersistedEnrollmentHeartbeatLifecycleState{}, EnrollmentHeartbeatLifecycleResult{}, err
 	}
 	if actualRevision == math.MaxUint64 {
 		return PersistedEnrollmentHeartbeatLifecycleState{}, EnrollmentHeartbeatLifecycleResult{}, ErrLifecycleRevisionOverflow
 	}
-	if current != nil {
-		if input.Owner != current.Owner || input.Device != current.Device {
-			return PersistedEnrollmentHeartbeatLifecycleState{}, EnrollmentHeartbeatLifecycleResult{}, ErrLifecycleBindingChanged
-		}
-		if input.CordonState != current.Inventory.Device.CordonState ||
-			input.ReservationState != current.Inventory.Device.ReservationState {
-			return PersistedEnrollmentHeartbeatLifecycleState{}, EnrollmentHeartbeatLifecycleResult{}, ErrLifecycleServerStateChanged
-		}
-		input.CurrentHeartbeat = &current.Heartbeat
-		input.ExpectedHeartbeatRevision = current.Heartbeat.Revision
-		input.CurrentInventory = &current.Inventory
-		input.ExpectedInventoryRevision = current.Inventory.Revision
-	} else {
-		input.CurrentHeartbeat = nil
-		input.ExpectedHeartbeatRevision = 0
-		input.CurrentInventory = nil
-		input.ExpectedInventoryRevision = 0
+	input, err = bindLifecycleCommitInput(current, input)
+	if err != nil {
+		return PersistedEnrollmentHeartbeatLifecycleState{}, EnrollmentHeartbeatLifecycleResult{}, err
 	}
 	result, err := ObserveEnrollmentHeartbeatLifecycle(input)
 	if err != nil {
@@ -152,12 +132,72 @@ func CommitPersistedEnrollmentHeartbeatLifecycle(
 	if err != nil {
 		return PersistedEnrollmentHeartbeatLifecycleState{}, EnrollmentHeartbeatLifecycleResult{}, err
 	}
-	if current != nil {
-		next.ApprovalCandidate = cloneApprovalCandidate(current.ApprovalCandidate)
-		next.CredentialCandidate = cloneCredentialCandidate(current.CredentialCandidate)
-		next.ChallengeCandidate = cloneChallengeCandidate(current.ChallengeCandidate)
-	}
+	carryLifecycleCandidates(&next, current)
 	return next, result, nil
+}
+
+// lifecycleCommitBaseRevision validates the current image and resolves the
+// outer revision this commit must start from. A nil current image is revision
+// zero, so any nonzero expectation is a conflict.
+func lifecycleCommitBaseRevision(
+	current *PersistedEnrollmentHeartbeatLifecycleState,
+	expectedRevision uint64,
+) (uint64, error) {
+	if current == nil {
+		if expectedRevision != 0 {
+			return 0, ErrLifecycleRevisionConflict
+		}
+		return 0, nil
+	}
+	if err := validatePersistedEnrollmentHeartbeatLifecycle(*current); err != nil {
+		return 0, err
+	}
+	if expectedRevision != current.Revision {
+		return 0, ErrLifecycleRevisionConflict
+	}
+	return current.Revision, nil
+}
+
+// bindLifecycleCommitInput pins the nested heartbeat/inventory CAS inputs to
+// the current image so a caller cannot mix a fresh outer revision with stale
+// nested values. A nil current image forces the revision-zero create shape.
+func bindLifecycleCommitInput(
+	current *PersistedEnrollmentHeartbeatLifecycleState,
+	input EnrollmentHeartbeatLifecycleInput,
+) (EnrollmentHeartbeatLifecycleInput, error) {
+	if current == nil {
+		input.CurrentHeartbeat = nil
+		input.ExpectedHeartbeatRevision = 0
+		input.CurrentInventory = nil
+		input.ExpectedInventoryRevision = 0
+		return input, nil
+	}
+	if input.Owner != current.Owner || input.Device != current.Device {
+		return EnrollmentHeartbeatLifecycleInput{}, ErrLifecycleBindingChanged
+	}
+	if input.CordonState != current.Inventory.Device.CordonState ||
+		input.ReservationState != current.Inventory.Device.ReservationState {
+		return EnrollmentHeartbeatLifecycleInput{}, ErrLifecycleServerStateChanged
+	}
+	input.CurrentHeartbeat = &current.Heartbeat
+	input.ExpectedHeartbeatRevision = current.Heartbeat.Revision
+	input.CurrentInventory = &current.Inventory
+	input.ExpectedInventoryRevision = current.Inventory.Revision
+	return input, nil
+}
+
+// carryLifecycleCandidates copies the optional value-only candidates forward
+// unchanged. Candidates never alter the live device, heartbeat, or inventory.
+func carryLifecycleCandidates(
+	next *PersistedEnrollmentHeartbeatLifecycleState,
+	current *PersistedEnrollmentHeartbeatLifecycleState,
+) {
+	if current == nil {
+		return
+	}
+	next.ApprovalCandidate = cloneApprovalCandidate(current.ApprovalCandidate)
+	next.CredentialCandidate = cloneCredentialCandidate(current.CredentialCandidate)
+	next.ChallengeCandidate = cloneChallengeCandidate(current.ChallengeCandidate)
 }
 
 func validatePersistedEnrollmentHeartbeatLifecycle(value PersistedEnrollmentHeartbeatLifecycleState) error {

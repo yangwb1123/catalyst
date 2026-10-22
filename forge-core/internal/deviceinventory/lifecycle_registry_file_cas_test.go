@@ -39,13 +39,7 @@ func TestPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapterCreatesAndResto
 	if !published.Present() || len(published.States()) != 2 {
 		t.Fatalf("published snapshot=%#v", published)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("file mode=%#o, want 0600", info.Mode().Perm())
-	}
+	assertLifecycleRegistryFileMode(t, path)
 
 	reader, err := NewPersistedEnrollmentHeartbeatLifecycleFileSetReadAdapter(path, owner)
 	if err != nil {
@@ -58,7 +52,22 @@ func TestPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapterCreatesAndResto
 	if len(states) != 2 || states[0].Device.DeviceID != "device-a" || states[1].Device.DeviceID != "device-z" {
 		t.Fatalf("states=%#v, want deterministic device order", states)
 	}
+	assertLifecycleRegistrySnapshotIsIndependent(t, published)
+}
 
+func assertLifecycleRegistryFileMode(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("file mode=%#o, want 0600", info.Mode().Perm())
+	}
+}
+
+func assertLifecycleRegistrySnapshotIsIndependent(t *testing.T, published PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot) {
+	t.Helper()
 	statesCopy := published.States()
 	statesCopy[0].Heartbeat.Instance.Capabilities.Runtimes[0] = "mutated"
 	if published.States()[0].Heartbeat.Instance.Capabilities.Runtimes[0] == "mutated" {
@@ -89,7 +98,32 @@ func TestPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapterRejectsStaleTok
 	if _, err := adapter.ReplaceStatesIfUnchanged(initial, []PersistedEnrollmentHeartbeatLifecycleState{second}); !errors.Is(err, ErrPersistedLifecycleRegistryFileCASConflict) {
 		t.Fatalf("stale create error=%v, want %v", err, ErrPersistedLifecycleRegistryFileCASConflict)
 	}
+	assertLifecycleRegistryImageUnchanged(t, path, owner, published)
 
+	current, err := adapter.ReadSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := lifecycleRegistryState(t, "device-a", "runner-a")
+	updated = advanceLifecycleRegistryImageToRevisionTwo(updated)
+	updatedAgain, err := adapter.ReplaceStatesIfUnchanged(current, []PersistedEnrollmentHeartbeatLifecycleState{updated})
+	if err != nil {
+		t.Fatalf("replace current token: %v", err)
+	}
+	if updatedAgain.States()[0].Revision != 2 {
+		t.Fatalf("updated revision=%d, want 2", updatedAgain.States()[0].Revision)
+	}
+}
+
+// assertLifecycleRegistryImageUnchanged verifies that a rejected CAS left the
+// published image byte-for-byte restorable.
+func assertLifecycleRegistryImageUnchanged(
+	t *testing.T,
+	path string,
+	owner deviceidentity.Owner,
+	published PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+) {
+	t.Helper()
 	reader, err := NewPersistedEnrollmentHeartbeatLifecycleFileSetReadAdapter(path, owner)
 	if err != nil {
 		t.Fatal(err)
@@ -101,28 +135,23 @@ func TestPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapterRejectsStaleTok
 	if want := published.States(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("stale CAS changed image: got=%#v want=%#v", got, want)
 	}
+}
 
-	current, err := adapter.ReadSnapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	updated := lifecycleRegistryState(t, "device-a", "runner-a")
-	updated.Revision = 2
-	updated.Heartbeat.Revision = 2
-	updated.Inventory.Revision = 2
-	updated.Heartbeat.Instance.HeartbeatSequence = 2
-	updated.Inventory.Runner.HeartbeatSequence = 2
-	updated.Heartbeat.Instance.ServerObservedAtMS = 112_000
-	updated.Inventory.Runner.ServerObservedAtMS = 112_000
-	updated.Heartbeat.Instance.CapabilityLeaseExpiresAtMS = 172_000
-	updated.Inventory.Runner.CapabilityLeaseExpiresAtMS = 172_000
-	updatedAgain, err := adapter.ReplaceStatesIfUnchanged(current, []PersistedEnrollmentHeartbeatLifecycleState{updated})
-	if err != nil {
-		t.Fatalf("replace current token: %v", err)
-	}
-	if updatedAgain.States()[0].Revision != 2 {
-		t.Fatalf("updated revision=%d, want 2", updatedAgain.States()[0].Revision)
-	}
+// advanceLifecycleRegistryImageToRevisionTwo applies the one-step heartbeat and
+// inventory advance shared by the file-CAS tests.
+func advanceLifecycleRegistryImageToRevisionTwo(
+	state PersistedEnrollmentHeartbeatLifecycleState,
+) PersistedEnrollmentHeartbeatLifecycleState {
+	state.Revision = 2
+	state.Heartbeat.Revision = 2
+	state.Inventory.Revision = 2
+	state.Heartbeat.Instance.HeartbeatSequence = 2
+	state.Inventory.Runner.HeartbeatSequence = 2
+	state.Heartbeat.Instance.ServerObservedAtMS = 112_000
+	state.Inventory.Runner.ServerObservedAtMS = 112_000
+	state.Heartbeat.Instance.CapabilityLeaseExpiresAtMS = 172_000
+	state.Inventory.Runner.CapabilityLeaseExpiresAtMS = 172_000
+	return state
 }
 
 func TestPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapterRejectsOwnerInvalidAndFilesystemDrift(t *testing.T) {
@@ -196,22 +225,19 @@ func TestPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapterSerializesConcu
 		go func() {
 			defer group.Done()
 			next := current.States()
-			next[0].Revision = 2
-			next[0].Heartbeat.Revision = 2
-			next[0].Inventory.Revision = 2
-			next[0].Heartbeat.Instance.HeartbeatSequence = 2
-			next[0].Inventory.Runner.HeartbeatSequence = 2
-			next[0].Heartbeat.Instance.ServerObservedAtMS = 112_000
-			next[0].Inventory.Runner.ServerObservedAtMS = 112_000
-			next[0].Heartbeat.Instance.CapabilityLeaseExpiresAtMS = 172_000
-			next[0].Inventory.Runner.CapabilityLeaseExpiresAtMS = 172_000
+			next[0] = advanceLifecycleRegistryImageToRevisionTwo(next[0])
 			_, replaceErr := adapter.ReplaceStatesIfUnchanged(current, next)
 			results <- replaceErr
 		}()
 	}
 	group.Wait()
 	close(results)
+	assertSingleLifecycleRegistryCASWinner(t, results)
+	assertLifecycleRegistryPostConcurrencyImage(t, path, owner)
+}
 
+func assertSingleLifecycleRegistryCASWinner(t *testing.T, results <-chan error) {
+	t.Helper()
 	successes := 0
 	for replaceErr := range results {
 		if replaceErr == nil {
@@ -225,7 +251,10 @@ func TestPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapterSerializesConcu
 	if successes != 1 {
 		t.Fatalf("concurrent CAS successes=%d, want exactly one", successes)
 	}
+}
 
+func assertLifecycleRegistryPostConcurrencyImage(t *testing.T, path string, owner deviceidentity.Owner) {
+	t.Helper()
 	restarted, err := NewPersistedEnrollmentHeartbeatLifecycleFileSetReadAdapter(path, owner)
 	if err != nil {
 		t.Fatal(err)
@@ -266,15 +295,7 @@ func TestPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapterRejectsRollback
 		t.Fatal(err)
 	}
 	advanced := first.States()
-	advanced[0].Revision = 2
-	advanced[0].Heartbeat.Revision = 2
-	advanced[0].Inventory.Revision = 2
-	advanced[0].Heartbeat.Instance.HeartbeatSequence = 2
-	advanced[0].Inventory.Runner.HeartbeatSequence = 2
-	advanced[0].Heartbeat.Instance.ServerObservedAtMS = 112_000
-	advanced[0].Inventory.Runner.ServerObservedAtMS = 112_000
-	advanced[0].Heartbeat.Instance.CapabilityLeaseExpiresAtMS = 172_000
-	advanced[0].Inventory.Runner.CapabilityLeaseExpiresAtMS = 172_000
+	advanced[0] = advanceLifecycleRegistryImageToRevisionTwo(advanced[0])
 	second, err := adapter.ReplaceStatesIfUnchanged(first, advanced)
 	if err != nil {
 		t.Fatal(err)

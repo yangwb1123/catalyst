@@ -2,7 +2,6 @@ package deviceinventory
 
 import (
 	"fmt"
-	"sort"
 
 	"forgeos/forge-core/internal/deviceidentity"
 )
@@ -86,8 +85,8 @@ func CommitPersistedEnrollmentHeartbeatLifecycleRegistry(
 	expectedDeviceRevision uint64,
 	input EnrollmentHeartbeatLifecycleInput,
 ) (PersistedEnrollmentHeartbeatLifecycleRegistryState, EnrollmentHeartbeatLifecycleResult, error) {
-	if !validLifecycleOwner(owner) || input.Owner != owner || !validLifecycleDevice(input.Device, owner) {
-		return PersistedEnrollmentHeartbeatLifecycleRegistryState{}, EnrollmentHeartbeatLifecycleResult{}, ErrLifecycleRegistryOwnerMismatch
+	if err := validateLifecycleRegistryCommitScope(owner, input); err != nil {
+		return PersistedEnrollmentHeartbeatLifecycleRegistryState{}, EnrollmentHeartbeatLifecycleResult{}, err
 	}
 
 	states, err := cloneAndValidateLifecycleRegistry(current, owner)
@@ -95,21 +94,13 @@ func CommitPersistedEnrollmentHeartbeatLifecycleRegistry(
 		return PersistedEnrollmentHeartbeatLifecycleRegistryState{}, EnrollmentHeartbeatLifecycleResult{}, err
 	}
 
-	index := -1
-	for candidate, state := range states {
-		if state.Device.DeviceID == input.Device.DeviceID {
-			index = candidate
-			break
-		}
+	index, err := locateLifecycleRegistryCommitDevice(states, input.Device.DeviceID, expectedDeviceRevision)
+	if err != nil {
+		return PersistedEnrollmentHeartbeatLifecycleRegistryState{}, EnrollmentHeartbeatLifecycleResult{}, err
 	}
 	var existing *PersistedEnrollmentHeartbeatLifecycleState
 	if index >= 0 {
-		if states[index].Revision != expectedDeviceRevision {
-			return PersistedEnrollmentHeartbeatLifecycleRegistryState{}, EnrollmentHeartbeatLifecycleResult{}, ErrLifecycleRegistryRevisionConflict
-		}
 		existing = &states[index]
-	} else if expectedDeviceRevision != 0 {
-		return PersistedEnrollmentHeartbeatLifecycleRegistryState{}, EnrollmentHeartbeatLifecycleResult{}, ErrLifecycleRegistryRevisionConflict
 	}
 
 	next, result, err := CommitPersistedEnrollmentHeartbeatLifecycle(existing, expectedDeviceRevision, input)
@@ -117,28 +108,69 @@ func CommitPersistedEnrollmentHeartbeatLifecycleRegistry(
 		return PersistedEnrollmentHeartbeatLifecycleRegistryState{}, EnrollmentHeartbeatLifecycleResult{}, err
 	}
 
-	if index >= 0 {
-		states[index] = next
-	} else {
-		if len(states) >= maxPersistedLifecycleRegistryStates {
-			return PersistedEnrollmentHeartbeatLifecycleRegistryState{}, EnrollmentHeartbeatLifecycleResult{}, ErrLifecycleRegistryCapacityExceeded
-		}
-		states = append(states, next)
-	}
-	if err := validateLifecycleRegistryMembers(states, owner); err != nil {
+	states, err = storeLifecycleRegistryCommit(states, index, next, owner)
+	if err != nil {
 		return PersistedEnrollmentHeartbeatLifecycleRegistryState{}, EnrollmentHeartbeatLifecycleResult{}, err
 	}
-	sort.Slice(states, func(left, right int) bool {
-		if states[left].Device.DeviceID != states[right].Device.DeviceID {
-			return states[left].Device.DeviceID < states[right].Device.DeviceID
-		}
-		return states[left].Heartbeat.Instance.InstanceID < states[right].Heartbeat.Instance.InstanceID
-	})
 
 	return PersistedEnrollmentHeartbeatLifecycleRegistryState{
 		Owner:  owner,
 		States: states,
 	}, result, nil
+}
+
+// validateLifecycleRegistryCommitScope checks the fixed owner/device tuple
+// before any registry member is touched.
+func validateLifecycleRegistryCommitScope(owner deviceidentity.Owner, input EnrollmentHeartbeatLifecycleInput) error {
+	if !validLifecycleOwner(owner) || input.Owner != owner || !validLifecycleDevice(input.Device, owner) {
+		return ErrLifecycleRegistryOwnerMismatch
+	}
+	return nil
+}
+
+// locateLifecycleRegistryCommitDevice finds the input device's current member
+// and enforces its per-device CAS revision. A missing member must expect the
+// revision-zero create shape.
+func locateLifecycleRegistryCommitDevice(
+	states []PersistedEnrollmentHeartbeatLifecycleState,
+	deviceID string,
+	expectedDeviceRevision uint64,
+) (int, error) {
+	for index, state := range states {
+		if state.Device.DeviceID == deviceID {
+			if state.Revision != expectedDeviceRevision {
+				return 0, ErrLifecycleRegistryRevisionConflict
+			}
+			return index, nil
+		}
+	}
+	if expectedDeviceRevision != 0 {
+		return 0, ErrLifecycleRegistryRevisionConflict
+	}
+	return -1, nil
+}
+
+// storeLifecycleRegistryCommit replaces or appends the committed member,
+// revalidates the complete aggregate, and restores canonical ordering.
+func storeLifecycleRegistryCommit(
+	states []PersistedEnrollmentHeartbeatLifecycleState,
+	index int,
+	next PersistedEnrollmentHeartbeatLifecycleState,
+	owner deviceidentity.Owner,
+) ([]PersistedEnrollmentHeartbeatLifecycleState, error) {
+	if index >= 0 {
+		states[index] = next
+	} else {
+		if len(states) >= maxPersistedLifecycleRegistryStates {
+			return nil, ErrLifecycleRegistryCapacityExceeded
+		}
+		states = append(states, next)
+	}
+	if err := validateLifecycleRegistryMembers(states, owner); err != nil {
+		return nil, err
+	}
+	sortLifecycleRegistryStates(states)
+	return states, nil
 }
 
 func cloneAndValidateLifecycleRegistry(

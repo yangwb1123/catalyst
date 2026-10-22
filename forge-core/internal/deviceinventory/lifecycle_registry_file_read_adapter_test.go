@@ -58,11 +58,39 @@ func TestPersistedEnrollmentHeartbeatLifecycleFileSetReadAdapterRejectsOwnerDupl
 		t.Fatal(err)
 	}
 
-	cases := []struct {
-		name string
-		data []byte
-		want error
-	}{
+	for _, testCase := range lifecycleRegistryFileRejectionCases(t, owner, foreign, first, second) {
+		t.Run(testCase.name, func(t *testing.T) {
+			writeLifecycleRegistryFile(t, path, owner, nil)
+			if err := statefs.AtomicWrite(path, testCase.data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := adapter.ReadStates()
+			if err == nil {
+				t.Fatal("malformed lifecycle registry was accepted")
+			}
+			if testCase.want != nil && !errors.Is(err, testCase.want) {
+				t.Fatalf("error=%v, want %v", err, testCase.want)
+			}
+		})
+	}
+
+	assertLifecycleRegistryFileMissing(t, owner)
+}
+
+type lifecycleRegistryFileRejectionCase struct {
+	name string
+	data []byte
+	want error
+}
+
+func lifecycleRegistryFileRejectionCases(
+	t *testing.T,
+	owner deviceidentity.Owner,
+	foreign deviceidentity.Owner,
+	first PersistedEnrollmentHeartbeatLifecycleState,
+	second PersistedEnrollmentHeartbeatLifecycleState,
+) []lifecycleRegistryFileRejectionCase {
+	return []lifecycleRegistryFileRejectionCase{
 		{
 			name: "foreign envelope owner",
 			data: lifecycleRegistryJSON(t, foreign, []PersistedEnrollmentHeartbeatLifecycleState{first}),
@@ -99,23 +127,10 @@ func TestPersistedEnrollmentHeartbeatLifecycleFileSetReadAdapterRejectsOwnerDupl
 			want: ErrPersistedLifecycleRegistryFileInvalid,
 		},
 	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			data := testCase.data
-			writeLifecycleRegistryFile(t, path, owner, nil)
-			if err := statefs.AtomicWrite(path, data, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			_, err := adapter.ReadStates()
-			if err == nil {
-				t.Fatal("malformed lifecycle registry was accepted")
-			}
-			if testCase.want != nil && !errors.Is(err, testCase.want) {
-				t.Fatalf("error=%v, want %v", err, testCase.want)
-			}
-		})
-	}
+}
 
+func assertLifecycleRegistryFileMissing(t *testing.T, owner deviceidentity.Owner) {
+	t.Helper()
 	missing, err := NewPersistedEnrollmentHeartbeatLifecycleFileSetReadAdapter(
 		filepath.Join(t.TempDir(), "missing.json"), owner,
 	)

@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/devicefabricgate"
 	"forgeos/forge-core/internal/deviceidentity"
 	"forgeos/forge-core/internal/deviceplacement"
@@ -60,18 +59,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerExecutionBoundaryGateE2EWhenCo
 
 func newExecutionBoundaryGateHarness(t *testing.T) *executionBoundaryGateHarness {
 	t.Helper()
-	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
-	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	issuer, token, authenticator := newSnaplinkObservationE2EAuthenticator(t)
 
 	owner := deviceplacement.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
@@ -87,6 +75,33 @@ func newExecutionBoundaryGateHarness(t *testing.T) *executionBoundaryGateHarness
 		Transport: transport.Transport, ExpectedPayloadSHA256: transport.ExpectedPayloadSHA256,
 		Controls: deviceplacement.RunnerExecutionBoundaryControls{EffectState: "not_started"},
 	}
+	activation, authority := executionBoundaryGateAuthority()
+	sessionSource := &fixtureClientInstanceSessionViewSource{}
+	resourceSource := &fixtureClientInstanceResourceViewSource{}
+	inventorySource := &fixtureDeviceInventoryReadV2Source{}
+	backend := preflightProjectionConversationBackend(entry.ConversationID, entry.RunID)
+	baseRoutes := newAuthenticatedSessionRoutesWithObservationCandidatesBackend(backend, nil)
+	boundaryPath := runnerExecutionBoundaryPathIDsURL(entry.ConversationID, entry.RunID)
+	boundary := newRunnerExecutionBoundaryRoutes(&runnerExecutionBoundaryConfig{
+		Enabled: true, RegistryPath: registryPath,
+		Now: func(context.Context) (int64, error) {
+			return time.Now().UnixMilli(), nil
+		},
+		Activation: activation, Authority: authority, Backend: backend,
+	})
+	recorder := &conversationHTTPRecorder{}
+	testRoutes := executionBoundaryGateTestRoutes(t, boundaryPath, boundary, baseRoutes, sessionSource, resourceSource, inventorySource)
+	server := httptest.NewServer(authenticator.Handler(recorder.wrap(testRoutes)))
+	t.Cleanup(server.Close)
+	return &executionBoundaryGateHarness{
+		server: server, production: authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil)),
+		token: token, owner: owner, request: request, boundaryPath: boundaryPath,
+		sessionSource: sessionSource, resourceSource: resourceSource,
+		inventorySource: inventorySource, recorder: recorder,
+	}
+}
+
+func executionBoundaryGateAuthority() (devicefabricgate.Request, devicefabricgate.RunnerAuthorityConfig) {
 	activation := acceptedInventoryActivation()
 	activation.Mode = devicefabricgate.ModeExecute
 	activation.P4 = devicefabricgate.Decision{
@@ -103,21 +118,16 @@ func newExecutionBoundaryGateHarness(t *testing.T) *executionBoundaryGateHarness
 			Status: "accepted", AcceptanceID: "console-execution-boundary-gate-authority-001", AcceptedAtUnixMS: 1,
 		},
 	}
-	sessionSource := &fixtureClientInstanceSessionViewSource{}
-	resourceSource := &fixtureClientInstanceResourceViewSource{}
-	inventorySource := &fixtureDeviceInventoryReadV2Source{}
-	backend := preflightProjectionConversationBackend(entry.ConversationID, entry.RunID)
-	baseRoutes := newAuthenticatedSessionRoutesWithObservationCandidatesBackend(backend, nil)
-	boundaryPath := runnerExecutionBoundaryPathIDsURL(entry.ConversationID, entry.RunID)
-	boundary := newRunnerExecutionBoundaryRoutes(&runnerExecutionBoundaryConfig{
-		Enabled: true, RegistryPath: registryPath,
-		Now: func(context.Context) (int64, error) {
-			return time.Now().UnixMilli(), nil
-		},
-		Activation: activation, Authority: authority, Backend: backend,
-	})
-	recorder := &conversationHTTPRecorder{}
-	testRoutes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return activation, authority
+}
+
+func executionBoundaryGateTestRoutes(
+	t *testing.T, boundaryPath string, boundary, baseRoutes http.Handler,
+	sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource,
+	inventorySource *fixtureDeviceInventoryReadV2Source,
+) http.Handler {
+	t.Helper()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.EscapedPath() {
 		case clientInstanceSessionViewCandidatePath:
 			newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
@@ -146,14 +156,6 @@ func newExecutionBoundaryGateHarness(t *testing.T) *executionBoundaryGateHarness
 			baseRoutes.ServeHTTP(w, r)
 		}
 	})
-	server := httptest.NewServer(authenticator.Handler(recorder.wrap(testRoutes)))
-	t.Cleanup(server.Close)
-	return &executionBoundaryGateHarness{
-		server: server, production: authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil)),
-		token: token, owner: owner, request: request, boundaryPath: boundaryPath,
-		sessionSource: sessionSource, resourceSource: resourceSource,
-		inventorySource: inventorySource, recorder: recorder,
-	}
 }
 
 func runExecutionBoundaryGateCase(
@@ -286,6 +288,46 @@ func runForgeConsoleClientInstanceRunnerExecutionBoundaryGateE2E(
 	recorder *conversationHTTPRecorder,
 ) {
 	t.Helper()
+	consoleRoot, flutterExecutable := executionBoundaryGateConsole(t)
+	inputJSON, err := json.Marshal(struct {
+		APIURL      string                                                `json:"api_url"`
+		AccessToken string                                                `json:"access_token"`
+		Owner       deviceplacement.Owner                                 `json:"owner"`
+		ClientKinds []string                                              `json:"client_kinds"`
+		ExpectCard  bool                                                  `json:"expect_execution_boundary_card"`
+		Request     deviceplacement.RunnerExecutionBoundaryPreviewRequest `json:"request"`
+	}{
+		APIURL: apiURL, AccessToken: token, Owner: owner,
+		ClientKinds: clientKinds, ExpectCard: expectCard, Request: request,
+	})
+	if err != nil {
+		t.Fatalf("encode execution-boundary Gate input: %v", err)
+	}
+	inputPath, flutterHome := writeClientInstanceProjectionConsoleInput(t,
+		"client-instance-runner-execution-boundary-gate-input.json", inputJSON,
+		"write private execution-boundary Gate input: %v")
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, flutterExecutable,
+		"test", "--no-pub", "--dart-define=FORGE_CONVERSATIONS_API_ORIGIN="+apiURL,
+		"test/forge_client_instance_runner_execution_boundary_gate_e2e_test.dart")
+	command.Dir = consoleRoot
+	command.Env = append(
+		forgeConsoleTestEnvironment(inputPath, flutterHome),
+		"FORGE_CLIENT_INSTANCE_RUNNER_EXECUTION_BOUNDARY_GATE_E2E_INPUT="+inputPath,
+	)
+	var stdoutBuffer, stderrBuffer boundedCLIOutput
+	command.Stdout, command.Stderr = &stdoutBuffer, &stderrBuffer
+	if err := command.Run(); err != nil {
+		t.Fatalf("Flutter execution-boundary Gate E2E failed: stdout=%q stderr=%q err=%v requests=%#v", stdoutBuffer.String(), stderrBuffer.String(), err, recorder.snapshot())
+	}
+	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
+		t.Fatal("execution-boundary Gate Flutter output exceeded the size limit")
+	}
+}
+
+func executionBoundaryGateConsole(t *testing.T) (string, string) {
+	t.Helper()
 	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
 	if consoleRoot == "" {
 		workingDirectory, err := os.Getwd()
@@ -306,45 +348,5 @@ func runForgeConsoleClientInstanceRunnerExecutionBoundaryGateE2E(
 	if err != nil {
 		t.Fatalf("Flutter is required for execution-boundary Gate E2E: %v", err)
 	}
-	inputJSON, err := json.Marshal(struct {
-		APIURL      string                                                `json:"api_url"`
-		AccessToken string                                                `json:"access_token"`
-		Owner       deviceplacement.Owner                                 `json:"owner"`
-		ClientKinds []string                                              `json:"client_kinds"`
-		ExpectCard  bool                                                  `json:"expect_execution_boundary_card"`
-		Request     deviceplacement.RunnerExecutionBoundaryPreviewRequest `json:"request"`
-	}{
-		APIURL: apiURL, AccessToken: token, Owner: owner,
-		ClientKinds: clientKinds, ExpectCard: expectCard, Request: request,
-	})
-	if err != nil {
-		t.Fatalf("encode execution-boundary Gate input: %v", err)
-	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "client-instance-runner-execution-boundary-gate-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private execution-boundary Gate input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, flutterExecutable,
-		"test", "--no-pub", "--dart-define=FORGE_CONVERSATIONS_API_ORIGIN="+apiURL,
-		"test/forge_client_instance_runner_execution_boundary_gate_e2e_test.dart")
-	command.Dir = consoleRoot
-	command.Env = append(
-		forgeConsoleTestEnvironment(inputPath, flutterHome),
-		"FORGE_CLIENT_INSTANCE_RUNNER_EXECUTION_BOUNDARY_GATE_E2E_INPUT="+inputPath,
-	)
-	var stdoutBuffer, stderrBuffer boundedCLIOutput
-	command.Stdout, command.Stderr = &stdoutBuffer, &stderrBuffer
-	if err := command.Run(); err != nil {
-		t.Fatalf("Flutter execution-boundary Gate E2E failed: stdout=%q stderr=%q err=%v requests=%#v", stdoutBuffer.String(), stderrBuffer.String(), err, recorder.snapshot())
-	}
-	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-		t.Fatal("execution-boundary Gate Flutter output exceeded the size limit")
-	}
+	return consoleRoot, flutterExecutable
 }

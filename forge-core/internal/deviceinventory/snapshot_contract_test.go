@@ -58,6 +58,16 @@ func TestInventorySnapshotCanonicalContractFixture(t *testing.T) {
 	if path == "" {
 		t.Skip("FORGE_INVENTORY_SNAPSHOT_CANONICAL_FIXTURE is set by the cross-repository contract test")
 	}
+	fixture := loadSnapshotFixture(t, path)
+	for _, testCase := range fixture.Cases {
+		t.Run(testCase.Name, func(t *testing.T) {
+			runSnapshotContractCase(t, testCase)
+		})
+	}
+}
+
+func loadSnapshotFixture(t *testing.T, path string) snapshotFixture {
+	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -81,35 +91,46 @@ func TestInventorySnapshotCanonicalContractFixture(t *testing.T) {
 		len(fixture.Cases) != 6 {
 		t.Fatalf("invalid inventory snapshot fixture envelope: %#v", fixture)
 	}
-	for _, testCase := range fixture.Cases {
-		t.Run(testCase.Name, func(t *testing.T) {
-			rows := make([]SnapshotRow, 0, len(testCase.Input.Rows))
-			for _, row := range testCase.Input.Rows {
-				rows = append(rows, SnapshotRow{DeviceID: row.DeviceID, InstanceID: row.InstanceID, Owner: row.Owner})
-			}
-			input := Snapshot{SnapshotID: testCase.Input.SnapshotID, ObservedAtMS: testCase.Input.ObservedAtMS, Owner: testCase.Input.Owner, Rows: rows}
-			before := append([]SnapshotRow{}, input.Rows...)
-			canonical, err := CanonicalizeSnapshot(input)
-			if testCase.Expected.Error != "" {
-				if err == nil || err.Error() != testCase.Expected.Error {
-					t.Fatalf("error=%v, want %q", err, testCase.Expected.Error)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("canonicalization rejected: %v", err)
-			}
-			if !reflect.DeepEqual(input.Rows, before) {
-				t.Fatal("canonicalization mutated input rows")
-			}
-			if got := snapshotKeys(canonical.Rows); !reflect.DeepEqual(got, testCase.Expected.OrderedKeys) {
-				t.Fatalf("ordered rows=%v, want %v", got, testCase.Expected.OrderedKeys)
-			}
-			digest, err := SnapshotDigest(input)
-			if err != nil || digest != testCase.Expected.CanonicalSHA256 {
-				t.Fatalf("digest=%q err=%v, want %q", digest, err, testCase.Expected.CanonicalSHA256)
-			}
-		})
+	return fixture
+}
+
+func runSnapshotContractCase(t *testing.T, testCase snapshotCaseFixture) {
+	t.Helper()
+	rows := make([]SnapshotRow, 0, len(testCase.Input.Rows))
+	for _, row := range testCase.Input.Rows {
+		rows = append(rows, SnapshotRow{DeviceID: row.DeviceID, InstanceID: row.InstanceID, Owner: row.Owner})
+	}
+	input := Snapshot{SnapshotID: testCase.Input.SnapshotID, ObservedAtMS: testCase.Input.ObservedAtMS, Owner: testCase.Input.Owner, Rows: rows}
+	before := append([]SnapshotRow{}, input.Rows...)
+	canonical, err := CanonicalizeSnapshot(input)
+	if testCase.Expected.Error != "" {
+		if err == nil || err.Error() != testCase.Expected.Error {
+			t.Fatalf("error=%v, want %q", err, testCase.Expected.Error)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("canonicalization rejected: %v", err)
+	}
+	if !reflect.DeepEqual(input.Rows, before) {
+		t.Fatal("canonicalization mutated input rows")
+	}
+	assertSnapshotCanonicalResult(t, canonical, input, testCase.Expected)
+}
+
+func assertSnapshotCanonicalResult(
+	t *testing.T,
+	canonical Snapshot,
+	input Snapshot,
+	expected snapshotExpectedFixture,
+) {
+	t.Helper()
+	if got := snapshotKeys(canonical.Rows); !reflect.DeepEqual(got, expected.OrderedKeys) {
+		t.Fatalf("ordered rows=%v, want %v", got, expected.OrderedKeys)
+	}
+	digest, err := SnapshotDigest(input)
+	if err != nil || digest != expected.CanonicalSHA256 {
+		t.Fatalf("digest=%q err=%v, want %q", digest, err, expected.CanonicalSHA256)
 	}
 }
 

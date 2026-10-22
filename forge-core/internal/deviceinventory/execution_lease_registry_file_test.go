@@ -178,6 +178,19 @@ func TestPersistedExecutionLeaseRegistryReleasesAndPreservesFencingHistory(t *te
 	if err != nil || !replayed || replay.ReleasedAtMS != released.ReleasedAtMS {
 		t.Fatalf("release replay=%#v replayed=%v err=%v", replay, replayed, err)
 	}
+	assertExecutionLeaseClaimAfterRelease(t, adapter)
+	if tokenCalls != 2 {
+		t.Fatalf("token calls=%d", tokenCalls)
+	}
+}
+
+// assertExecutionLeaseClaimAfterRelease verifies that a released attempt can
+// be replaced by a claim that advances the fencing epoch.
+func assertExecutionLeaseClaimAfterRelease(
+	t *testing.T,
+	adapter PersistedExecutionLeaseRegistryFileSetWriteAdapter,
+) {
+	t.Helper()
 	claimed, replayed, err := adapter.Claim(context.Background(), executionlease.ClaimRequest{
 		ConversationID: "conversation-2", RunID: "run-2", AttemptID: "attempt-2",
 		IdempotencyKey: "lease-key-00000002", RequestSHA256: executionlease.RequestDigest([]byte("claim-2")),
@@ -187,8 +200,5 @@ func TestPersistedExecutionLeaseRegistryReleasesAndPreservesFencingHistory(t *te
 	}})
 	if err != nil || replayed || claimed.Grant.Epoch != 2 {
 		t.Fatalf("claim after release=%#v replayed=%v err=%v", claimed, replayed, err)
-	}
-	if tokenCalls != 2 {
-		t.Fatalf("token calls=%d", tokenCalls)
 	}
 }

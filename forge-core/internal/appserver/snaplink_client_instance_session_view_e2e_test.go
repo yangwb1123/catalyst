@@ -26,6 +26,42 @@ func TestSnaplinkAuthenticatedClientInstanceSessionViewE2EWhenConfigured(t *test
 		t.Skip("set FORGE_CLIENT_INSTANCE_SESSION_E2E=1 for client-instance/session-view E2E")
 	}
 
+	issuer, token, authenticator := newSnaplinkObservationE2EAuthenticator(t)
+
+	owner := deviceplacement.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+	server := newClientInstanceSessionViewE2EServer(t, authenticator.Handler, owner)
+
+	body := readClientInstanceSessionViewE2E(t, server, token)
+
+	inputPath := filepath.Join(t.TempDir(), "client-instance-session-view.json")
+	if err := os.WriteFile(inputPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if executable := os.Getenv("FORGE_RUNTIME_BIN"); executable != "" {
+		runForgeRuntimeClientInstanceSessionViewCLI(t, executable, inputPath)
+		runForgeRuntimeClientInstanceSessionViewTUI(t, executable, server.URL, token, inputPath)
+		runForgeRuntimeClientInstanceSessionViewRemoteCLI(t, executable, server.URL, token)
+		runForgeRuntimeClientInstanceSessionViewRemoteTUI(t, executable, server.URL, token)
+	}
+	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
+		runForgeConsoleClientInstanceSessionViewE2EWithToken(t, server.URL, token, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant)
+	}
+
+	production := authenticator.Handler(newConversationRoutes(nil))
+	request, err := http.NewRequest(http.MethodGet, server.URL+clientInstanceSessionViewCandidatePath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	productionResponse := httptest.NewRecorder()
+	production.ServeHTTP(productionResponse, request)
+	if productionResponse.Code != http.StatusNotFound {
+		t.Fatalf("production session view route status=%d body=%q", productionResponse.Code, productionResponse.Body.String())
+	}
+}
+
+func newSnaplinkObservationE2EAuthenticator(t *testing.T) (string, string, *authn.Authenticator) {
+	t.Helper()
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
 	authenticator, err := authn.New(authn.Config{
@@ -38,8 +74,13 @@ func TestSnaplinkAuthenticatedClientInstanceSessionViewE2EWhenConfigured(t *test
 		t.Fatal(err)
 	}
 	t.Cleanup(authenticator.Close)
+	return issuer, token, authenticator
+}
 
-	owner := deviceplacement.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+func newClientInstanceSessionViewE2EServer(
+	t *testing.T, authenticate func(http.Handler) http.Handler, owner deviceplacement.Owner,
+) *httptest.Server {
+	t.Helper()
 	instances := []deviceplacement.ClientInstanceSessionViewInstance{
 		{InstanceID: "client-mobile", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "offline"},
 		{InstanceID: "client-app", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
@@ -67,9 +108,13 @@ func TestSnaplinkAuthenticatedClientInstanceSessionViewE2EWhenConfigured(t *test
 		}
 		newConversationRoutes(nil).ServeHTTP(writer, request)
 	}))
-	server := httptest.NewServer(authenticator.Handler(testRoutes))
+	server := httptest.NewServer(authenticate(testRoutes))
 	t.Cleanup(server.Close)
+	return server
+}
 
+func readClientInstanceSessionViewE2E(t *testing.T, server *httptest.Server, token string) string {
+	t.Helper()
 	response := snaplinkConversationRequest(t, server.Client(), server.URL, token,
 		http.MethodGet, clientInstanceSessionViewCandidatePath, "", "")
 	if response.StatusCode != http.StatusOK {
@@ -88,32 +133,7 @@ func TestSnaplinkAuthenticatedClientInstanceSessionViewE2EWhenConfigured(t *test
 		expected.Authority != (deviceplacement.ClientInstanceSessionViewAuthority{}) {
 		t.Fatalf("session view candidate=%#v", expected)
 	}
-
-	inputPath := filepath.Join(t.TempDir(), "client-instance-session-view.json")
-	if err := os.WriteFile(inputPath, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if executable := os.Getenv("FORGE_RUNTIME_BIN"); executable != "" {
-		runForgeRuntimeClientInstanceSessionViewCLI(t, executable, inputPath)
-		runForgeRuntimeClientInstanceSessionViewTUI(t, executable, server.URL, token, inputPath)
-		runForgeRuntimeClientInstanceSessionViewRemoteCLI(t, executable, server.URL, token)
-		runForgeRuntimeClientInstanceSessionViewRemoteTUI(t, executable, server.URL, token)
-	}
-	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
-		runForgeConsoleClientInstanceSessionViewE2EWithToken(t, server.URL, token, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant)
-	}
-
-	production := authenticator.Handler(newConversationRoutes(nil))
-	request, err := http.NewRequest(http.MethodGet, server.URL+clientInstanceSessionViewCandidatePath, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	productionResponse := httptest.NewRecorder()
-	production.ServeHTTP(productionResponse, request)
-	if productionResponse.Code != http.StatusNotFound {
-		t.Fatalf("production session view route status=%d body=%q", productionResponse.Code, productionResponse.Body.String())
-	}
+	return body
 }
 
 func runForgeRuntimeClientInstanceSessionViewCLI(t *testing.T, executable, inputPath string) {
@@ -227,26 +247,7 @@ func runForgeConsoleClientInstanceSessionViewE2EWithToken(
 	t *testing.T, apiURL, token, issuer, subject, tenant string,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for the client-instance/session-view E2E: %v", err)
-	}
+	consoleRoot, flutterExecutable := clientInstanceProjectionConsole(t, "Flutter is required for the client-instance/session-view E2E: %v")
 	input := struct {
 		APIURL      string `json:"api_url"`
 		AccessToken string `json:"access_token"`
@@ -258,15 +259,9 @@ func runForgeConsoleClientInstanceSessionViewE2EWithToken(
 	if err != nil {
 		t.Fatalf("encode Flutter session view input: %v", err)
 	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "client-instance-session-view-e2e-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private Flutter session view input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
+	inputPath, flutterHome := writeClientInstanceProjectionConsoleInput(t,
+		"client-instance-session-view-e2e-input.json", inputJSON,
+		"write private Flutter session view input: %v")
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable,

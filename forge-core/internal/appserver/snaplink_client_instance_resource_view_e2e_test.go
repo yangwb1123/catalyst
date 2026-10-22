@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceheartbeat"
 	"forgeos/forge-core/internal/deviceinventory"
 	"forgeos/forge-core/internal/deviceplacement"
@@ -28,22 +27,46 @@ func TestSnaplinkAuthenticatedClientInstanceResourceViewE2EWhenConfigured(t *tes
 		t.Skip("set FORGE_CLIENT_INSTANCE_RESOURCE_E2E=1 for client-instance/resource-view E2E")
 	}
 
-	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
-	t.Cleanup(closeSnaplink)
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		JWKSURL:          issuer + "/.well-known/jwks.json",
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		JWKSHTTPClient: ssoClient, JWKSRefreshInterval: 24 * time.Hour,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
+	issuer, token, authenticator := newSnaplinkObservationE2EAuthenticator(t)
 
 	owner := deviceinventory.SnapshotOwner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
+	server := newClientInstanceResourceViewE2EServer(t, authenticator.Handler, owner)
+
+	body := readClientInstanceResourceViewE2E(t, server, token)
+
+	resourcePath := filepath.Join(t.TempDir(), "client-instance-resource-view.json")
+	if err := os.WriteFile(resourcePath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if executable := os.Getenv("FORGE_RUNTIME_BIN"); executable != "" {
+		runForgeRuntimeClientInstanceResourceViewCLI(t, executable, resourcePath)
+		runForgeRuntimeClientInstanceResourceViewTUI(t, executable, server.URL, token, resourcePath)
+		runForgeRuntimeClientInstanceResourceViewRemoteCLI(t, executable, server.URL, token)
+		runForgeRuntimeClientInstanceResourceViewRemoteTUI(t, executable, server.URL, token)
+	}
+	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
+		runForgeConsoleClientInstanceResourceViewE2EWithToken(t, server.URL, token, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant)
+	}
+
+	production := authenticator.Handler(newConversationRoutes(nil))
+	request, err := http.NewRequest(http.MethodGet, server.URL+clientInstanceResourceViewCandidatePath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	productionResponse := httptest.NewRecorder()
+	production.ServeHTTP(productionResponse, request)
+	if productionResponse.Code != http.StatusNotFound {
+		t.Fatalf("production resource view route status=%d body=%q", productionResponse.Code, productionResponse.Body.String())
+	}
+}
+
+func newClientInstanceResourceViewE2EServer(
+	t *testing.T, authenticate func(http.Handler) http.Handler, owner deviceinventory.SnapshotOwner,
+) *httptest.Server {
+	t.Helper()
 	first := persistedInventoryReadSourceState(t, owner)
 	first.Device.ReservationState = "reserved"
 	first.Runner.Capabilities.GPUs = []deviceheartbeat.GPUCapability{
@@ -82,9 +105,13 @@ func TestSnaplinkAuthenticatedClientInstanceResourceViewE2EWhenConfigured(t *tes
 		}
 		newConversationRoutes(nil).ServeHTTP(writer, request)
 	}))
-	server := httptest.NewServer(authenticator.Handler(testRoutes))
+	server := httptest.NewServer(authenticate(testRoutes))
 	t.Cleanup(server.Close)
+	return server
+}
 
+func readClientInstanceResourceViewE2E(t *testing.T, server *httptest.Server, token string) string {
+	t.Helper()
 	response := snaplinkConversationRequest(t, server.Client(), server.URL, token,
 		http.MethodGet, clientInstanceResourceViewCandidatePath, "", "")
 	if response.StatusCode != http.StatusOK {
@@ -107,32 +134,7 @@ func TestSnaplinkAuthenticatedClientInstanceResourceViewE2EWhenConfigured(t *tes
 		expected.Devices[1].Liveness != "offline" || expected.Authority != (deviceplacement.ClientInstanceResourceViewAuthority{}) {
 		t.Fatalf("resource view candidate=%#v", expected)
 	}
-
-	resourcePath := filepath.Join(t.TempDir(), "client-instance-resource-view.json")
-	if err := os.WriteFile(resourcePath, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if executable := os.Getenv("FORGE_RUNTIME_BIN"); executable != "" {
-		runForgeRuntimeClientInstanceResourceViewCLI(t, executable, resourcePath)
-		runForgeRuntimeClientInstanceResourceViewTUI(t, executable, server.URL, token, resourcePath)
-		runForgeRuntimeClientInstanceResourceViewRemoteCLI(t, executable, server.URL, token)
-		runForgeRuntimeClientInstanceResourceViewRemoteTUI(t, executable, server.URL, token)
-	}
-	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
-		runForgeConsoleClientInstanceResourceViewE2EWithToken(t, server.URL, token, issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant)
-	}
-
-	production := authenticator.Handler(newConversationRoutes(nil))
-	request, err := http.NewRequest(http.MethodGet, server.URL+clientInstanceResourceViewCandidatePath, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	productionResponse := httptest.NewRecorder()
-	production.ServeHTTP(productionResponse, request)
-	if productionResponse.Code != http.StatusNotFound {
-		t.Fatalf("production resource view route status=%d body=%q", productionResponse.Code, productionResponse.Body.String())
-	}
+	return body
 }
 
 func runForgeRuntimeClientInstanceResourceViewCLI(t *testing.T, executable, inputPath string) {
@@ -278,26 +280,7 @@ func runForgeConsoleClientInstanceResourceViewE2EWithExpectation(
 	expectation forgeConsoleClientInstanceResourceViewExpectation,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for the client-instance/resource-view E2E: %v", err)
-	}
+	consoleRoot, flutterExecutable := clientInstanceProjectionConsole(t, "Flutter is required for the client-instance/resource-view E2E: %v")
 	input := struct {
 		APIURL      string `json:"api_url"`
 		AccessToken string `json:"access_token"`
@@ -316,15 +299,9 @@ func runForgeConsoleClientInstanceResourceViewE2EWithExpectation(
 	if err != nil {
 		t.Fatalf("encode Flutter resource view input: %v", err)
 	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "client-instance-resource-view-e2e-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private Flutter resource view input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
+	inputPath, flutterHome := writeClientInstanceProjectionConsoleInput(t,
+		"client-instance-resource-view-e2e-input.json", inputJSON,
+		"write private Flutter resource view input: %v")
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable,

@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"forgeos/forge-core/internal/deviceidentity"
@@ -86,29 +85,45 @@ func (adapter PersistedEnrollmentHeartbeatLifecycleFileSetReadAdapter) ReadState
 	if err != nil {
 		return nil, err
 	}
-	if envelope.Owner != adapter.owner {
-		return nil, ErrPersistedLifecycleRegistryOwnerMismatch
+	if err := validateLifecycleRegistryFileReadScope(envelope, adapter.owner); err != nil {
+		return nil, err
+	}
+	states, err := restoreLifecycleRegistryFileStates(envelope.States, adapter.owner)
+	if err != nil {
+		return nil, err
+	}
+	sortLifecycleRegistryStates(states)
+	return states, nil
+}
+
+// validateLifecycleRegistryFileReadScope checks the envelope owner tuple and
+// the aggregate member bound before any member is restored.
+func validateLifecycleRegistryFileReadScope(
+	envelope persistedLifecycleRegistryFileEnvelope,
+	owner deviceidentity.Owner,
+) error {
+	if envelope.Owner != owner {
+		return ErrPersistedLifecycleRegistryOwnerMismatch
 	}
 	if len(envelope.States) > maxPersistedLifecycleRegistryStates {
-		return nil, fmt.Errorf("%w: too many states", ErrPersistedLifecycleRegistryFileInvalid)
+		return fmt.Errorf("%w: too many states", ErrPersistedLifecycleRegistryFileInvalid)
 	}
+	return nil
+}
 
-	states := make([]PersistedEnrollmentHeartbeatLifecycleState, 0, len(envelope.States))
-	seenDevices := make(map[string]struct{}, len(envelope.States))
-	seenInstances := make(map[string]struct{}, len(envelope.States))
-	for index, image := range envelope.States {
-		state, restoreErr := RestorePersistedEnrollmentHeartbeatLifecycle(
-			image.Revision,
-			image.Owner,
-			image.Device,
-			image.Heartbeat,
-			image.Inventory,
-		)
-		if restoreErr != nil {
-			return nil, fmt.Errorf("%w: state %d: %v", ErrPersistedLifecycleRegistryFileInvalid, index, restoreErr)
-		}
-		if state.Owner != adapter.owner {
-			return nil, ErrPersistedLifecycleRegistryOwnerMismatch
+// restoreLifecycleRegistryFileStates restores every member and rejects any
+// duplicate device or Runner identity in the complete image.
+func restoreLifecycleRegistryFileStates(
+	images []PersistedEnrollmentHeartbeatLifecycleState,
+	owner deviceidentity.Owner,
+) ([]PersistedEnrollmentHeartbeatLifecycleState, error) {
+	states := make([]PersistedEnrollmentHeartbeatLifecycleState, 0, len(images))
+	seenDevices := make(map[string]struct{}, len(images))
+	seenInstances := make(map[string]struct{}, len(images))
+	for index, image := range images {
+		state, err := restoreLifecycleRegistryFileState(image, index, owner)
+		if err != nil {
+			return nil, err
 		}
 		deviceID := state.Device.DeviceID
 		instanceID := state.Heartbeat.Instance.InstanceID
@@ -116,19 +131,36 @@ func (adapter PersistedEnrollmentHeartbeatLifecycleFileSetReadAdapter) ReadState
 			return nil, fmt.Errorf("%w: duplicate device %q", ErrPersistedLifecycleRegistryFileInvalid, deviceID)
 		}
 		if _, exists := seenInstances[instanceID]; exists {
-			return nil, fmt.Errorf("%w: duplicate Runner instance %q", ErrPersistedLifecycleRegistryFileInvalid, state.Heartbeat.Instance.InstanceID)
+			return nil, fmt.Errorf("%w: duplicate Runner instance %q", ErrPersistedLifecycleRegistryFileInvalid, instanceID)
 		}
 		seenDevices[deviceID] = struct{}{}
 		seenInstances[instanceID] = struct{}{}
 		states = append(states, state)
 	}
-	sort.Slice(states, func(left, right int) bool {
-		if states[left].Device.DeviceID != states[right].Device.DeviceID {
-			return states[left].Device.DeviceID < states[right].Device.DeviceID
-		}
-		return states[left].Heartbeat.Instance.InstanceID < states[right].Heartbeat.Instance.InstanceID
-	})
 	return states, nil
+}
+
+// restoreLifecycleRegistryFileState restores one member and verifies that its
+// own owner tuple matches the adapter owner.
+func restoreLifecycleRegistryFileState(
+	image PersistedEnrollmentHeartbeatLifecycleState,
+	index int,
+	owner deviceidentity.Owner,
+) (PersistedEnrollmentHeartbeatLifecycleState, error) {
+	state, err := RestorePersistedEnrollmentHeartbeatLifecycle(
+		image.Revision,
+		image.Owner,
+		image.Device,
+		image.Heartbeat,
+		image.Inventory,
+	)
+	if err != nil {
+		return PersistedEnrollmentHeartbeatLifecycleState{}, fmt.Errorf("%w: state %d: %v", ErrPersistedLifecycleRegistryFileInvalid, index, err)
+	}
+	if state.Owner != owner {
+		return PersistedEnrollmentHeartbeatLifecycleState{}, ErrPersistedLifecycleRegistryOwnerMismatch
+	}
+	return state, nil
 }
 
 func readPrivatePersistedLifecycleRegistryFile(path string) ([]byte, error) {

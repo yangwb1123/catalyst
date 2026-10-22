@@ -12,7 +12,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -28,23 +27,7 @@ func TestSnaplinkAuthenticatedClientInstanceExecutionReconciliationProjectionE2E
 	owner := deviceplacement.Owner{
 		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 	}
-	localCandidate := newConversationRoutesWithInertExecutionAPIAndLocalRunnerPreview(nil, nil, nil)
-	resourceSource := &fixtureClientInstanceResourceViewSource{
-		value: clientInstanceDispatchPlanResourceView(owner),
-	}
-	resourceCandidate := newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
-		Enabled: true,
-		Source:  resourceSource,
-	})
-	handler := authenticator.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == clientInstanceResourceViewCandidatePath {
-			resourceCandidate.ServeHTTP(w, r)
-			return
-		}
-		localCandidate.ServeHTTP(w, r)
-	}))
-	server := httptest.NewServer(handler)
-	t.Cleanup(server.Close)
+	server := newClientInstanceExecutionReconciliationProjectionServer(t, authenticator.Handler, owner)
 
 	for _, client := range []struct {
 		name       string
@@ -67,7 +50,13 @@ func TestSnaplinkAuthenticatedClientInstanceExecutionReconciliationProjectionE2E
 		})
 	}
 
-	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
+	assertClientInstanceExecutionReconciliationProductionClosed(t, authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil)), identity, owner)
+}
+
+func assertClientInstanceExecutionReconciliationProductionClosed(
+	t *testing.T, production http.Handler, identity *conversationTestIdentity, owner deviceplacement.Owner,
+) {
+	t.Helper()
 	resourceRequest := httptest.NewRequest(http.MethodGet, clientInstanceResourceViewCandidatePath, nil)
 	resourceRequest.Header.Set("Authorization", "Bearer "+tokenForIndependentClient(
 		identity, "forge:devices:read", "execution-reconciliation-production-resource",
@@ -96,6 +85,30 @@ func TestSnaplinkAuthenticatedClientInstanceExecutionReconciliationProjectionE2E
 	}
 }
 
+func newClientInstanceExecutionReconciliationProjectionServer(
+	t *testing.T, authenticate func(http.Handler) http.Handler, owner deviceplacement.Owner,
+) *httptest.Server {
+	t.Helper()
+	localCandidate := newConversationRoutesWithInertExecutionAPIAndLocalRunnerPreview(nil, nil, nil)
+	resourceSource := &fixtureClientInstanceResourceViewSource{
+		value: clientInstanceDispatchPlanResourceView(owner),
+	}
+	resourceCandidate := newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
+		Enabled: true,
+		Source:  resourceSource,
+	})
+	handler := authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == clientInstanceResourceViewCandidatePath {
+			resourceCandidate.ServeHTTP(w, r)
+			return
+		}
+		localCandidate.ServeHTTP(w, r)
+	}))
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return server
+}
+
 func runForgeConsoleClientInstanceExecutionReconciliationProjectionE2E(
 	t *testing.T,
 	apiURL, token string,
@@ -103,26 +116,7 @@ func runForgeConsoleClientInstanceExecutionReconciliationProjectionE2E(
 	instanceID string,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for execution-reconciliation projection E2E: %v", err)
-	}
+	consoleRoot, flutterExecutable := clientInstanceProjectionConsole(t, "Flutter is required for execution-reconciliation projection E2E: %v")
 	inputJSON, err := json.Marshal(struct {
 		APIURL         string                `json:"api_url"`
 		AccessToken    string                `json:"access_token"`
@@ -136,15 +130,9 @@ func runForgeConsoleClientInstanceExecutionReconciliationProjectionE2E(
 	if err != nil {
 		t.Fatalf("encode Flutter execution-reconciliation projection input: %v", err)
 	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "client-instance-execution-reconciliation-projection-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private Flutter execution-reconciliation projection input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
+	inputPath, flutterHome := writeClientInstanceProjectionConsoleInput(t,
+		"client-instance-execution-reconciliation-projection-input.json", inputJSON,
+		"write private Flutter execution-reconciliation projection input: %v")
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable,
