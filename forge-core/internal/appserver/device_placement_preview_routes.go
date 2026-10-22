@@ -97,95 +97,111 @@ func (routes authenticatedSessionRoutes) ServeHTTP(w http.ResponseWriter, r *htt
 		routes.placement.ServeHTTP(w, r)
 		return
 	}
+	if routes.serveCandidateDeviceObservations(w, r) || routes.serveCandidateRunnerPreviews(w, r) ||
+		routes.serveCandidateRunProjections(w, r) {
+		return
+	}
+	routes.conversations.ServeHTTP(w, r)
+}
+
+func (routes authenticatedSessionRoutes) serveCandidateDeviceObservations(w http.ResponseWriter, r *http.Request) bool {
 	if _, _, ok := sessionDeviceObservationPathIDs(r.URL.EscapedPath()); ok {
 		routes.deviceObservation.ServeHTTP(w, r)
-		return
+		return true
 	}
 	if _, _, ok := sessionRunnerReceiptObservationPathIDs(r.URL.EscapedPath()); ok {
 		routes.sessionRunnerReceipt.ServeHTTP(w, r)
-		return
+		return true
 	}
 	if _, _, ok := sessionRunnerReceiptHistoryPathIDs(r.URL.EscapedPath()); ok {
 		if routes.sessionRunnerReceiptHistory == nil {
 			writeJSON(w, r, http.StatusNotFound, notFoundBody)
-			return
+			return true
 		}
 		routes.sessionRunnerReceiptHistory.ServeHTTP(w, r)
-		return
+		return true
 	}
 	if _, _, ok := sessionRunnerReconciliationProjectionPathIDs(r.URL.EscapedPath()); ok {
 		if routes.sessionRunnerReconciliation == nil {
 			writeJSON(w, r, http.StatusNotFound, notFoundBody)
-			return
+			return true
 		}
 		routes.sessionRunnerReconciliation.ServeHTTP(w, r)
-		return
+		return true
 	}
+	return false
+}
+
+func (routes authenticatedSessionRoutes) serveCandidateRunnerPreviews(w http.ResponseWriter, r *http.Request) bool {
 	if _, _, ok := localRunnerPreviewPathIDs(r.URL.EscapedPath()); ok {
 		if routes.localRunnerPreview == nil {
 			writeJSON(w, r, http.StatusNotFound, notFoundBody)
-			return
+			return true
 		}
 		routes.localRunnerPreview.ServeHTTP(w, r)
-		return
+		return true
 	}
 	if _, _, ok := runAttemptLeaseDispatchPreflightPathIDs(r.URL.EscapedPath()); ok {
 		if routes.runAttemptLeaseDispatchPreflight == nil {
 			writeJSON(w, r, http.StatusNotFound, notFoundBody)
-			return
+			return true
 		}
 		routes.runAttemptLeaseDispatchPreflight.ServeHTTP(w, r)
-		return
+		return true
 	}
 	if _, _, ok := runnerDispatchPlanPreviewPathIDs(r.URL.EscapedPath()); ok {
 		if routes.runnerDispatchPlanPreview == nil {
 			writeJSON(w, r, http.StatusNotFound, notFoundBody)
-			return
+			return true
 		}
 		routes.runnerDispatchPlanPreview.ServeHTTP(w, r)
-		return
+		return true
 	}
 	if _, _, ok := runnerExecutionIntentPreviewPathIDs(r.URL.EscapedPath()); ok {
 		if routes.runnerExecutionIntentPreview == nil {
 			writeJSON(w, r, http.StatusNotFound, notFoundBody)
-			return
+			return true
 		}
 		routes.runnerExecutionIntentPreview.ServeHTTP(w, r)
-		return
+		return true
 	}
 	if _, _, ok := runnerDispatchAdmissionPathIDs(r.URL.EscapedPath()); ok {
 		if routes.runnerDispatchAdmission == nil {
 			writeJSON(w, r, http.StatusNotFound, notFoundBody)
-			return
+			return true
 		}
 		routes.runnerDispatchAdmission.ServeHTTP(w, r)
-		return
+		return true
 	}
+	return false
+}
+
+func (routes authenticatedSessionRoutes) serveCandidateRunProjections(w http.ResponseWriter, r *http.Request) bool {
 	if _, _, ok := conversationRunObservedIDs(r.URL.EscapedPath()); ok {
 		if routes.runObserved == nil {
 			writeJSON(w, r, http.StatusNotFound, notFoundBody)
-			return
+			return true
 		}
 		routes.runObserved.ServeHTTP(w, r)
-		return
+		return true
 	}
 	if _, _, ok := runExecutionEvidencePreviewPathIDs(r.URL.EscapedPath()); ok {
 		if routes.runExecutionEvidence == nil {
 			writeJSON(w, r, http.StatusNotFound, notFoundBody)
-			return
+			return true
 		}
 		routes.runExecutionEvidence.ServeHTTP(w, r)
-		return
+		return true
 	}
 	if _, _, ok := executionReconciliationPreviewPathIDs(r.URL.EscapedPath()); ok {
 		if routes.executionReconciliation == nil {
 			writeJSON(w, r, http.StatusNotFound, notFoundBody)
-			return
+			return true
 		}
 		routes.executionReconciliation.ServeHTTP(w, r)
-		return
+		return true
 	}
-	routes.conversations.ServeHTTP(w, r)
+	return false
 }
 
 func newAuthenticatedSessionRoutes(client *runtimebridge.Client, profiles *executionprofile.Catalog) http.Handler {

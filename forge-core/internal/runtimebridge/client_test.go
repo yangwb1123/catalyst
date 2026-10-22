@@ -218,6 +218,14 @@ func TestOwnedAggregateVersionsUseSafeIntegerBoundary(t *testing.T) {
 		ID: "conversation-1", Scope: model.ConversationScope{Kind: "global"}, Title: "Shared",
 		CreatedAtMS: 1, UpdatedAtMS: 1,
 	}
+	assertOwnedConversationAggregateBoundary(t, conversation)
+	assertOwnedWriteAggregateBoundary(t, conversation)
+}
+
+// assertOwnedConversationAggregateBoundary pins the page and detail validators to
+// the JSON-safe integer ceiling on the Conversation aggregate version.
+func assertOwnedConversationAggregateBoundary(t *testing.T, conversation model.Conversation) {
+	t.Helper()
 	pageData := []byte(fmt.Sprintf(`{"conversations":[{"conversation":{"id":"conversation-1","scope":{"kind":"global"},"title":"Shared","created_at_ms":1,"updated_at_ms":1},"aggregate_version":%d}],"has_more":false}`, maxSafeJSONInteger))
 	page := model.OwnedConversationPage{Conversations: []model.OwnedConversationEntry{{
 		Conversation: conversation, AggregateVersion: maxSafeJSONInteger,
@@ -240,7 +248,12 @@ func TestOwnedAggregateVersionsUseSafeIntegerBoundary(t *testing.T) {
 	if validOwnedConversationEntry(unsafePage, entry) {
 		t.Fatal("Conversation detail aggregate above JSON-safe integer accepted")
 	}
+}
 
+// assertOwnedWriteAggregateBoundary pins the Prompt-append and import validators
+// to the JSON-safe integer ceiling on the returned aggregate version.
+func assertOwnedWriteAggregateBoundary(t *testing.T, conversation model.Conversation) {
+	t.Helper()
 	appendData := []byte(fmt.Sprintf(`{"prompt":{"id":"prompt-1","conversation_id":"conversation-1","role":"user","content":"ship it","created_at_ms":1},"aggregate_version":%d,"replayed":false}`, maxSafeJSONInteger))
 	appendResult := ownedPromptAppendResult{Prompt: model.ConversationPrompt{
 		ID: "prompt-1", ConversationID: "conversation-1", Role: "user", Content: "ship it", CreatedAtMS: 1,

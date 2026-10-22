@@ -125,9 +125,7 @@ func validOwnedRunPage(
 	}
 	seenRunIDs := make(map[string]struct{}, len(page.Runs))
 	for index, run := range page.Runs {
-		if requireObjectFieldSet(rawRuns[index], "run_id", "prompt_id", "created_at_ms", "latest_sequence", "status") != nil ||
-			!validEntityID(run.RunID) || !validEntityID(run.PromptID) || run.CreatedAtMS > maxSafeJSONInteger ||
-			run.LatestSequence == 0 || run.LatestSequence > maxSafeJSONInteger || !validOwnedRunStatus(run.Status) {
+		if !validOwnedRunPageEntry(rawRuns[index], run, before) {
 			return false
 		}
 		if _, exists := seenRunIDs[run.RunID]; exists {
@@ -135,9 +133,6 @@ func validOwnedRunPage(
 		}
 		seenRunIDs[run.RunID] = struct{}{}
 		if index > 0 && !newerRun(page.Runs[index-1], run) {
-			return false
-		}
-		if before != nil && !olderThanRunCursor(run, *before) {
 			return false
 		}
 	}
@@ -153,6 +148,21 @@ func validOwnedRunPage(
 			page.NextCursor.CreatedAtMS <= maxSafeJSONInteger && validEntityID(page.NextCursor.RunID)
 	}
 	return page.NextCursor == nil
+}
+
+// validOwnedRunPageEntry requires one Run summary to carry the closed field set,
+// JSON-safe integers, and a position inside an optional before-cursor window.
+func validOwnedRunPageEntry(
+	raw json.RawMessage,
+	run runmodel.OwnedRunSummary,
+	before *runmodel.OwnedRunPageCursor,
+) bool {
+	if requireObjectFieldSet(raw, "run_id", "prompt_id", "created_at_ms", "latest_sequence", "status") != nil ||
+		!validEntityID(run.RunID) || !validEntityID(run.PromptID) || run.CreatedAtMS > maxSafeJSONInteger ||
+		run.LatestSequence == 0 || run.LatestSequence > maxSafeJSONInteger || !validOwnedRunStatus(run.Status) {
+		return false
+	}
+	return before == nil || olderThanRunCursor(run, *before)
 }
 
 func validOwnedRunTimelinePage(

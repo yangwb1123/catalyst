@@ -41,32 +41,60 @@ func assertRustOwnedConversationRoundTrip(t *testing.T, client *Client) {
 		t.Fatalf("owned Conversation detail = %#v, error %v", detail, err)
 	}
 
+	prompt := assertOwnedPromptAppendRoundTrip(t, client, owner, conversation.ID, requestID, aggregateVersion)
+	assertForeignOwnerCannotReadConversation(t, client, owner, conversation.ID)
+	history, err := client.OwnedConversationPrompts(context.Background(), owner, conversation.ID, nil, 8)
+	if err != nil || len(history.Prompts) != 1 || history.Prompts[0].ID != prompt.ID {
+		t.Fatalf("owner Prompt page = %#v, error %v", history, err)
+	}
+}
+
+// assertOwnedPromptAppendRoundTrip writes one Prompt, replays the same
+// idempotency key, and requires a stale write to conflict. It returns the
+// stored Prompt so the caller can bind it to the owner-visible page.
+func assertOwnedPromptAppendRoundTrip(
+	t *testing.T,
+	client *Client,
+	owner model.Owner,
+	conversationID string,
+	requestID string,
+	aggregateVersion uint64,
+) model.ConversationPrompt {
+	t.Helper()
 	content, idempotencyKey := "persist one user Prompt", "prompt-"+requestID
 	prompt, nextVersion, replayed, err := client.AppendOwnedPrompt(context.Background(), owner,
-		conversation.ID, content, idempotencyKey, aggregateVersion)
+		conversationID, content, idempotencyKey, aggregateVersion)
 	if err != nil || replayed || nextVersion != aggregateVersion+1 {
 		t.Fatalf("owned Prompt append = %#v version=%d replayed=%v err=%v", prompt, nextVersion, replayed, err)
 	}
 	retry, retryVersion, replayed, err := client.AppendOwnedPrompt(context.Background(), owner,
-		conversation.ID, content, idempotencyKey, aggregateVersion)
+		conversationID, content, idempotencyKey, aggregateVersion)
 	if err != nil || !replayed || retry.ID != prompt.ID || retryVersion != nextVersion {
 		t.Fatalf("owned Prompt retry = %#v version=%d replayed=%v err=%v", retry, retryVersion, replayed, err)
 	}
 	if _, _, _, err := client.AppendOwnedPrompt(context.Background(), owner,
-		conversation.ID, "stale write", "stale-"+requestID, aggregateVersion); err == nil || err.(*Error).Code != "conflict" {
+		conversationID, "stale write", "stale-"+requestID, aggregateVersion); err == nil || err.(*Error).Code != "conflict" {
 		t.Fatalf("stale owned Prompt write was not a conflict: %v", err)
 	}
+	return prompt
+}
+
+// assertForeignOwnerCannotReadConversation requires another tenant to be denied
+// both the Conversation detail and its Prompt page.
+func assertForeignOwnerCannotReadConversation(
+	t *testing.T,
+	client *Client,
+	owner model.Owner,
+	conversationID string,
+) {
+	t.Helper()
 	foreign := owner
 	foreign.TenantID = "tenant-other"
-	if _, err := client.GetOwnedConversation(context.Background(), foreign, conversation.ID); err == nil || err.(*Error).Code != "not_found" {
+	if _, err := client.GetOwnedConversation(context.Background(), foreign, conversationID); err == nil || err.(*Error).Code != "not_found" {
 		t.Fatalf("foreign owner could read Conversation detail: %v", err)
 	}
-	if _, err := client.OwnedConversationPrompts(context.Background(), foreign, conversation.ID, nil, 8); err == nil || err.(*Error).Code != "not_found" {
+	if _, err := client.OwnedConversationPrompts(context.Background(), foreign, conversationID, nil, 8); err == nil || err.(*Error).Code != "not_found" {
 		t.Fatalf("foreign owner could read Prompt page: %v", err)
-	}
-	history, err := client.OwnedConversationPrompts(context.Background(), owner, conversation.ID, nil, 8)
-	if err != nil || len(history.Prompts) != 1 || history.Prompts[0].ID != prompt.ID {
-		t.Fatalf("owner Prompt page = %#v, error %v", history, err)
 	}
 }
 

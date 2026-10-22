@@ -9,6 +9,7 @@ import (
 	"forgeos/forge-core/internal/deviceheartbeat"
 	"forgeos/forge-core/internal/deviceidentity"
 	"forgeos/forge-core/internal/deviceinventory"
+	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // lifecycleHeartbeatCandidatePath is an injected, candidate-only heartbeat
@@ -110,6 +111,12 @@ func (handler lifecycleHeartbeatCandidateHandler) ServeHTTP(w http.ResponseWrite
 		writeConversationBackendUnavailable(w, r)
 		return
 	}
+	handler.commitHeartbeat(w, r, request, owner)
+}
+
+func (handler lifecycleHeartbeatCandidateHandler) commitHeartbeat(
+	w http.ResponseWriter, r *http.Request, request lifecycleHeartbeatCandidateRequest, owner model.Owner,
+) {
 	nowMS, err := handler.config.Now(r.Context())
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -125,11 +132,26 @@ func (handler lifecycleHeartbeatCandidateHandler) ServeHTTP(w http.ResponseWrite
 		return
 	}
 	ownerValue := deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
+	current, input := lifecycleHeartbeatCandidateCommitInput(snapshot, request, ownerValue, nowMS, handler.config.StaleAfterMS)
+	next, result, err := deviceinventory.CommitPersistedEnrollmentHeartbeatLifecycleRegistry(
+		current, ownerValue, request.ExpectedDeviceRevision, input,
+	)
+	if err != nil {
+		writeLifecycleHeartbeatCandidateError(w, r, err)
+		return
+	}
+	handler.publishHeartbeat(w, r, owner, snapshot, next, result, request.Device.DeviceID)
+}
+
+func lifecycleHeartbeatCandidateCommitInput(
+	snapshot deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+	request lifecycleHeartbeatCandidateRequest, owner deviceidentity.Owner, nowMS, staleAfterMS uint64,
+) (*deviceinventory.PersistedEnrollmentHeartbeatLifecycleRegistryState, deviceinventory.EnrollmentHeartbeatLifecycleInput) {
 	var current *deviceinventory.PersistedEnrollmentHeartbeatLifecycleRegistryState
 	cordonState, reservationState := "clear", "none"
 	if snapshot.Present() {
 		value := deviceinventory.PersistedEnrollmentHeartbeatLifecycleRegistryState{
-			Owner:  ownerValue,
+			Owner:  owner,
 			States: snapshot.States(),
 		}
 		current = &value
@@ -141,8 +163,8 @@ func (handler lifecycleHeartbeatCandidateHandler) ServeHTTP(w http.ResponseWrite
 			}
 		}
 	}
-	input := deviceinventory.EnrollmentHeartbeatLifecycleInput{
-		Owner:                     ownerValue,
+	return current, deviceinventory.EnrollmentHeartbeatLifecycleInput{
+		Owner:                     owner,
 		Device:                    request.Device,
 		Challenge:                 request.Challenge,
 		Proof:                     request.Proof,
@@ -154,15 +176,16 @@ func (handler lifecycleHeartbeatCandidateHandler) ServeHTTP(w http.ResponseWrite
 		LeaseTTLMS:                request.LeaseTTLMS,
 		IdentityNowMS:             nowMS,
 		EvaluatedAtMS:             nowMS,
-		StaleAfterMS:              handler.config.StaleAfterMS,
+		StaleAfterMS:              staleAfterMS,
 	}
-	next, result, err := deviceinventory.CommitPersistedEnrollmentHeartbeatLifecycleRegistry(
-		current, ownerValue, request.ExpectedDeviceRevision, input,
-	)
-	if err != nil {
-		writeLifecycleHeartbeatCandidateError(w, r, err)
-		return
-	}
+}
+
+func (handler lifecycleHeartbeatCandidateHandler) publishHeartbeat(
+	w http.ResponseWriter, r *http.Request, owner model.Owner,
+	snapshot deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+	next deviceinventory.PersistedEnrollmentHeartbeatLifecycleRegistryState,
+	result deviceinventory.EnrollmentHeartbeatLifecycleResult, deviceID string,
+) {
 	published, err := handler.store.ReplaceStatesIfUnchanged(r.Context(), owner, snapshot, next.States)
 	if err != nil {
 		writeLifecycleHeartbeatCandidateError(w, r, err)
@@ -174,8 +197,8 @@ func (handler lifecycleHeartbeatCandidateHandler) ServeHTTP(w http.ResponseWrite
 	}
 	response := lifecycleHeartbeatCandidateResponse{
 		SchemaVersion:      deviceinventory.EnrollmentHeartbeatLifecycleSchemaVersion,
-		Owner:              ownerValue,
-		DeviceID:           request.Device.DeviceID,
+		Owner:              deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		DeviceID:           deviceID,
 		Revision:           result.Inventory.Revision,
 		Heartbeat:          result.Heartbeat,
 		Inventory:          result.Inventory,

@@ -55,6 +55,14 @@ func TestPersistedLifecycleRegistryPlacementPreviewContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("evaluate registry placement preview: %v", err)
 	}
+	assertRegistryPlacementContractEvaluation(t, evaluation, owner)
+	assertRegistryPlacementContractWire(t, requirements, evaluation)
+}
+
+func assertRegistryPlacementContractEvaluation(
+	t *testing.T, evaluation deviceplacement.PersistedInventoryPlacementV2Evaluation, owner deviceidentity.Owner,
+) {
+	t.Helper()
 	if evaluation.SchemaVersion != deviceplacement.PersistedInventoryPlacementV2SchemaVersion ||
 		evaluation.EvaluationMode != deviceplacement.PersistedInventoryPlacementV2EvaluationMode ||
 		evaluation.SourceSchemaVersion != deviceplacement.SessionDeviceObservationInventoryV2SchemaVersion ||
@@ -77,7 +85,12 @@ func TestPersistedLifecycleRegistryPlacementPreviewContract(t *testing.T) {
 			t.Fatalf("registry placement preview decision=%#v", decision)
 		}
 	}
+}
 
+func assertRegistryPlacementContractWire(
+	t *testing.T, requirements deviceplacement.Requirements, evaluation deviceplacement.PersistedInventoryPlacementV2Evaluation,
+) {
+	t.Helper()
 	// The HTTP request is intentionally one exact object. Owner and
 	// observation time come from authentication/server clock, so neither can
 	// be supplied by a caller or accidentally become part of the write path.

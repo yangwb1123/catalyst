@@ -125,6 +125,15 @@ func TestPendingRunIntentRequestValidationAndErrorCodeRetention(t *testing.T) {
 }
 
 func TestPendingRunIntentJSONSafeCeilingAndNextInteger(t *testing.T) {
+	assertPendingRunIntentReceiptCeiling(t)
+	assertPendingRunIntentPageCeiling(t)
+	assertPendingRunIntentTimelineCeiling(t)
+}
+
+// assertPendingRunIntentReceiptCeiling requires a receipt at the JSON-safe integer
+// ceiling to decode, and rejects the next integer in any integer field.
+func assertPendingRunIntentReceiptCeiling(t *testing.T) {
+	t.Helper()
 	validReceipt := fmt.Sprintf(`{"prompt":{"id":"prompt-1","conversation_id":"conversation-1","role":"user","content":"do work","created_at_ms":%d},"intent":{"intent_id":"intent-1","conversation_id":"conversation-1","prompt_id":"prompt-1","project_id":"project-1","profile_id":"profile-1","submitted_at_ms":%d,"aggregate_version":%d,"latest_sequence":1,"status":"pending"},"initial_event":{"event_id":"event-1","seq":1,"emitted_at_ms":%d,"type":"submitted"},"replayed":false}`,
 		maxSafeJSONInteger, maxSafeJSONInteger, maxSafeJSONInteger, maxSafeJSONInteger)
 	var receipt intentmodel.PendingRunIntentSubmissionResult
@@ -145,7 +154,12 @@ func TestPendingRunIntentJSONSafeCeilingAndNextInteger(t *testing.T) {
 			t.Fatalf("pending intent receipt accepted unsafe %s", field)
 		}
 	}
+}
 
+// assertPendingRunIntentPageCeiling does the same for the pending-intent page and
+// its echoed next cursor.
+func assertPendingRunIntentPageCeiling(t *testing.T) {
+	t.Helper()
 	validPage := fmt.Sprintf(`{"conversation_id":"conversation-1","intents":[{"intent_id":"intent-1","conversation_id":"conversation-1","prompt_id":"prompt-1","project_id":"project-1","profile_id":"profile-1","submitted_at_ms":%d,"aggregate_version":%d,"latest_sequence":1,"status":"pending"}],"next_cursor":{"submitted_at_ms":%d,"intent_id":"intent-1"},"has_more":true}`,
 		maxSafeJSONInteger, maxSafeJSONInteger, maxSafeJSONInteger)
 	var page intentmodel.OwnedPendingRunIntentPage
@@ -164,7 +178,12 @@ func TestPendingRunIntentJSONSafeCeilingAndNextInteger(t *testing.T) {
 			t.Fatalf("pending intent page accepted unsafe %s", field)
 		}
 	}
+}
 
+// assertPendingRunIntentTimelineCeiling does the same for the resumed timeline
+// cursor, whose after_sequence must stay JSON-safe.
+func assertPendingRunIntentTimelineCeiling(t *testing.T) {
+	t.Helper()
 	validTimeline := fmt.Sprintf(`{"conversation_id":"conversation-1","intent_id":"intent-1","after_sequence":%d,"scanned_through_sequence":%d,"has_more":false,"events":[]}`,
 		maxSafeJSONInteger, maxSafeJSONInteger)
 	var timeline intentmodel.OwnedPendingRunIntentTimelinePage

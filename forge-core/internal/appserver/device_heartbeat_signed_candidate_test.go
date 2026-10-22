@@ -29,10 +29,53 @@ func TestLifecycleSignedHeartbeatCandidateVerifiesProofAndBindsHeartbeat(t *test
 	keyDigest := sha256.Sum256(publicKey)
 	keyDigestText := hex.EncodeToString(keyDigest[:])
 	registryPath := filepath.Join(t.TempDir(), "lifecycle-registry.json")
+	config := signedHeartbeatCandidateTestConfig(t, registryPath)
+	handler := authenticator.Handler(newLifecycleRegistryCandidateRoutes(config))
+	heartbeat, heartbeatDigest := seedSignedHeartbeatCandidateDevices(t, handler, identity, owner, keyDigestText)
+	proof, challenge := issueSignedHeartbeatCandidateProof(t, handler, identity, owner, publicKey, privateKey, heartbeat, heartbeatDigest)
+	body := signedHeartbeatCandidateBody(t, proof, challenge, heartbeat, heartbeatDigest, 1)
+
+	badProof := proof
+	badProof.SignatureBase64URL = base64.RawURLEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
+	bad := requestConversationAPI(t, handler, identity, http.MethodPost,
+		lifecycleSignedHeartbeatCandidatePath, lifecycleSignedHeartbeatCandidateScope,
+		"application/json", "", signedHeartbeatCandidateBody(t, badProof, challenge, heartbeat, heartbeatDigest, 1))
+	if bad.Code != http.StatusForbidden || !strings.Contains(bad.Body.String(), `"code":"device_identity_rejected"`) {
+		t.Fatalf("bad signature status=%d body=%q", bad.Code, bad.Body.String())
+	}
+
+	accepted := requestConversationAPI(t, handler, identity, http.MethodPost,
+		lifecycleSignedHeartbeatCandidatePath, lifecycleSignedHeartbeatCandidateScope,
+		"application/json", "", body)
+	if accepted.Code != http.StatusOK {
+		t.Fatalf("signed heartbeat status=%d body=%q", accepted.Code, accepted.Body.String())
+	}
+	var response lifecycleSignedHeartbeatCandidateResponse
+	if err := json.Unmarshal(accepted.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Revision != 2 || response.Heartbeat.Instance.HeartbeatSequence != 2 ||
+		!response.ProofVerified || !response.PreviewOnly || !response.CandidatePublished ||
+		response.Authority != (deviceinventory.LifecycleAuthority{}) {
+		t.Fatalf("unexpected signed heartbeat response=%#v", response)
+	}
+	registry := requestConversationAPI(t, handler, identity, http.MethodGet,
+		lifecycleRegistryCandidatePath, lifecycleRegistryCandidateReadScope, "", "", "")
+	if registry.Code != http.StatusOK || !strings.Contains(registry.Body.String(), `"device_id":"device-b"`) {
+		t.Fatalf("signed heartbeat dropped another device status=%d body=%q", registry.Code, registry.Body.String())
+	}
+
+	assertSignedHeartbeatCandidateReplaysRejected(t, handler, identity, body, proof, challenge, heartbeat, heartbeatDigest)
+	assertSignedHeartbeatCandidateChallengeConsumed(t, registryPath, owner)
+	assertSignedHeartbeatCandidateTamperingRejected(t, handler, identity, body)
+}
+
+func signedHeartbeatCandidateTestConfig(t *testing.T, registryPath string) *lifecycleRegistryCandidateConfig {
+	t.Helper()
 	if err := statefs.EnsurePrivateDir(filepath.Dir(registryPath)); err != nil {
 		t.Fatal(err)
 	}
-	config := &lifecycleRegistryCandidateConfig{
+	return &lifecycleRegistryCandidateConfig{
 		Enabled: true,
 		Store:   newPersistedLifecycleRegistryCandidateStore(registryPath),
 		Heartbeat: &lifecycleHeartbeatCandidateConfig{
@@ -43,7 +86,12 @@ func TestLifecycleSignedHeartbeatCandidateVerifiesProofAndBindsHeartbeat(t *test
 		},
 		Challenge: &lifecycleChallengeCandidateConfig{Enabled: true},
 	}
-	handler := authenticator.Handler(newLifecycleRegistryCandidateRoutes(config))
+}
+
+func seedSignedHeartbeatCandidateDevices(
+	t *testing.T, handler http.Handler, identity *conversationTestIdentity, owner deviceidentity.Owner, keyDigestText string,
+) (deviceheartbeat.Heartbeat, string) {
+	t.Helper()
 	seedBody := lifecycleHeartbeatCandidateBody(t, identity.issuer, owner.Subject, owner.TenantID, 1, 1, 0)
 	seedBody = replaceHeartbeatSeedKeyDigest(t, seedBody, keyDigestText)
 	seed := requestConversationAPI(t, handler, identity, http.MethodPost,
@@ -77,6 +125,15 @@ func TestLifecycleSignedHeartbeatCandidateVerifiesProofAndBindsHeartbeat(t *test
 	if err != nil {
 		t.Fatalf("heartbeat digest: %v", err)
 	}
+	return heartbeat, heartbeatDigest
+}
+
+func issueSignedHeartbeatCandidateProof(
+	t *testing.T, handler http.Handler, identity *conversationTestIdentity, owner deviceidentity.Owner,
+	publicKey ed25519.PublicKey, privateKey ed25519.PrivateKey,
+	heartbeat deviceheartbeat.Heartbeat, heartbeatDigest string,
+) (deviceidentity.SignedProof, deviceidentity.Challenge) {
+	t.Helper()
 	challengeRequest, err := json.Marshal(map[string]any{
 		"device_id": heartbeat.DeviceID, "heartbeat_sha256": heartbeatDigest,
 		"ttl_ms": 60_000, "expected_device_revision": 1,
@@ -106,38 +163,14 @@ func TestLifecycleSignedHeartbeatCandidateVerifiesProofAndBindsHeartbeat(t *test
 		t.Fatal(err)
 	}
 	proof.SignatureBase64URL = base64.RawURLEncoding.EncodeToString(ed25519.Sign(privateKey, signingBytes))
-	body := signedHeartbeatCandidateBody(t, proof, challenge, heartbeat, heartbeatDigest, 1)
+	return proof, challenge
+}
 
-	badProof := proof
-	badProof.SignatureBase64URL = base64.RawURLEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
-	bad := requestConversationAPI(t, handler, identity, http.MethodPost,
-		lifecycleSignedHeartbeatCandidatePath, lifecycleSignedHeartbeatCandidateScope,
-		"application/json", "", signedHeartbeatCandidateBody(t, badProof, challenge, heartbeat, heartbeatDigest, 1))
-	if bad.Code != http.StatusForbidden || !strings.Contains(bad.Body.String(), `"code":"device_identity_rejected"`) {
-		t.Fatalf("bad signature status=%d body=%q", bad.Code, bad.Body.String())
-	}
-
-	accepted := requestConversationAPI(t, handler, identity, http.MethodPost,
-		lifecycleSignedHeartbeatCandidatePath, lifecycleSignedHeartbeatCandidateScope,
-		"application/json", "", body)
-	if accepted.Code != http.StatusOK {
-		t.Fatalf("signed heartbeat status=%d body=%q", accepted.Code, accepted.Body.String())
-	}
-	var response lifecycleSignedHeartbeatCandidateResponse
-	if err := json.Unmarshal(accepted.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
-	if response.Revision != 2 || response.Heartbeat.Instance.HeartbeatSequence != 2 ||
-		!response.ProofVerified || !response.PreviewOnly || !response.CandidatePublished ||
-		response.Authority != (deviceinventory.LifecycleAuthority{}) {
-		t.Fatalf("unexpected signed heartbeat response=%#v", response)
-	}
-	registry := requestConversationAPI(t, handler, identity, http.MethodGet,
-		lifecycleRegistryCandidatePath, lifecycleRegistryCandidateReadScope, "", "", "")
-	if registry.Code != http.StatusOK || !strings.Contains(registry.Body.String(), `"device_id":"device-b"`) {
-		t.Fatalf("signed heartbeat dropped another device status=%d body=%q", registry.Code, registry.Body.String())
-	}
-
+func assertSignedHeartbeatCandidateReplaysRejected(
+	t *testing.T, handler http.Handler, identity *conversationTestIdentity, body string,
+	proof deviceidentity.SignedProof, challenge deviceidentity.Challenge, heartbeat deviceheartbeat.Heartbeat, heartbeatDigest string,
+) {
+	t.Helper()
 	replay := requestConversationAPI(t, handler, identity, http.MethodPost,
 		lifecycleSignedHeartbeatCandidatePath, lifecycleSignedHeartbeatCandidateScope,
 		"application/json", "", body)
@@ -151,6 +184,10 @@ func TestLifecycleSignedHeartbeatCandidateVerifiesProofAndBindsHeartbeat(t *test
 	if consumedReplay.Code != http.StatusForbidden || !strings.Contains(consumedReplay.Body.String(), `"code":"device_identity_rejected"`) {
 		t.Fatalf("consumed challenge replay status=%d body=%q", consumedReplay.Code, consumedReplay.Body.String())
 	}
+}
+
+func assertSignedHeartbeatCandidateChallengeConsumed(t *testing.T, registryPath string, owner deviceidentity.Owner) {
+	t.Helper()
 	stored, err := newPersistedLifecycleRegistryCandidateStore(registryPath).ReadSnapshot(context.Background(), model.Owner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	})
@@ -162,7 +199,10 @@ func TestLifecycleSignedHeartbeatCandidateVerifiesProofAndBindsHeartbeat(t *test
 			t.Fatalf("signed heartbeat did not persist consumed challenge: %#v", state.ChallengeCandidate)
 		}
 	}
+}
 
+func assertSignedHeartbeatCandidateTamperingRejected(t *testing.T, handler http.Handler, identity *conversationTestIdentity, body string) {
+	t.Helper()
 	var tampered map[string]any
 	if err := json.Unmarshal([]byte(body), &tampered); err != nil {
 		t.Fatal(err)

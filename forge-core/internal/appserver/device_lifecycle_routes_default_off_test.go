@@ -19,9 +19,27 @@ func TestLifecycleCandidatesRemainUnregisteredOnSessionCoordinator(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tests := []struct {
-		name, method, target, contentType, body string
-	}{
+	for _, test := range defaultOffLifecycleCandidateRoutes() {
+		t.Run(test.name, func(t *testing.T) {
+			response := requestConversationAPI(
+				t, routes, identity, test.method, test.target,
+				"forge:conversations:read forge:conversations:write forge:devices:lifecycle:read forge:devices:lifecycle:write forge:devices:lifecycle:heartbeat forge:devices:lifecycle:heartbeat:signed forge:devices:lifecycle:challenge forge:devices:lifecycle:approval forge:devices:lifecycle:credential",
+				test.contentType, "default-off-"+test.name, test.body,
+			)
+			if response.Code != http.StatusNotFound || response.Body.String() != string(notFoundBody) {
+				t.Fatalf("lifecycle candidate route status=%d body=%q", response.Code, response.Body.String())
+			}
+			assertContractHeaders(t, response.Header(), len(notFoundBody), "")
+		})
+	}
+}
+
+type defaultOffLifecycleCandidateRoute struct {
+	name, method, target, contentType, body string
+}
+
+func defaultOffLifecycleCandidateRoutes() []defaultOffLifecycleCandidateRoute {
+	return []defaultOffLifecycleCandidateRoute{
 		{
 			name: "lifecycle registry read", method: http.MethodGet,
 			target: lifecycleRegistryCandidatePath,
@@ -56,18 +74,5 @@ func TestLifecycleCandidatesRemainUnregisteredOnSessionCoordinator(t *testing.T)
 			target: lifecycleCredentialCandidatePath, contentType: "application/json",
 			body: `{}`,
 		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			response := requestConversationAPI(
-				t, routes, identity, test.method, test.target,
-				"forge:conversations:read forge:conversations:write forge:devices:lifecycle:read forge:devices:lifecycle:write forge:devices:lifecycle:heartbeat forge:devices:lifecycle:heartbeat:signed forge:devices:lifecycle:challenge forge:devices:lifecycle:approval forge:devices:lifecycle:credential",
-				test.contentType, "default-off-"+test.name, test.body,
-			)
-			if response.Code != http.StatusNotFound || response.Body.String() != string(notFoundBody) {
-				t.Fatalf("lifecycle candidate route status=%d body=%q", response.Code, response.Body.String())
-			}
-			assertContractHeaders(t, response.Header(), len(notFoundBody), "")
-		})
 	}
 }

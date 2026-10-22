@@ -104,22 +104,7 @@ func TestDevicePlacementRegistryCandidateStrictBoundaryAndOwnerIsolation(t *test
 		},
 	}))
 	valid := registryPlacementRequirementsBody(t)
-	for _, test := range []struct {
-		name   string
-		method string
-		path   string
-		scope  string
-		body   string
-		want   int
-	}{
-		{name: "unknown-root", method: http.MethodPost, path: devicePlacementRegistryCandidatePath, scope: devicePlacementRegistryCandidateScope, body: `{"requirements":{},"unexpected":true}`, want: http.StatusBadRequest},
-		{name: "duplicate-root", method: http.MethodPost, path: devicePlacementRegistryCandidatePath, scope: devicePlacementRegistryCandidateScope, body: `{"requirements":{"os":"linux","architecture":"amd64","min_cpu_cores":1,"min_memory_bytes":1,"min_storage_bytes":1,"runtime":"oci","gpu":{"required":false,"min_memory_bytes":0,"runtime":""},"data_residency_zones":["us-west"],"minimum_trust_zone":"untrusted","sandbox_floor":"process","concurrency_slots":1},"requirements":{"os":"linux","architecture":"amd64","min_cpu_cores":1,"min_memory_bytes":1,"min_storage_bytes":1,"runtime":"oci","gpu":{"required":false,"min_memory_bytes":0,"runtime":""},"data_residency_zones":["us-west"],"minimum_trust_zone":"untrusted","sandbox_floor":"process","concurrency_slots":1}}`, want: http.StatusBadRequest},
-		{name: "valid", method: http.MethodPost, path: devicePlacementRegistryCandidatePath, scope: devicePlacementRegistryCandidateScope, body: valid, want: http.StatusOK},
-		{name: "unknown-requirement", method: http.MethodPost, path: devicePlacementRegistryCandidatePath, scope: devicePlacementRegistryCandidateScope, body: `{"requirements":{"os":"linux","architecture":"amd64","min_cpu_cores":1,"min_memory_bytes":1,"min_storage_bytes":1,"runtime":"oci","gpu":{"required":false,"min_memory_bytes":0,"runtime":""},"data_residency_zones":["us-west"],"minimum_trust_zone":"untrusted","sandbox_floor":"process","concurrency_slots":1,"extra":true}}`, want: http.StatusBadRequest},
-		{name: "query", method: http.MethodPost, path: devicePlacementRegistryCandidatePath + "?limit=1", scope: devicePlacementRegistryCandidateScope, body: valid, want: http.StatusBadRequest},
-		{name: "method", method: http.MethodGet, path: devicePlacementRegistryCandidatePath, scope: devicePlacementRegistryCandidateScope, want: http.StatusMethodNotAllowed},
-		{name: "scope", method: http.MethodPost, path: devicePlacementRegistryCandidatePath, scope: "forge:conversations:read", body: valid, want: http.StatusForbidden},
-	} {
+	for _, test := range registryPlacementBoundaryCases(valid) {
 		t.Run(test.name, func(t *testing.T) {
 			response := requestConversationAPI(t, handler, identity, test.method, test.path,
 				test.scope, "application/json", "", test.body)
@@ -152,6 +137,27 @@ func TestDevicePlacementRegistryCandidateStrictBoundaryAndOwnerIsolation(t *test
 		"account-foreign", "tenant-slate", "application/json", "", valid)
 	if foreignOwnerResponse.Code != http.StatusForbidden || source.calls != 1 {
 		t.Fatalf("foreign bearer status=%d source calls=%d body=%q", foreignOwnerResponse.Code, source.calls, foreignOwnerResponse.Body.String())
+	}
+}
+
+type registryPlacementBoundaryCase struct {
+	name   string
+	method string
+	path   string
+	scope  string
+	body   string
+	want   int
+}
+
+func registryPlacementBoundaryCases(valid string) []registryPlacementBoundaryCase {
+	return []registryPlacementBoundaryCase{
+		{name: "unknown-root", method: http.MethodPost, path: devicePlacementRegistryCandidatePath, scope: devicePlacementRegistryCandidateScope, body: `{"requirements":{},"unexpected":true}`, want: http.StatusBadRequest},
+		{name: "duplicate-root", method: http.MethodPost, path: devicePlacementRegistryCandidatePath, scope: devicePlacementRegistryCandidateScope, body: `{"requirements":{"os":"linux","architecture":"amd64","min_cpu_cores":1,"min_memory_bytes":1,"min_storage_bytes":1,"runtime":"oci","gpu":{"required":false,"min_memory_bytes":0,"runtime":""},"data_residency_zones":["us-west"],"minimum_trust_zone":"untrusted","sandbox_floor":"process","concurrency_slots":1},"requirements":{"os":"linux","architecture":"amd64","min_cpu_cores":1,"min_memory_bytes":1,"min_storage_bytes":1,"runtime":"oci","gpu":{"required":false,"min_memory_bytes":0,"runtime":""},"data_residency_zones":["us-west"],"minimum_trust_zone":"untrusted","sandbox_floor":"process","concurrency_slots":1}}`, want: http.StatusBadRequest},
+		{name: "valid", method: http.MethodPost, path: devicePlacementRegistryCandidatePath, scope: devicePlacementRegistryCandidateScope, body: valid, want: http.StatusOK},
+		{name: "unknown-requirement", method: http.MethodPost, path: devicePlacementRegistryCandidatePath, scope: devicePlacementRegistryCandidateScope, body: `{"requirements":{"os":"linux","architecture":"amd64","min_cpu_cores":1,"min_memory_bytes":1,"min_storage_bytes":1,"runtime":"oci","gpu":{"required":false,"min_memory_bytes":0,"runtime":""},"data_residency_zones":["us-west"],"minimum_trust_zone":"untrusted","sandbox_floor":"process","concurrency_slots":1,"extra":true}}`, want: http.StatusBadRequest},
+		{name: "query", method: http.MethodPost, path: devicePlacementRegistryCandidatePath + "?limit=1", scope: devicePlacementRegistryCandidateScope, body: valid, want: http.StatusBadRequest},
+		{name: "method", method: http.MethodGet, path: devicePlacementRegistryCandidatePath, scope: devicePlacementRegistryCandidateScope, want: http.StatusMethodNotAllowed},
+		{name: "scope", method: http.MethodPost, path: devicePlacementRegistryCandidatePath, scope: "forge:conversations:read", body: valid, want: http.StatusForbidden},
 	}
 }
 

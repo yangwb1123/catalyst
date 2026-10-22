@@ -43,9 +43,24 @@ func TestObservationCandidatesRemainDefaultOffFromProductionSessionConstructor(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	tests := []struct {
-		name, method, target, body string
-	}{
+	for _, test := range defaultOffObservationCandidateRoutes() {
+		t.Run(test.name, func(t *testing.T) {
+			response := requestConversationAPI(t, routes, identity, test.method, test.target,
+				"forge:conversations:read", "default-off-"+test.name, "application/json", test.body)
+			if response.Code != http.StatusNotFound || response.Body.String() != string(notFoundBody) {
+				t.Fatalf("production observation route status=%d body=%q", response.Code, response.Body.String())
+			}
+			assertContractHeaders(t, response.Header(), len(notFoundBody), "")
+		})
+	}
+}
+
+type defaultOffObservationCandidateRoute struct {
+	name, method, target, body string
+}
+
+func defaultOffObservationCandidateRoutes() []defaultOffObservationCandidateRoute {
+	return []defaultOffObservationCandidateRoute{
 		{
 			name: "lifecycle registry read", method: http.MethodGet,
 			target: lifecycleRegistryCandidatePath,
@@ -78,15 +93,5 @@ func TestObservationCandidatesRemainDefaultOffFromProductionSessionConstructor(t
 			name: "local runner preview", method: http.MethodPost,
 			target: "/api/v1/conversations/conversation-1/run-intents/intent-1/execution-readiness-preview", body: `{}`,
 		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			response := requestConversationAPI(t, routes, identity, test.method, test.target,
-				"forge:conversations:read", "default-off-"+test.name, "application/json", test.body)
-			if response.Code != http.StatusNotFound || response.Body.String() != string(notFoundBody) {
-				t.Fatalf("production observation route status=%d body=%q", response.Code, response.Body.String())
-			}
-			assertContractHeaders(t, response.Header(), len(notFoundBody), "")
-		})
 	}
 }

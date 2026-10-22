@@ -38,6 +38,26 @@ func TestLifecycleHeartbeatCandidateFeedsAcceptedInventoryAndResourceViews(t *te
 		},
 	}))
 
+	assertHeartbeatJourneyCandidatePublished(t, candidate, identity, owner)
+
+	// A second route assembly reads the exact image written above. This is the
+	// accepted inventory/read projection boundary, not a heartbeat mount.
+	sessions, err := newAuthenticatedSessionRoutesWithDeviceFabricActivation(
+		nil, nil, ptrDeviceFabricRequest(acceptedInventoryActivation()), registryPath, clientPath,
+	)
+	if err != nil {
+		t.Fatalf("accepted activation assembly: %v", err)
+	}
+	accepted := authenticator.Handler(sessions)
+	assertHeartbeatJourneyInventory(t, accepted, identity, owner)
+	assertHeartbeatJourneyClientViews(t, accepted, identity, owner)
+	assertHeartbeatJourneyOwnerAndWriteBoundaries(t, accepted, candidate, identity, owner)
+}
+
+func assertHeartbeatJourneyCandidatePublished(
+	t *testing.T, candidate http.Handler, identity *conversationTestIdentity, owner deviceidentity.Owner,
+) {
+	t.Helper()
 	post := requestConversationAPI(t, candidate, identity, http.MethodPost,
 		lifecycleHeartbeatCandidatePath, lifecycleHeartbeatCandidateScope,
 		"application/json", "", lifecycleHeartbeatCandidateBody(t, identity.issuer, owner.Subject, owner.TenantID, 1, 1, 0))
@@ -53,17 +73,12 @@ func TestLifecycleHeartbeatCandidateFeedsAcceptedInventoryAndResourceViews(t *te
 		published.Authority != (deviceinventory.LifecycleAuthority{}) {
 		t.Fatalf("unexpected published candidate=%#v", published)
 	}
+}
 
-	// A second route assembly reads the exact image written above. This is the
-	// accepted inventory/read projection boundary, not a heartbeat mount.
-	sessions, err := newAuthenticatedSessionRoutesWithDeviceFabricActivation(
-		nil, nil, ptrDeviceFabricRequest(acceptedInventoryActivation()), registryPath, clientPath,
-	)
-	if err != nil {
-		t.Fatalf("accepted activation assembly: %v", err)
-	}
-	accepted := authenticator.Handler(sessions)
-
+func assertHeartbeatJourneyInventory(
+	t *testing.T, accepted http.Handler, identity *conversationTestIdentity, owner deviceidentity.Owner,
+) {
+	t.Helper()
 	response := requestConversationAPI(t, accepted, identity, http.MethodGet,
 		deviceInventoryReadCandidateV2Path, deviceInventoryReadCandidateScope, "", "", "")
 	if response.Code != http.StatusOK {
@@ -81,8 +96,13 @@ func TestLifecycleHeartbeatCandidateFeedsAcceptedInventoryAndResourceViews(t *te
 		inventory.ExecutionAuthorized || inventory.ReservationCreated || inventory.DispatchPerformed {
 		t.Fatalf("accepted inventory v2=%#v", inventory)
 	}
+}
 
-	response = requestConversationAPI(t, accepted, identity, http.MethodGet,
+func assertHeartbeatJourneyClientViews(
+	t *testing.T, accepted http.Handler, identity *conversationTestIdentity, owner deviceidentity.Owner,
+) {
+	t.Helper()
+	response := requestConversationAPI(t, accepted, identity, http.MethodGet,
 		clientInstanceSessionViewCandidatePath, clientInstanceSessionViewCandidateScope, "", "", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("accepted client-instance session view status=%d body=%q", response.Code, response.Body.String())
@@ -110,7 +130,12 @@ func TestLifecycleHeartbeatCandidateFeedsAcceptedInventoryAndResourceViews(t *te
 		resourceView.Authority.ReservationCreated || resourceView.Authority.DispatchPerformed {
 		t.Fatalf("accepted client-instance resource view=%#v err=%v", resourceView, err)
 	}
+}
 
+func assertHeartbeatJourneyOwnerAndWriteBoundaries(
+	t *testing.T, accepted, candidate http.Handler, identity *conversationTestIdentity, owner deviceidentity.Owner,
+) {
+	t.Helper()
 	// The same persisted image remains private to the authenticated owner.
 	foreign := requestConversationAPIAs(t, accepted, identity, http.MethodGet,
 		deviceInventoryReadCandidateV2Path, deviceInventoryReadCandidateScope,
@@ -137,5 +162,4 @@ func TestLifecycleHeartbeatCandidateFeedsAcceptedInventoryAndResourceViews(t *te
 	if write.Code != http.StatusNotFound {
 		t.Fatalf("accepted heartbeat route status=%d body=%q", write.Code, write.Body.String())
 	}
-
 }

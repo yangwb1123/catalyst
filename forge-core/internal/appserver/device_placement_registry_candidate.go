@@ -93,6 +93,12 @@ func (handler devicePlacementRegistryCandidateHandler) ServeHTTP(w http.Response
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
 	}
+	handler.evaluatePreview(w, r, request, owner)
+}
+
+func (handler devicePlacementRegistryCandidateHandler) evaluatePreview(
+	w http.ResponseWriter, r *http.Request, request devicePlacementRegistryCandidateRequest, owner model.Owner,
+) {
 	if handler.source == nil || handler.now == nil {
 		writeConversationBackendUnavailable(w, r)
 		return
@@ -129,7 +135,7 @@ func (handler devicePlacementRegistryCandidateHandler) ServeHTTP(w http.Response
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "registry placement preview result is invalid")
 		return
 	}
-	body, err = json.Marshal(result)
+	body, err := json.Marshal(result)
 	if err != nil || len(body) > deviceplacement.MaxRequestBytes {
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "registry placement preview result is invalid")
 		return

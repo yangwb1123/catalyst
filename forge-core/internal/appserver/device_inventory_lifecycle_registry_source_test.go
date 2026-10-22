@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
@@ -32,8 +33,23 @@ func TestPersistedLifecycleRegistryFileSetReadSourceProjectsAllInstancesThroughC
 	if v1Response.Code != http.StatusOK {
 		t.Fatalf("registry v1 status=%d body=%q", v1Response.Code, v1Response.Body.String())
 	}
+	assertLifecycleRegistryV1Observation(t, v1Response, owner)
+
+	v2Handler := authenticator.Handler(newDeviceInventoryReadCandidateV2Routes(&deviceInventoryReadCandidateV2Config{
+		Enabled: true, Source: source,
+	}))
+	v2Response := requestConversationAPI(t, v2Handler, identity, http.MethodGet, deviceInventoryReadCandidateV2Path,
+		deviceInventoryReadCandidateScope, "", "", "")
+	if v2Response.Code != http.StatusOK {
+		t.Fatalf("registry v2 status=%d body=%q", v2Response.Code, v2Response.Body.String())
+	}
+	assertLifecycleRegistryV2Observation(t, v2Response, owner, first, second)
+}
+
+func assertLifecycleRegistryV1Observation(t *testing.T, response *httptest.ResponseRecorder, owner deviceidentity.Owner) {
+	t.Helper()
 	var v1 deviceplacement.SessionDeviceObservationInventory
-	if err := json.Unmarshal(v1Response.Body.Bytes(), &v1); err != nil {
+	if err := json.Unmarshal(response.Body.Bytes(), &v1); err != nil {
 		t.Fatalf("decode registry v1 observation: %v", err)
 	}
 	if err := deviceplacement.ValidateSessionDeviceObservationInventory(v1); err != nil {
@@ -45,15 +61,13 @@ func TestPersistedLifecycleRegistryFileSetReadSourceProjectsAllInstancesThroughC
 		v1.ExecutionAuthorized || v1.ReservationCreated || v1.DispatchPerformed {
 		t.Fatalf("registry v1 observation=%#v", v1)
 	}
+}
 
-	v2Handler := authenticator.Handler(newDeviceInventoryReadCandidateV2Routes(&deviceInventoryReadCandidateV2Config{
-		Enabled: true, Source: source,
-	}))
-	v2Response := requestConversationAPI(t, v2Handler, identity, http.MethodGet, deviceInventoryReadCandidateV2Path,
-		deviceInventoryReadCandidateScope, "", "", "")
-	if v2Response.Code != http.StatusOK {
-		t.Fatalf("registry v2 status=%d body=%q", v2Response.Code, v2Response.Body.String())
-	}
+func assertLifecycleRegistryV2Observation(
+	t *testing.T, v2Response *httptest.ResponseRecorder, owner deviceidentity.Owner,
+	first, second deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+) {
+	t.Helper()
 	var v2 deviceplacement.SessionDeviceObservationInventoryV2
 	if err := json.Unmarshal(v2Response.Body.Bytes(), &v2); err != nil {
 		t.Fatalf("decode registry v2 observation: %v", err)

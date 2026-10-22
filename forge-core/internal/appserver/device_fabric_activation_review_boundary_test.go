@@ -20,11 +20,29 @@ func TestAcceptedDeviceFabricAssemblyRechecksReviewEvidence(t *testing.T) {
 	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
 		lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1),
 	})
-	cases := []struct {
-		name   string
-		mutate func(*devicefabricgate.Request)
-		want   string
-	}{
+	for _, test := range activationReviewEvidenceCases() {
+		t.Run(test.name, func(t *testing.T) {
+			activation := acceptedInventoryActivation()
+			test.mutate(&activation)
+			_, err := newAuthenticatedSessionRoutesWithDeviceFabricActivation(
+				nil, nil, ptrDeviceFabricRequest(activation), registryPath, filepath.Join(t.TempDir(), "client-view.json"),
+			)
+			if err == nil || !strings.Contains(err.Error(), "device fabric activation blocked") ||
+				!strings.Contains(err.Error(), test.want) {
+				t.Fatalf("activation error=%v, want blocked by %s", err, test.want)
+			}
+		})
+	}
+}
+
+type activationReviewEvidenceCase struct {
+	name   string
+	mutate func(*devicefabricgate.Request)
+	want   string
+}
+
+func activationReviewEvidenceCases() []activationReviewEvidenceCase {
+	return []activationReviewEvidenceCase{
 		{
 			name: "adr_0114_proposed",
 			mutate: func(request *devicefabricgate.Request) {
@@ -60,18 +78,5 @@ func TestAcceptedDeviceFabricAssemblyRechecksReviewEvidence(t *testing.T) {
 			},
 			want: "inventory_owner_scope_missing",
 		},
-	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			activation := acceptedInventoryActivation()
-			test.mutate(&activation)
-			_, err := newAuthenticatedSessionRoutesWithDeviceFabricActivation(
-				nil, nil, ptrDeviceFabricRequest(activation), registryPath, filepath.Join(t.TempDir(), "client-view.json"),
-			)
-			if err == nil || !strings.Contains(err.Error(), "device fabric activation blocked") ||
-				!strings.Contains(err.Error(), test.want) {
-				t.Fatalf("activation error=%v, want blocked by %s", err, test.want)
-			}
-		})
 	}
 }

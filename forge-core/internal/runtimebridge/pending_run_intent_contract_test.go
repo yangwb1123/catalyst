@@ -47,6 +47,16 @@ func TestPendingRunIntentContractFixture(t *testing.T) {
 	if path == "" {
 		t.Skip("FORGE_PENDING_RUN_INTENT_FIXTURE is set by the cross-repository contract test")
 	}
+	fixture := decodePendingRunIntentFixture(t, path)
+	assertPendingRunIntentEnvelope(t, fixture)
+	assertPendingRunIntentSubmission(t, fixture)
+	assertPendingRunIntentPageAndTimeline(t, fixture)
+}
+
+// decodePendingRunIntentFixture reads the cross-repository fixture and requires a
+// single, fully-consumed JSON document without unknown fields.
+func decodePendingRunIntentFixture(t *testing.T, path string) pendingRunIntentContractFixture {
+	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +71,13 @@ func TestPendingRunIntentContractFixture(t *testing.T) {
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		t.Fatalf("fixture has trailing JSON: %v", err)
 	}
+	return fixture
+}
+
+// assertPendingRunIntentEnvelope requires the declared schema and proves the
+// fixture claims no device, reservation, execution, dispatch, Run, or audit authority.
+func assertPendingRunIntentEnvelope(t *testing.T, fixture pendingRunIntentContractFixture) {
+	t.Helper()
 	if fixture.SchemaVersion != "forge.pending-run-intent/v1" ||
 		fixture.EvaluationMode != "owner_scoped_pending_intent_preview" ||
 		fixture.ConversationID == "" || fixture.Owner.Issuer == "" ||
@@ -73,6 +90,12 @@ func TestPendingRunIntentContractFixture(t *testing.T) {
 		fixture.Authority.AuditPublished {
 		t.Fatal("pending Run-intent fixture claims authority")
 	}
+}
+
+// assertPendingRunIntentSubmission binds the submitted Prompt, intent, and initial
+// event to one conversation and requires the expectations to echo them back.
+func assertPendingRunIntentSubmission(t *testing.T, fixture pendingRunIntentContractFixture) {
+	t.Helper()
 	if fixture.Submission.Prompt.ConversationID != fixture.ConversationID ||
 		fixture.Submission.Prompt.Role != "user" || fixture.Submission.Prompt.Content == "" ||
 		fixture.Submission.Prompt.ID != fixture.Submission.Intent.PromptID ||
@@ -89,6 +112,12 @@ func TestPendingRunIntentContractFixture(t *testing.T) {
 		fixture.Expected.TimelineEventCount != 1 || fixture.Expected.Replayed != fixture.Submission.Replayed {
 		t.Fatalf("pending Run-intent expectation drift: %#v", fixture.Expected)
 	}
+}
+
+// assertPendingRunIntentPageAndTimeline requires the pending-intent page and its
+// resumed timeline to describe exactly the submitted intent and initial event.
+func assertPendingRunIntentPageAndTimeline(t *testing.T, fixture pendingRunIntentContractFixture) {
+	t.Helper()
 	if fixture.Page.ConversationID != fixture.ConversationID || fixture.Page.HasMore ||
 		fixture.Page.NextCursor != nil || len(fixture.Page.Intents) != 1 {
 		t.Fatalf("invalid pending Run-intent page: %#v", fixture.Page)

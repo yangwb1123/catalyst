@@ -13,23 +13,7 @@ import (
 // shape. The fixture is caller-supplied test data; it is not a live service
 // or device/execution authorization.
 func TestSharedSessionContractFixture(t *testing.T) {
-	path := os.Getenv("FORGE_SESSION_CONTRACT_FIXTURE")
-	if path == "" {
-		t.Skip("FORGE_SESSION_CONTRACT_FIXTURE is set by the cross-repository contract test")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var envelope map[string]json.RawMessage
-	if err := decodeStrict(data, &envelope); err != nil || len(envelope) != 5 {
-		t.Fatalf("decode shared-session envelope: %v", err)
-	}
-	for _, key := range []string{"conversation_page", "conversation_detail", "prompt_page", "change_page", "append_prompt"} {
-		if _, ok := envelope[key]; !ok {
-			t.Fatalf("shared-session fixture missing %q", key)
-		}
-	}
+	envelope := loadSharedSessionEnvelope(t)
 
 	var detail model.OwnedConversationEntry
 	if err := decodeStrict(envelope["conversation_detail"], &detail); err != nil ||
@@ -62,4 +46,28 @@ func TestSharedSessionContractFixture(t *testing.T) {
 			"conversation-001", "send this from another client") {
 		t.Fatalf("invalid shared Prompt append: %v %#v", err, appendResult)
 	}
+}
+
+// loadSharedSessionEnvelope reads the caller-supplied fixture and requires the
+// closed five-key envelope with no extra shared-session response shape.
+func loadSharedSessionEnvelope(t *testing.T) map[string]json.RawMessage {
+	t.Helper()
+	path := os.Getenv("FORGE_SESSION_CONTRACT_FIXTURE")
+	if path == "" {
+		t.Skip("FORGE_SESSION_CONTRACT_FIXTURE is set by the cross-repository contract test")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envelope map[string]json.RawMessage
+	if err := decodeStrict(data, &envelope); err != nil || len(envelope) != 5 {
+		t.Fatalf("decode shared-session envelope: %v", err)
+	}
+	for _, key := range []string{"conversation_page", "conversation_detail", "prompt_page", "change_page", "append_prompt"} {
+		if _, ok := envelope[key]; !ok {
+			t.Fatalf("shared-session fixture missing %q", key)
+		}
+	}
+	return envelope
 }

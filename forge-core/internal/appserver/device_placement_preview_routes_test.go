@@ -97,12 +97,32 @@ func TestDevicePlacementPreviewUsesStrictAuthenticatedJSONBoundary(t *testing.T)
 		t.Fatal(err)
 	}
 	body := devicePlacementPreviewBody(identity.issuer, "account-42", "tenant-slate")
-	tests := []struct {
-		name        string
-		contentType string
-		body        string
-		status      int
-	}{
+	for _, test := range devicePlacementPreviewJSONBoundaryCases(body) {
+		t.Run(test.name, func(t *testing.T) {
+			var response *httptest.ResponseRecorder
+			if test.name == "missing bearer" {
+				response = requestConversationAPIToken(t, routes, "", http.MethodPost,
+					devicePlacementPreviewPath, test.contentType, "", test.body)
+			} else {
+				response = requestConversationAPI(t, routes, identity, http.MethodPost,
+					devicePlacementPreviewPath, "forge:conversations:read", test.contentType, "", test.body)
+			}
+			if response.Code != test.status {
+				t.Fatalf("placement preview status=%d body=%q, want %d", response.Code, response.Body.String(), test.status)
+			}
+		})
+	}
+}
+
+type devicePlacementPreviewJSONBoundaryCase struct {
+	name        string
+	contentType string
+	body        string
+	status      int
+}
+
+func devicePlacementPreviewJSONBoundaryCases(body string) []devicePlacementPreviewJSONBoundaryCase {
+	return []devicePlacementPreviewJSONBoundaryCase{
 		{
 			name:        "missing bearer",
 			contentType: "application/json",
@@ -139,21 +159,6 @@ func TestDevicePlacementPreviewUsesStrictAuthenticatedJSONBoundary(t *testing.T)
 			body:        body + ` {}`,
 			status:      http.StatusBadRequest,
 		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			var response *httptest.ResponseRecorder
-			if test.name == "missing bearer" {
-				response = requestConversationAPIToken(t, routes, "", http.MethodPost,
-					devicePlacementPreviewPath, test.contentType, "", test.body)
-			} else {
-				response = requestConversationAPI(t, routes, identity, http.MethodPost,
-					devicePlacementPreviewPath, "forge:conversations:read", test.contentType, "", test.body)
-			}
-			if response.Code != test.status {
-				t.Fatalf("placement preview status=%d body=%q, want %d", response.Code, response.Body.String(), test.status)
-			}
-		})
 	}
 }
 
