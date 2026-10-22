@@ -81,6 +81,18 @@ func TestPersistedInventoryPlacementInputContractFixture(t *testing.T) {
 	if path == "" {
 		path = filepath.Join("..", "..", "..", "docs", "contracts", "fixtures", "forge-device-inventory-placement-input-v1.json")
 	}
+	fixture := decodePersistedInventoryPlacementContractFixture(t, path)
+	assertPersistedInventoryPlacementEnvelope(t, fixture)
+
+	for _, testCase := range fixture.Cases {
+		t.Run(testCase.Name, func(t *testing.T) {
+			assertPersistedInventoryPlacementContractCase(t, fixture, testCase)
+		})
+	}
+}
+
+func decodePersistedInventoryPlacementContractFixture(t *testing.T, path string) persistedInventoryPlacementFixture {
+	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -95,56 +107,86 @@ func TestPersistedInventoryPlacementInputContractFixture(t *testing.T) {
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		t.Fatalf("persisted inventory placement fixture has trailing JSON: %v", err)
 	}
-	assertPersistedInventoryPlacementEnvelope(t, fixture)
+	return fixture
+}
 
-	for _, testCase := range fixture.Cases {
-		t.Run(testCase.Name, func(t *testing.T) {
-			state := fixture.State
-			if testCase.RunnerDeviceID != "" {
-				state.Runner.DeviceID = testCase.RunnerDeviceID
-			}
-			if testCase.ApprovalState != "" {
-				state.Device.ApprovalState = testCase.ApprovalState
-			}
-			if testCase.CordonState != "" {
-				state.Device.CordonState = testCase.CordonState
-			}
-			if testCase.Liveness != "" {
-				state.Runner.Liveness = testCase.Liveness
-			}
-			if testCase.ServerObservedAtMS != nil {
-				state.Runner.ServerObservedAtMS = *testCase.ServerObservedAtMS
-			}
-			if testCase.CapabilityLeaseExpiresAtMS != nil {
-				state.Runner.CapabilityLeaseExpiresAtMS = *testCase.CapabilityLeaseExpiresAtMS
-			}
-			owner := fixture.EvaluationOwner
-			if testCase.EvaluationOwner != nil {
-				owner = *testCase.EvaluationOwner
-			}
-			input, err := BuildPersistedInventoryPlacementInput(state, owner)
-			if !testCase.Expected.Accepted {
-				if err == nil || err.Error() != testCase.Expected.Error {
-					t.Fatalf("error = %v, want %q", err, testCase.Expected.Error)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("build placement input: %v", err)
-			}
-			assertPersistedInventoryPlacementInput(t, input, testCase.Expected)
-			if !reflect.DeepEqual(input.Capabilities, state.Runner.Capabilities) {
-				t.Fatalf("capabilities = %#v, want persisted %#v", input.Capabilities, state.Runner.Capabilities)
-			}
-			if policyRequirementsMet(input, fixture.PolicyRequirements) != testCase.Expected.PolicyRequirementsMet {
-				t.Fatalf("policy result = %t, want %t", policyRequirementsMet(input, fixture.PolicyRequirements), testCase.Expected.PolicyRequirementsMet)
-			}
-			mutated := input
-			mutated.TrustZone = "standard"
-			if ValidatePersistedInventoryPlacementInput(mutated) == nil {
-				t.Fatal("supplied policy attributes must be rejected at the persisted-inventory boundary")
-			}
-		})
+func assertPersistedInventoryPlacementContractCase(
+	t *testing.T,
+	fixture persistedInventoryPlacementFixture,
+	testCase persistedInventoryPlacementCase,
+) {
+	t.Helper()
+	state := persistedInventoryPlacementContractState(fixture, testCase)
+	owner := fixture.EvaluationOwner
+	if testCase.EvaluationOwner != nil {
+		owner = *testCase.EvaluationOwner
+	}
+	input, err := BuildPersistedInventoryPlacementInput(state, owner)
+	if !testCase.Expected.Accepted {
+		if err == nil || err.Error() != testCase.Expected.Error {
+			t.Fatalf("error = %v, want %q", err, testCase.Expected.Error)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("build placement input: %v", err)
+	}
+	assertPersistedInventoryPlacementInput(t, input, testCase.Expected)
+	assertPersistedInventoryPlacementCapabilities(t, input, state)
+	assertPersistedInventoryPlacementPolicy(t, input, fixture.PolicyRequirements, testCase.Expected.PolicyRequirementsMet)
+	mutated := input
+	mutated.TrustZone = "standard"
+	if ValidatePersistedInventoryPlacementInput(mutated) == nil {
+		t.Fatal("supplied policy attributes must be rejected at the persisted-inventory boundary")
+	}
+}
+
+func persistedInventoryPlacementContractState(
+	fixture persistedInventoryPlacementFixture,
+	testCase persistedInventoryPlacementCase,
+) deviceinventory.PersistedInventoryState {
+	state := fixture.State
+	if testCase.RunnerDeviceID != "" {
+		state.Runner.DeviceID = testCase.RunnerDeviceID
+	}
+	if testCase.ApprovalState != "" {
+		state.Device.ApprovalState = testCase.ApprovalState
+	}
+	if testCase.CordonState != "" {
+		state.Device.CordonState = testCase.CordonState
+	}
+	if testCase.Liveness != "" {
+		state.Runner.Liveness = testCase.Liveness
+	}
+	if testCase.ServerObservedAtMS != nil {
+		state.Runner.ServerObservedAtMS = *testCase.ServerObservedAtMS
+	}
+	if testCase.CapabilityLeaseExpiresAtMS != nil {
+		state.Runner.CapabilityLeaseExpiresAtMS = *testCase.CapabilityLeaseExpiresAtMS
+	}
+	return state
+}
+
+func assertPersistedInventoryPlacementCapabilities(
+	t *testing.T,
+	input PersistedInventoryPlacementInput,
+	state deviceinventory.PersistedInventoryState,
+) {
+	t.Helper()
+	if !reflect.DeepEqual(input.Capabilities, state.Runner.Capabilities) {
+		t.Fatalf("capabilities = %#v, want persisted %#v", input.Capabilities, state.Runner.Capabilities)
+	}
+}
+
+func assertPersistedInventoryPlacementPolicy(
+	t *testing.T,
+	input PersistedInventoryPlacementInput,
+	requirements persistedInventoryPlacementPolicy,
+	want bool,
+) {
+	t.Helper()
+	if policyRequirementsMet(input, requirements) != want {
+		t.Fatalf("policy result = %t, want %t", policyRequirementsMet(input, requirements), want)
 	}
 }
 

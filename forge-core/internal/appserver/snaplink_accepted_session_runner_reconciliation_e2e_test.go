@@ -31,16 +31,7 @@ func TestRunAcceptedExecuteSessionRunnerReconciliationE2E(t *testing.T) {
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
 
-	root := privateTestParent(t)
-	stateDir := filepath.Join(root, "app-state-session-runner-reconciliation-e2e")
-	runtimeStateDir := filepath.Join(root, "runtime-state-session-runner-reconciliation-e2e")
-	if err := os.Mkdir(runtimeStateDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	runtimeExecutable := filepath.Join(root, "forge-runtime-session-runner-reconciliation-e2e")
-	if err := os.WriteFile(runtimeExecutable, []byte("test runtime"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	config := acceptedSessionRunnerReconciliationRuntime(t)
 
 	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
 	historyBody := acceptedSessionRunnerReconciliationHistoryBody(t, deviceplacement.Owner{
@@ -54,6 +45,51 @@ func TestRunAcceptedExecuteSessionRunnerReconciliationE2E(t *testing.T) {
 		t.Fatalf("validate session Runner receipt history fixture: %v", err)
 	}
 
+	config = acceptedSessionRunnerReconciliationConfig(t, config, owner, ssoClient)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ready := startAcceptedReconciliationServer(t, ctx, cancel, config, "session Runner reconciliation")
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	post := acceptedReconciliationPost(t, client, ready.Listen, token)
+	canonicalHistoryBody, canonicalHistory := assertAcceptedSessionRunnerCanonicalHistory(t, post, historyBody, suppliedHistory)
+	assertAcceptedSessionRunnerReconciliationResponse(t, post, canonicalHistoryBody, canonicalHistory)
+
+	// The authenticated Runtime CLI consumes the same complete history and
+	// revalidates the Core-derived projection. It needs no Hub session read, so
+	// the opt-in check remains useful even when this harness uses the inert
+	// Runtime executable fallback.
+	if configuredRuntime := os.Getenv("FORGE_RUNTIME_BIN"); configuredRuntime != "" {
+		runForgeRuntimeSessionRunnerReconciliationRemoteCLI(
+			t, configuredRuntime, ready.Listen, token, canonicalHistoryBody,
+			ownerToPlacement(owner), canonicalHistory.ConversationID,
+			canonicalHistory.PromptID, canonicalHistory.RunID,
+		)
+	}
+}
+
+func acceptedSessionRunnerReconciliationRuntime(t *testing.T) Config {
+	t.Helper()
+	root := privateTestParent(t)
+	stateDir := filepath.Join(root, "app-state-session-runner-reconciliation-e2e")
+	runtimeStateDir := filepath.Join(root, "runtime-state-session-runner-reconciliation-e2e")
+	if err := os.Mkdir(runtimeStateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runtimeExecutable := filepath.Join(root, "forge-runtime-session-runner-reconciliation-e2e")
+	if err := os.WriteFile(runtimeExecutable, []byte("test runtime"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return Config{
+		ListenAddress: "127.0.0.1:0", StateDir: stateDir, Build: BuildInfo{Version: "test"},
+		RuntimeExecutable: runtimeExecutable, RuntimeStateDir: runtimeStateDir,
+	}
+}
+
+func acceptedSessionRunnerReconciliationConfig(
+	t *testing.T, config Config, owner deviceidentity.Owner, ssoClient *http.Client,
+) Config {
+	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-session-reconciliation-e2e", 1)
 	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
 	activation := acceptedInventoryActivation()
@@ -66,24 +102,22 @@ func TestRunAcceptedExecuteSessionRunnerReconciliationE2E(t *testing.T) {
 	activation.Evidence.CancellationAndUncertainWork = true
 	activation.Evidence.VaultArtifactAuthorization = true
 	activation.Evidence.AuditOutbox = true
-	config := Config{
-		ListenAddress:                        "127.0.0.1:0",
-		StateDir:                             stateDir,
-		Build:                                BuildInfo{Version: "test"},
-		RuntimeExecutable:                    runtimeExecutable,
-		RuntimeStateDir:                      runtimeStateDir,
-		SnaplinkIssuer:                       issuer,
-		SnaplinkAudience:                     snaplinkForgeTestAudience,
-		SnaplinkJWKSURL:                      issuer + "/.well-known/jwks.json",
-		ExpectedTenantID:                     snaplinkForgeTestTenant,
-		ExpectedSubjectID:                    snaplinkForgeTestUser,
-		JWKSHTTPClient:                       ssoClient,
-		JWKSRefreshInterval:                  24 * time.Hour,
-		DeviceFabricActivation:               ptrDeviceFabricRequest(activation),
-		DeviceInventoryLifecycleRegistryFile: registryPath,
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	config.SnaplinkIssuer = owner.Issuer
+	config.SnaplinkAudience = snaplinkForgeTestAudience
+	config.SnaplinkJWKSURL = owner.Issuer + "/.well-known/jwks.json"
+	config.ExpectedTenantID = snaplinkForgeTestTenant
+	config.ExpectedSubjectID = snaplinkForgeTestUser
+	config.JWKSHTTPClient = ssoClient
+	config.JWKSRefreshInterval = 24 * time.Hour
+	config.DeviceFabricActivation = ptrDeviceFabricRequest(activation)
+	config.DeviceInventoryLifecycleRegistryFile = registryPath
+	return config
+}
+
+func startAcceptedReconciliationServer(
+	t *testing.T, ctx context.Context, cancel context.CancelFunc, config Config, label string,
+) Ready {
+	t.Helper()
 	readyChannel := make(chan Ready, 1)
 	result := make(chan error, 1)
 	go func() {
@@ -96,9 +130,9 @@ func TestRunAcceptedExecuteSessionRunnerReconciliationE2E(t *testing.T) {
 	select {
 	case ready = <-readyChannel:
 	case err := <-result:
-		t.Fatalf("session Runner reconciliation E2E server failed before readiness: %v", err)
+		t.Fatalf("%s E2E server failed before readiness: %v", label, err)
 	case <-time.After(5 * time.Second):
-		t.Fatal("session Runner reconciliation E2E server did not announce readiness")
+		t.Fatalf("%s E2E server did not announce readiness", label)
 	}
 	t.Cleanup(func() {
 		cancel()
@@ -106,11 +140,14 @@ func TestRunAcceptedExecuteSessionRunnerReconciliationE2E(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	return ready
+}
 
-	client := &http.Client{Timeout: 5 * time.Second}
-	post := func(path string, payload []byte) (int, []byte) {
+func acceptedReconciliationPost(t *testing.T, client *http.Client, apiURL, token string) func(string, []byte) (int, []byte) {
+	t.Helper()
+	return func(path string, payload []byte) (int, []byte) {
 		t.Helper()
-		req, err := http.NewRequest(http.MethodPost, ready.Listen+path, strings.NewReader(string(payload)))
+		req, err := http.NewRequest(http.MethodPost, apiURL+path, strings.NewReader(string(payload)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -127,7 +164,13 @@ func TestRunAcceptedExecuteSessionRunnerReconciliationE2E(t *testing.T) {
 		}
 		return response.StatusCode, body
 	}
+}
 
+func assertAcceptedSessionRunnerCanonicalHistory(
+	t *testing.T, post func(string, []byte) (int, []byte), historyBody []byte,
+	suppliedHistory deviceplacement.SessionRunnerReceiptHistoryObservation,
+) ([]byte, deviceplacement.SessionRunnerReceiptHistoryObservation) {
+	t.Helper()
 	historyPath := sessionRunnerReceiptHistoryPathURL(suppliedHistory.ConversationID, suppliedHistory.RunID)
 	status, canonicalHistoryBody := post(historyPath, historyBody)
 	if status != http.StatusOK {
@@ -140,7 +183,14 @@ func TestRunAcceptedExecuteSessionRunnerReconciliationE2E(t *testing.T) {
 	if err := canonicalHistory.Validate(); err != nil || !reflect.DeepEqual(canonicalHistory, suppliedHistory) {
 		t.Fatalf("canonical session Runner receipt history=%#v supplied=%#v err=%v", canonicalHistory, suppliedHistory, err)
 	}
+	return canonicalHistoryBody, canonicalHistory
+}
 
+func assertAcceptedSessionRunnerReconciliationResponse(
+	t *testing.T, post func(string, []byte) (int, []byte), canonicalHistoryBody []byte,
+	canonicalHistory deviceplacement.SessionRunnerReceiptHistoryObservation,
+) {
+	t.Helper()
 	reconciliationPath := sessionRunnerReconciliationProjectionPathURL(canonicalHistory.ConversationID, canonicalHistory.RunID)
 	status, projectionBody := post(reconciliationPath, canonicalHistoryBody)
 	if status != http.StatusOK {
@@ -165,18 +215,6 @@ func TestRunAcceptedExecuteSessionRunnerReconciliationE2E(t *testing.T) {
 		if strings.Contains(string(projectionBody), forbidden) {
 			t.Fatalf("session Runner reconciliation leaked %q: %q", forbidden, projectionBody)
 		}
-	}
-
-	// The authenticated Runtime CLI consumes the same complete history and
-	// revalidates the Core-derived projection. It needs no Hub session read, so
-	// the opt-in check remains useful even when this harness uses the inert
-	// Runtime executable fallback.
-	if configuredRuntime := os.Getenv("FORGE_RUNTIME_BIN"); configuredRuntime != "" {
-		runForgeRuntimeSessionRunnerReconciliationRemoteCLI(
-			t, configuredRuntime, ready.Listen, token, canonicalHistoryBody,
-			ownerToPlacement(owner), canonicalHistory.ConversationID,
-			canonicalHistory.PromptID, canonicalHistory.RunID,
-		)
 	}
 }
 
@@ -347,29 +385,12 @@ func runForgeConsoleSessionRunnerReconciliationProjectionE2EWithToken(
 		history.PromptID != promptID || history.RunID != runID {
 		t.Fatalf("Flutter session Runner reconciliation history binding is invalid: history=%#v err=%v", history, err)
 	}
-	inputJSON, err := json.Marshal(struct {
-		APIURL       string                                                 `json:"api_url"`
-		AccessToken  string                                                 `json:"access_token"`
-		History      deviceplacement.SessionRunnerReceiptHistoryObservation `json:"history"`
-		Conversation string                                                 `json:"conversation_id"`
-		Prompt       string                                                 `json:"prompt_id"`
-		Run          string                                                 `json:"run_id"`
-	}{
+	input := forgeConsoleSessionRunnerReconciliationInput{
 		APIURL: apiURL, AccessToken: token, History: history,
 		Conversation: conversationID, Prompt: promptID, Run: runID,
-	})
-	if err != nil {
-		t.Fatalf("encode Flutter session Runner reconciliation input: %v", err)
 	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "session-runner-reconciliation-e2e-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write Flutter session Runner reconciliation input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
+	inputPath, flutterHome := forgeConsoleE2EInputFiles(t, input, "session-runner-reconciliation-e2e-input.json",
+		"encode Flutter session Runner reconciliation input", "write Flutter session Runner reconciliation input")
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable, "test", "--no-pub",
@@ -404,29 +425,12 @@ func runForgeConsoleSessionRunnerReconciliationProjectionGateE2EWithToken(
 		history.PromptID != promptID || history.RunID != runID {
 		t.Fatalf("Flutter session Runner reconciliation Gate history binding is invalid: history=%#v err=%v", history, err)
 	}
-	inputJSON, err := json.Marshal(struct {
-		APIURL       string                                                 `json:"api_url"`
-		AccessToken  string                                                 `json:"access_token"`
-		History      deviceplacement.SessionRunnerReceiptHistoryObservation `json:"history"`
-		Conversation string                                                 `json:"conversation_id"`
-		Prompt       string                                                 `json:"prompt_id"`
-		Run          string                                                 `json:"run_id"`
-	}{
+	input := forgeConsoleSessionRunnerReconciliationInput{
 		APIURL: apiURL, AccessToken: token, History: history,
 		Conversation: conversationID, Prompt: promptID, Run: runID,
-	})
-	if err != nil {
-		t.Fatalf("encode Flutter session Runner reconciliation Gate input: %v", err)
 	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "session-runner-reconciliation-gate-e2e-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private Flutter session Runner reconciliation Gate input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
+	inputPath, flutterHome := forgeConsoleE2EInputFiles(t, input, "session-runner-reconciliation-gate-e2e-input.json",
+		"encode Flutter session Runner reconciliation Gate input", "write private Flutter session Runner reconciliation Gate input")
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable, "test", "--no-pub",
@@ -448,32 +452,11 @@ func runForgeConsoleSessionRunnerReconciliationProjectionGateE2EWithToken(
 	}
 }
 
-func forgeConsoleE2ERoot(t *testing.T) string {
-	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	return consoleRoot
-}
-
-func forgeConsoleFlutterExecutable(t *testing.T, purpose string) string {
-	t.Helper()
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for %s: %v", purpose, err)
-	}
-	return flutterExecutable
+type forgeConsoleSessionRunnerReconciliationInput struct {
+	APIURL       string                                                 `json:"api_url"`
+	AccessToken  string                                                 `json:"access_token"`
+	History      deviceplacement.SessionRunnerReceiptHistoryObservation `json:"history"`
+	Conversation string                                                 `json:"conversation_id"`
+	Prompt       string                                                 `json:"prompt_id"`
+	Run          string                                                 `json:"run_id"`
 }

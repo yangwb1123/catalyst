@@ -72,6 +72,19 @@ func TestDeviceResourceSummaryContractFixture(t *testing.T) {
 		t.Fatalf("unexpected resource summary binding: %#v", fixture)
 	}
 
+	inventory := resourceSummaryInventoryCandidates(fixture)
+	placement := resourceSummaryPlacementObservation(fixture)
+
+	observation, err := ObserveDeviceResourceSummary(DeviceResourceSummaryRequest{
+		Owner: fixture.Owner, Inventory: inventory, Placement: placement,
+	})
+	if err != nil {
+		t.Fatalf("observe device resource summary: %v", err)
+	}
+	assertResourceSummaryContract(t, observation, fixture)
+}
+
+func resourceSummaryInventoryCandidates(fixture resourceSummaryFixture) []SessionPlacementCandidate {
 	inventory := make([]SessionPlacementCandidate, 0, len(fixture.Inventory.Devices))
 	for _, candidate := range fixture.Inventory.Devices {
 		inventory = append(inventory, SessionPlacementCandidate{
@@ -79,6 +92,10 @@ func TestDeviceResourceSummaryContractFixture(t *testing.T) {
 			Device:     candidate.Device,
 		})
 	}
+	return inventory
+}
+
+func resourceSummaryPlacementObservation(fixture resourceSummaryFixture) SessionPlacementObservation {
 	placement := SessionPlacementObservation{
 		SchemaVersion:              fixture.Placement.SchemaVersion,
 		EvaluationMode:             fixture.Placement.EvaluationMode,
@@ -101,13 +118,15 @@ func TestDeviceResourceSummaryContractFixture(t *testing.T) {
 			ExclusionReasons:    decision.ExclusionReasons,
 		})
 	}
+	return placement
+}
 
-	observation, err := ObserveDeviceResourceSummary(DeviceResourceSummaryRequest{
-		Owner: fixture.Owner, Inventory: inventory, Placement: placement,
-	})
-	if err != nil {
-		t.Fatalf("observe device resource summary: %v", err)
-	}
+func assertResourceSummaryContract(
+	t *testing.T,
+	observation DeviceResourceSummary,
+	fixture resourceSummaryFixture,
+) {
+	t.Helper()
 	want := fixture.Expected
 	if observation.SchemaVersion != want.SchemaVersion || observation.EvaluationMode != want.EvaluationMode ||
 		observation.Owner != fixture.Owner || observation.ConversationID != want.ConversationID ||

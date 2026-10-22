@@ -51,12 +51,14 @@ func TestRunAttemptLeaseDispatchPreflightJoinsRunAndDispatchPlan(t *testing.T) {
 	}
 }
 
-func TestRunAttemptLeaseDispatchPreflightReportsStableReasons(t *testing.T) {
-	tests := []struct {
-		name   string
-		change func(*RunAttemptLeaseDispatchPreflightRequest)
-		want   []string
-	}{
+type leaseDispatchPreflightReasonCase struct {
+	name   string
+	change func(*RunAttemptLeaseDispatchPreflightRequest)
+	want   []string
+}
+
+func leaseDispatchPreflightReasonCases() []leaseDispatchPreflightReasonCase {
+	return []leaseDispatchPreflightReasonCase{
 		{
 			name: "terminal run",
 			change: func(input *RunAttemptLeaseDispatchPreflightRequest) {
@@ -82,7 +84,10 @@ func TestRunAttemptLeaseDispatchPreflightReportsStableReasons(t *testing.T) {
 			want: []string{"no_declarative_ready_candidate"},
 		},
 	}
-	for _, test := range tests {
+}
+
+func TestRunAttemptLeaseDispatchPreflightReportsStableReasons(t *testing.T) {
+	for _, test := range leaseDispatchPreflightReasonCases() {
 		t.Run(test.name, func(t *testing.T) {
 			plan := runnerDispatchPlanPreviewRequest(t)
 			input := RunAttemptLeaseDispatchPreflightRequest{
@@ -110,6 +115,20 @@ func TestRunAttemptLeaseDispatchPreflightRejectsConfusedOrMutatedValues(t *testi
 		Owner: basePlan.Intent.Owner, ConversationID: basePlan.Intent.ConversationID,
 		RunID: basePlan.Intent.RunID, RunStatus: "nonterminal", DispatchPlan: basePlan,
 	}
+	assertConfusedLeaseDispatchPreflightRejected(t, base)
+
+	observation, err := ObserveRunAttemptLeaseDispatchPreflight(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertMutatedLeaseDispatchPreflightRejected(t, observation)
+}
+
+func assertConfusedLeaseDispatchPreflightRejected(
+	t *testing.T,
+	base RunAttemptLeaseDispatchPreflightRequest,
+) {
+	t.Helper()
 	for _, test := range []struct {
 		name   string
 		change func(*RunAttemptLeaseDispatchPreflightRequest)
@@ -127,11 +146,13 @@ func TestRunAttemptLeaseDispatchPreflightRejectsConfusedOrMutatedValues(t *testi
 			}
 		})
 	}
+}
 
-	observation, err := ObserveRunAttemptLeaseDispatchPreflight(base)
-	if err != nil {
-		t.Fatal(err)
-	}
+func assertMutatedLeaseDispatchPreflightRejected(
+	t *testing.T,
+	observation RunAttemptLeaseDispatchPreflightObservation,
+) {
+	t.Helper()
 	mutations := []struct {
 		name   string
 		change func(*RunAttemptLeaseDispatchPreflightObservation)

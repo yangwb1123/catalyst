@@ -37,6 +37,23 @@ func TestPersistedInventoryObservationContractFixture(t *testing.T) {
 	if path == "" {
 		t.Skip("FORGE_INVENTORY_PERSISTED_OBSERVATION_FIXTURE is set by the cross-repository contract test")
 	}
+	fixture := readPersistedInventoryObservationContractFixture(t, path)
+	assertPersistedInventoryObservationContractEnvelope(t, fixture)
+
+	owner := fixture.EvaluationOwner
+	fixture.States = canonicalPersistedInventoryObservationStates(t, fixture.States)
+	got, err := BuildPersistedInventoryObservation(fixture.States, owner, fixture.EvaluatedAtMS)
+	if err != nil {
+		t.Fatalf("build persisted inventory observation: %v", err)
+	}
+	assertPersistedInventoryObservationContractResult(t, got, fixture.Expected)
+}
+
+func readPersistedInventoryObservationContractFixture(
+	t *testing.T,
+	path string,
+) persistedInventoryObservationContractFixture {
+	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +71,14 @@ func TestPersistedInventoryObservationContractFixture(t *testing.T) {
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		t.Fatalf("persisted inventory observation fixture has trailing JSON: %v", err)
 	}
+	return fixture
+}
+
+func assertPersistedInventoryObservationContractEnvelope(
+	t *testing.T,
+	fixture persistedInventoryObservationContractFixture,
+) {
+	t.Helper()
 	if fixture.SchemaVersion != "forge.device-inventory-persisted-observation/v1" ||
 		fixture.EvaluationMode != "pure_persisted_inventory_to_observation" ||
 		fixture.EvaluatedAtMS != 1500 || fixture.Authority != (persistedInventoryObservationAuthority{}) {
@@ -63,11 +88,18 @@ func TestPersistedInventoryObservationContractFixture(t *testing.T) {
 	if owner != (deviceinventory.SnapshotOwner{Issuer: "issuer", Subject: "user", TenantID: "tenant"}) || len(fixture.States) != 2 {
 		t.Fatalf("invalid persisted inventory owner/states: %#v", fixture)
 	}
+}
+
+func canonicalPersistedInventoryObservationStates(
+	t *testing.T,
+	states []deviceinventory.PersistedInventoryState,
+) []deviceinventory.PersistedInventoryState {
+	t.Helper()
 	// The persisted fixture deliberately uses human-readable mixed-case tags.
 	// Restore canonicalizes these tags before the value-only projection; the
 	// resulting observation remains the lower-case wire contract.
-	for index := range fixture.States {
-		value := fixture.States[index].Runner.Capabilities
+	for index := range states {
+		value := states[index].Runner.Capabilities
 		canonical, err := deviceheartbeat.NewCapabilitySnapshot(
 			value.OperatingSystem, value.Architecture, value.CPUCores, value.AvailableCPUCores,
 			value.MemoryBytes, value.AvailableMemoryBytes, value.StorageBytes, value.AvailableStorageBytes,
@@ -76,14 +108,19 @@ func TestPersistedInventoryObservationContractFixture(t *testing.T) {
 		if err != nil {
 			t.Fatalf("canonicalize persisted state %d: %v", index, err)
 		}
-		fixture.States[index].Runner.Capabilities = canonical
+		states[index].Runner.Capabilities = canonical
 	}
-	got, err := BuildPersistedInventoryObservation(fixture.States, owner, fixture.EvaluatedAtMS)
-	if err != nil {
-		t.Fatalf("build persisted inventory observation: %v", err)
-	}
-	if !reflect.DeepEqual(got, fixture.Expected) {
-		t.Fatalf("persisted inventory projection = %#v, want %#v", got, fixture.Expected)
+	return states
+}
+
+func assertPersistedInventoryObservationContractResult(
+	t *testing.T,
+	got SessionDeviceObservationInventory,
+	want SessionDeviceObservationInventory,
+) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("persisted inventory projection = %#v, want %#v", got, want)
 	}
 	if got.ExecutionAuthorized || got.ReservationCreated || got.DispatchPerformed {
 		t.Fatal("persisted inventory observation fixture grants authority")

@@ -56,27 +56,50 @@ func ObserveDeviceResourceSummary(input DeviceResourceSummaryRequest) (DeviceRes
 		return DeviceResourceSummary{}, errInvalidRequest
 	}
 
-	byDevice := make(map[string]SessionPlacementCandidate, len(input.Inventory))
-	byInstance := make(map[string]struct{}, len(input.Inventory))
-	for _, candidate := range input.Inventory {
-		if !validSessionIdentifier(candidate.InstanceID) || !validDeviceDeclaration(candidate.Device) ||
-			candidate.Device.Owner != input.Owner {
-			return DeviceResourceSummary{}, errInvalidRequest
-		}
-		if _, exists := byDevice[candidate.Device.DeviceID]; exists {
-			return DeviceResourceSummary{}, errInvalidRequest
-		}
-		if _, exists := byInstance[candidate.InstanceID]; exists {
-			return DeviceResourceSummary{}, errInvalidRequest
-		}
-		byDevice[candidate.Device.DeviceID] = candidate
-		byInstance[candidate.InstanceID] = struct{}{}
+	byDevice, err := resourceSummaryInventoryIndex(input)
+	if err != nil {
+		return DeviceResourceSummary{}, err
 	}
 	if len(input.Placement.Decisions) != len(input.Inventory) {
 		return DeviceResourceSummary{}, errInvalidRequest
 	}
 
-	decisions := append([]SessionPlacementDecision(nil), input.Placement.Decisions...)
+	eligibleDevices, eligibleInstances, err := resourceSummaryEligibility(input.Placement.Decisions, byDevice)
+	if err != nil {
+		return DeviceResourceSummary{}, err
+	}
+	totals, err := resourceSummaryTotalsFor(input.Inventory)
+	if err != nil {
+		return DeviceResourceSummary{}, err
+	}
+	return newDeviceResourceSummary(input, eligibleDevices, eligibleInstances, totals), nil
+}
+
+func resourceSummaryInventoryIndex(input DeviceResourceSummaryRequest) (map[string]SessionPlacementCandidate, error) {
+	byDevice := make(map[string]SessionPlacementCandidate, len(input.Inventory))
+	byInstance := make(map[string]struct{}, len(input.Inventory))
+	for _, candidate := range input.Inventory {
+		if !validSessionIdentifier(candidate.InstanceID) || !validDeviceDeclaration(candidate.Device) ||
+			candidate.Device.Owner != input.Owner {
+			return nil, errInvalidRequest
+		}
+		if _, exists := byDevice[candidate.Device.DeviceID]; exists {
+			return nil, errInvalidRequest
+		}
+		if _, exists := byInstance[candidate.InstanceID]; exists {
+			return nil, errInvalidRequest
+		}
+		byDevice[candidate.Device.DeviceID] = candidate
+		byInstance[candidate.InstanceID] = struct{}{}
+	}
+	return byDevice, nil
+}
+
+func resourceSummaryEligibility(
+	placementDecisions []SessionPlacementDecision,
+	byDevice map[string]SessionPlacementCandidate,
+) (int, int, error) {
+	decisions := append([]SessionPlacementDecision(nil), placementDecisions...)
 	sort.Slice(decisions, func(left, right int) bool {
 		if decisions[left].DeviceID != decisions[right].DeviceID {
 			return decisions[left].DeviceID < decisions[right].DeviceID
@@ -89,17 +112,17 @@ func ObserveDeviceResourceSummary(input DeviceResourceSummaryRequest) (DeviceRes
 	eligibleInstances := 0
 	for _, decision := range decisions {
 		if !validSessionIdentifier(decision.DeviceID) || !validSessionIdentifier(decision.InstanceID) {
-			return DeviceResourceSummary{}, errInvalidRequest
+			return 0, 0, errInvalidRequest
 		}
 		if _, exists := seenDevices[decision.DeviceID]; exists {
-			return DeviceResourceSummary{}, errInvalidRequest
+			return 0, 0, errInvalidRequest
 		}
 		if _, exists := seenInstances[decision.InstanceID]; exists {
-			return DeviceResourceSummary{}, errInvalidRequest
+			return 0, 0, errInvalidRequest
 		}
 		candidate, exists := byDevice[decision.DeviceID]
 		if !exists || candidate.InstanceID != decision.InstanceID {
-			return DeviceResourceSummary{}, errInvalidRequest
+			return 0, 0, errInvalidRequest
 		}
 		seenDevices[decision.DeviceID] = struct{}{}
 		seenInstances[decision.InstanceID] = struct{}{}
@@ -108,31 +131,47 @@ func ObserveDeviceResourceSummary(input DeviceResourceSummaryRequest) (DeviceRes
 			eligibleInstances++
 		}
 	}
+	return eligibleDevices, eligibleInstances, nil
+}
 
-	availableCPU := uint64(0)
-	availableMemory := uint64(0)
-	availableStorage := uint64(0)
-	availableGPUCount := 0
-	availableGPUMemory := uint64(0)
-	for _, candidate := range input.Inventory {
+type resourceSummaryTotals struct {
+	cpuCores       uint64
+	memoryBytes    uint64
+	storageBytes   uint64
+	gpuCount       int
+	gpuMemoryBytes uint64
+}
+
+func resourceSummaryTotalsFor(inventory []SessionPlacementCandidate) (resourceSummaryTotals, error) {
+	totals := resourceSummaryTotals{}
+	for _, candidate := range inventory {
 		device := candidate.Device
 		var ok bool
-		if availableCPU, ok = addUint64(availableCPU, uint64(device.AvailableCPUCores)); !ok {
-			return DeviceResourceSummary{}, errInvalidRequest
+		if totals.cpuCores, ok = addUint64(totals.cpuCores, uint64(device.AvailableCPUCores)); !ok {
+			return resourceSummaryTotals{}, errInvalidRequest
 		}
-		if availableMemory, ok = addUint64(availableMemory, device.AvailableMemoryBytes); !ok {
-			return DeviceResourceSummary{}, errInvalidRequest
+		if totals.memoryBytes, ok = addUint64(totals.memoryBytes, device.AvailableMemoryBytes); !ok {
+			return resourceSummaryTotals{}, errInvalidRequest
 		}
-		if availableStorage, ok = addUint64(availableStorage, device.AvailableStorage); !ok {
-			return DeviceResourceSummary{}, errInvalidRequest
+		if totals.storageBytes, ok = addUint64(totals.storageBytes, device.AvailableStorage); !ok {
+			return resourceSummaryTotals{}, errInvalidRequest
 		}
 		if device.GPU.Present {
-			availableGPUCount++
-			if availableGPUMemory, ok = addUint64(availableGPUMemory, device.GPU.MemoryBytes); !ok {
-				return DeviceResourceSummary{}, errInvalidRequest
+			totals.gpuCount++
+			if totals.gpuMemoryBytes, ok = addUint64(totals.gpuMemoryBytes, device.GPU.MemoryBytes); !ok {
+				return resourceSummaryTotals{}, errInvalidRequest
 			}
 		}
 	}
+	return totals, nil
+}
+
+func newDeviceResourceSummary(
+	input DeviceResourceSummaryRequest,
+	eligibleDevices int,
+	eligibleInstances int,
+	totals resourceSummaryTotals,
+) DeviceResourceSummary {
 	count := len(input.Inventory)
 	return DeviceResourceSummary{
 		SchemaVersion:                   DeviceResourceSummarySchemaVersion,
@@ -147,17 +186,17 @@ func ObserveDeviceResourceSummary(input DeviceResourceSummaryRequest) (DeviceRes
 		Notice:                          deviceResourceSummaryNotice,
 		DeviceCount:                     count,
 		RunnerInstanceCount:             count,
-		AvailableCPUCores:               availableCPU,
-		AvailableMemoryBytes:            availableMemory,
-		AvailableStorageBytes:           availableStorage,
-		AvailableGPUCount:               availableGPUCount,
-		AvailableGPUMemoryBytes:         availableGPUMemory,
+		AvailableCPUCores:               totals.cpuCores,
+		AvailableMemoryBytes:            totals.memoryBytes,
+		AvailableStorageBytes:           totals.storageBytes,
+		AvailableGPUCount:               totals.gpuCount,
+		AvailableGPUMemoryBytes:         totals.gpuMemoryBytes,
 		EligibleDeviceCount:             eligibleDevices,
 		EligibleInstanceCount:           eligibleInstances,
 		SelectedDeviceID:                nil,
 		SelectedInstanceID:              nil,
 		Authority:                       SessionPlacementAuthority{},
-	}, nil
+	}
 }
 
 func validSummaryPlacement(observation SessionPlacementObservation, owner Owner) bool {

@@ -57,23 +57,45 @@ func BuildPersistedInventoryPlacementInput(
 	value deviceinventory.PersistedInventoryState,
 	evaluationOwner deviceinventory.SnapshotOwner,
 ) (PersistedInventoryPlacementInput, error) {
+	canonical, err := canonicalPersistedInventoryPlacementState(value, evaluationOwner)
+	if err != nil {
+		return PersistedInventoryPlacementInput{}, err
+	}
+	input := persistedInventoryPlacementInputFromCanonical(canonical)
+	if err := ValidatePersistedInventoryPlacementInput(input); err != nil {
+		return PersistedInventoryPlacementInput{}, err
+	}
+	return input, nil
+}
+
+func canonicalPersistedInventoryPlacementState(
+	value deviceinventory.PersistedInventoryState,
+	evaluationOwner deviceinventory.SnapshotOwner,
+) (deviceinventory.PersistedInventoryState, error) {
 	// Rebuild the public persisted value so a caller-mutated value cannot bypass
 	// its revision, binding, lease, or capability-canonicality invariants.
 	canonical, err := deviceinventory.RestorePersistedInventory(value.Revision, value.Device, value.Runner)
 	if err != nil {
-		return PersistedInventoryPlacementInput{}, err
+		return deviceinventory.PersistedInventoryState{}, err
 	}
 	if canonical.Device.Owner != evaluationOwner {
-		return PersistedInventoryPlacementInput{}, deviceinventory.ErrInventoryOwnerMismatch
+		return deviceinventory.PersistedInventoryState{}, deviceinventory.ErrInventoryOwnerMismatch
 	}
 	if !validDeviceID(canonical.Device.Owner.TenantID) {
-		return PersistedInventoryPlacementInput{}, errInvalidPersistedInventoryPlacementInput
+		return deviceinventory.PersistedInventoryState{}, errInvalidPersistedInventoryPlacementInput
 	}
 	if canonical.Runner.ServerObservedAtMS > uint64(MaxSafeIntegerMS) ||
 		canonical.Runner.CapabilityLeaseExpiresAtMS > uint64(MaxSafeIntegerMS) {
-		return PersistedInventoryPlacementInput{}, errInvalidPersistedInventoryPlacementInput
+		return deviceinventory.PersistedInventoryState{}, errInvalidPersistedInventoryPlacementInput
 	}
-	input := PersistedInventoryPlacementInput{
+	return canonical, nil
+}
+
+func persistedInventoryPlacementInputFromCanonical(
+	canonical deviceinventory.PersistedInventoryState,
+) PersistedInventoryPlacementInput {
+	capabilities := canonical.Runner.Capabilities
+	return PersistedInventoryPlacementInput{
 		Revision:             canonical.Revision,
 		DeviceID:             canonical.Device.DeviceID,
 		InstanceID:           canonical.Runner.InstanceID,
@@ -87,16 +109,16 @@ func BuildPersistedInventoryPlacementInput(
 		SnapshotObservedAtMS: int64(canonical.Runner.ServerObservedAtMS),
 		LeaseExpiresAtMS:     int64(canonical.Runner.CapabilityLeaseExpiresAtMS),
 		Capabilities: deviceheartbeat.CapabilitySnapshot{
-			OperatingSystem:       canonical.Runner.Capabilities.OperatingSystem,
-			Architecture:          canonical.Runner.Capabilities.Architecture,
-			CPUCores:              canonical.Runner.Capabilities.CPUCores,
-			AvailableCPUCores:     canonical.Runner.Capabilities.AvailableCPUCores,
-			MemoryBytes:           canonical.Runner.Capabilities.MemoryBytes,
-			AvailableMemoryBytes:  canonical.Runner.Capabilities.AvailableMemoryBytes,
-			StorageBytes:          canonical.Runner.Capabilities.StorageBytes,
-			AvailableStorageBytes: canonical.Runner.Capabilities.AvailableStorageBytes,
-			GPUs:                  append(make([]deviceheartbeat.GPUCapability, 0, len(canonical.Runner.Capabilities.GPUs)), canonical.Runner.Capabilities.GPUs...),
-			Runtimes:              append(make([]string, 0, len(canonical.Runner.Capabilities.Runtimes)), canonical.Runner.Capabilities.Runtimes...),
+			OperatingSystem:       capabilities.OperatingSystem,
+			Architecture:          capabilities.Architecture,
+			CPUCores:              capabilities.CPUCores,
+			AvailableCPUCores:     capabilities.AvailableCPUCores,
+			MemoryBytes:           capabilities.MemoryBytes,
+			AvailableMemoryBytes:  capabilities.AvailableMemoryBytes,
+			StorageBytes:          capabilities.StorageBytes,
+			AvailableStorageBytes: capabilities.AvailableStorageBytes,
+			GPUs:                  append(make([]deviceheartbeat.GPUCapability, 0, len(capabilities.GPUs)), capabilities.GPUs...),
+			Runtimes:              append(make([]string, 0, len(capabilities.Runtimes)), capabilities.Runtimes...),
 		},
 		DataResidencyZones:         []string{},
 		TrustZone:                  "unknown",
@@ -106,10 +128,6 @@ func BuildPersistedInventoryPlacementInput(
 		OwnerDeclarationUnverified: true,
 		PolicyAttributesUnverified: true,
 	}
-	if err := ValidatePersistedInventoryPlacementInput(input); err != nil {
-		return PersistedInventoryPlacementInput{}, err
-	}
-	return input, nil
 }
 
 // ValidatePersistedInventoryPlacementInput keeps this boundary narrow. A
@@ -276,31 +294,9 @@ func EvaluatePersistedInventoryPlacement(
 	if !validOwner(request.Owner) || !validDeviceID(request.Owner.TenantID) || request.EvaluatedAtMS <= 0 || request.EvaluatedAtMS > MaxSafeIntegerMS || len(request.Inputs) > MaxDevices {
 		return PersistedInventoryPlacementBatchEvaluation{}, errInvalidPersistedInventoryPlacementInput
 	}
-	devices := make([]Device, 0, len(request.Inputs))
-	metadata := make(map[string]PersistedInventoryPlacementBatchDecision, len(request.Inputs))
-	seenInstances := make(map[string]struct{}, len(request.Inputs))
-	for _, input := range request.Inputs {
-		if err := ValidatePersistedInventoryPlacementInput(input); err != nil {
-			return PersistedInventoryPlacementBatchEvaluation{}, err
-		}
-		if input.Owner != request.Owner {
-			return PersistedInventoryPlacementBatchEvaluation{}, errors.New("owner_mismatch")
-		}
-		if _, exists := metadata[input.DeviceID]; exists {
-			return PersistedInventoryPlacementBatchEvaluation{}, errInvalidPersistedInventoryPlacementInput
-		}
-		if _, exists := seenInstances[input.InstanceID]; exists {
-			return PersistedInventoryPlacementBatchEvaluation{}, errInvalidPersistedInventoryPlacementInput
-		}
-		device, err := persistedInventoryPlacementDevice(input)
-		if err != nil {
-			return PersistedInventoryPlacementBatchEvaluation{}, err
-		}
-		devices = append(devices, device)
-		metadata[input.DeviceID] = PersistedInventoryPlacementBatchDecision{
-			Revision: input.Revision, DeviceID: input.DeviceID, InstanceID: input.InstanceID,
-		}
-		seenInstances[input.InstanceID] = struct{}{}
+	devices, metadata, err := persistedInventoryPlacementBatchDevices(request)
+	if err != nil {
+		return PersistedInventoryPlacementBatchEvaluation{}, err
 	}
 	result, err := Evaluate(Request{
 		SchemaVersion: RequestSchemaVersion, EvaluatedAtMS: request.EvaluatedAtMS,
@@ -310,6 +306,46 @@ func EvaluatePersistedInventoryPlacement(
 	if err != nil {
 		return PersistedInventoryPlacementBatchEvaluation{}, err
 	}
+	return persistedInventoryPlacementBatchEvaluation(request, result, metadata), nil
+}
+
+func persistedInventoryPlacementBatchDevices(
+	request PersistedInventoryPlacementBatchRequest,
+) ([]Device, map[string]PersistedInventoryPlacementBatchDecision, error) {
+	devices := make([]Device, 0, len(request.Inputs))
+	metadata := make(map[string]PersistedInventoryPlacementBatchDecision, len(request.Inputs))
+	seenInstances := make(map[string]struct{}, len(request.Inputs))
+	for _, input := range request.Inputs {
+		if err := ValidatePersistedInventoryPlacementInput(input); err != nil {
+			return nil, nil, err
+		}
+		if input.Owner != request.Owner {
+			return nil, nil, errors.New("owner_mismatch")
+		}
+		if _, exists := metadata[input.DeviceID]; exists {
+			return nil, nil, errInvalidPersistedInventoryPlacementInput
+		}
+		if _, exists := seenInstances[input.InstanceID]; exists {
+			return nil, nil, errInvalidPersistedInventoryPlacementInput
+		}
+		device, err := persistedInventoryPlacementDevice(input)
+		if err != nil {
+			return nil, nil, err
+		}
+		devices = append(devices, device)
+		metadata[input.DeviceID] = PersistedInventoryPlacementBatchDecision{
+			Revision: input.Revision, DeviceID: input.DeviceID, InstanceID: input.InstanceID,
+		}
+		seenInstances[input.InstanceID] = struct{}{}
+	}
+	return devices, metadata, nil
+}
+
+func persistedInventoryPlacementBatchEvaluation(
+	request PersistedInventoryPlacementBatchRequest,
+	result Result,
+	metadata map[string]PersistedInventoryPlacementBatchDecision,
+) PersistedInventoryPlacementBatchEvaluation {
 	decisions := make([]PersistedInventoryPlacementBatchDecision, 0, len(result.DeviceResults))
 	for _, device := range result.DeviceResults {
 		decision := metadata[device.DeviceID]
@@ -323,5 +359,5 @@ func EvaluatePersistedInventoryPlacement(
 		Owner:          request.Owner, EvaluatedAtMS: request.EvaluatedAtMS,
 		OwnerDeclarationUnverified: true, DeviceAttributesUnverified: true,
 		Decisions: decisions, Authority: PersistedInventoryPlacementBatchAuthority{},
-	}, nil
+	}
 }

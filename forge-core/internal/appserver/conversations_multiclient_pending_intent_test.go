@@ -10,10 +10,7 @@ import (
 	"time"
 )
 
-func runForgeConsolePendingIntentWidgetE2EWithToken(
-	t *testing.T,
-	apiURL, token, conversationID, pendingIntentID string,
-) {
+func forgeConsoleE2ERoot(t *testing.T) string {
 	t.Helper()
 	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
 	if consoleRoot == "" {
@@ -27,14 +24,49 @@ func runForgeConsolePendingIntentWidgetE2EWithToken(
 	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
 		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
 	}
+	return consoleRoot
+}
+
+func forgeConsoleFlutterExecutable(t *testing.T, purpose string) string {
+	t.Helper()
 	flutterBinary := os.Getenv("FLUTTER_BIN")
 	if flutterBinary == "" {
 		flutterBinary = "flutter"
 	}
 	flutterExecutable, err := exec.LookPath(flutterBinary)
 	if err != nil {
-		t.Fatalf("Flutter is required for the pending Run-intent widget E2E: %v", err)
+		t.Fatalf("Flutter is required for %s: %v", purpose, err)
 	}
+	return flutterExecutable
+}
+
+func forgeConsoleE2EInputFiles(
+	t *testing.T, input any, filename, encodeFailure, writeFailure string,
+) (string, string) {
+	t.Helper()
+	inputJSON, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("%s: %v", encodeFailure, err)
+	}
+	temporaryDirectory := t.TempDir()
+	inputPath := filepath.Join(temporaryDirectory, filename)
+	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
+		t.Fatalf("%s: %v", writeFailure, err)
+	}
+	flutterHome := filepath.Join(temporaryDirectory, "home")
+	if err := os.Mkdir(flutterHome, 0o700); err != nil {
+		t.Fatalf("create isolated Flutter home: %v", err)
+	}
+	return inputPath, flutterHome
+}
+
+func runForgeConsolePendingIntentWidgetE2EWithToken(
+	t *testing.T,
+	apiURL, token, conversationID, pendingIntentID string,
+) {
+	t.Helper()
+	consoleRoot := forgeConsoleE2ERoot(t)
+	flutterExecutable := forgeConsoleFlutterExecutable(t, "the pending Run-intent widget E2E")
 	input := struct {
 		APIURL          string `json:"api_url"`
 		AccessToken     string `json:"access_token"`
@@ -44,19 +76,8 @@ func runForgeConsolePendingIntentWidgetE2EWithToken(
 		APIURL: apiURL, AccessToken: token, ConversationID: conversationID,
 		PendingIntentID: pendingIntentID,
 	}
-	inputJSON, err := json.Marshal(input)
-	if err != nil {
-		t.Fatalf("encode Flutter pending Run-intent widget input: %v", err)
-	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "pending-intent-widget-e2e-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private Flutter pending Run-intent widget input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
+	inputPath, flutterHome := forgeConsoleE2EInputFiles(t, input, "pending-intent-widget-e2e-input.json",
+		"encode Flutter pending Run-intent widget input", "write private Flutter pending Run-intent widget input")
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable,
@@ -125,26 +146,8 @@ func runForgeConsolePendingRunIntentGateLiveConvergenceE2EWithToken(
 	existingPendingCount int,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for live pending Run-intent Gate E2E: %v", err)
-	}
+	consoleRoot := forgeConsoleE2ERoot(t)
+	flutterExecutable := forgeConsoleFlutterExecutable(t, "live pending Run-intent Gate E2E")
 	if runtimeExecutable == "" || expectedVersion < 1 || content == "" || idempotencyKey == "" || existingPendingCount < 1 {
 		t.Fatalf("invalid live pending Run-intent Gate E2E input: runtime=%q version=%d content=%q key=%q existing=%d", runtimeExecutable, expectedVersion, content, idempotencyKey, existingPendingCount)
 	}
@@ -166,19 +169,8 @@ func runForgeConsolePendingRunIntentGateLiveConvergenceE2EWithToken(
 		ExpectedVersion: expectedVersion, Content: content, IdempotencyKey: idempotencyKey,
 		RuntimeExecutable: runtimeExecutable, ExistingPendingCount: existingPendingCount,
 	}
-	inputJSON, err := json.Marshal(input)
-	if err != nil {
-		t.Fatalf("encode live Flutter pending Run-intent Gate input: %v", err)
-	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "pending-run-intent-gate-live-e2e-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private live Flutter pending Run-intent Gate input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
+	inputPath, flutterHome := forgeConsoleE2EInputFiles(t, input, "pending-run-intent-gate-live-e2e-input.json",
+		"encode live Flutter pending Run-intent Gate input", "write private live Flutter pending Run-intent Gate input")
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable,
@@ -190,14 +182,20 @@ func runForgeConsolePendingRunIntentGateLiveConvergenceE2EWithToken(
 		forgeConsoleTestEnvironment(inputPath, flutterHome),
 		"FORGE_PENDING_RUN_INTENT_LIVE_CONVERGENCE_E2E_INPUT="+inputPath,
 	)
+	runForgeConsolePendingRunIntentGateCommand(t, command,
+		"Flutter live pending Run-intent Gate E2E failed", "live pending Run-intent Gate E2E output exceeded the size limit")
+}
+
+func runForgeConsolePendingRunIntentGateCommand(t *testing.T, command *exec.Cmd, failure, overflow string) {
+	t.Helper()
 	var stdoutBuffer, stderrBuffer boundedCLIOutput
 	command.Stdout = &stdoutBuffer
 	command.Stderr = &stderrBuffer
 	if err := command.Run(); err != nil {
-		t.Fatalf("Flutter live pending Run-intent Gate E2E failed: stdout=%q stderr=%q", stdoutBuffer.String(), stderrBuffer.String())
+		t.Fatalf("%s: stdout=%q stderr=%q", failure, stdoutBuffer.String(), stderrBuffer.String())
 	}
 	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-		t.Fatalf("live pending Run-intent Gate E2E output exceeded the size limit")
+		t.Fatalf("%s", overflow)
 	}
 }
 
@@ -209,26 +207,8 @@ func runForgeConsolePendingRunIntentGateModeE2EWithToken(
 	submit bool, pendingIntentID string,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("resolve Console repository: %v", err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for the pending Run-intent Gate E2E: %v", err)
-	}
+	consoleRoot := forgeConsoleE2ERoot(t)
+	flutterExecutable := forgeConsoleFlutterExecutable(t, "the pending Run-intent Gate E2E")
 	if expectedVersion < 1 || content == "" || idempotencyKey == "" {
 		t.Fatalf("invalid pending Run-intent Gate E2E input: version=%d content=%q key=%q", expectedVersion, content, idempotencyKey)
 	}
@@ -250,19 +230,8 @@ func runForgeConsolePendingRunIntentGateModeE2EWithToken(
 		ExpectedVersion: expectedVersion, Content: content, IdempotencyKey: idempotencyKey,
 		Submit: submit, PendingIntentID: pendingIntentID,
 	}
-	inputJSON, err := json.Marshal(input)
-	if err != nil {
-		t.Fatalf("encode Flutter pending Run-intent Gate input: %v", err)
-	}
-	temporaryDirectory := t.TempDir()
-	inputPath := filepath.Join(temporaryDirectory, "pending-run-intent-gate-e2e-input.json")
-	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
-		t.Fatalf("write private Flutter pending Run-intent Gate input: %v", err)
-	}
-	flutterHome := filepath.Join(temporaryDirectory, "home")
-	if err := os.Mkdir(flutterHome, 0o700); err != nil {
-		t.Fatalf("create isolated Flutter home: %v", err)
-	}
+	inputPath, flutterHome := forgeConsoleE2EInputFiles(t, input, "pending-run-intent-gate-e2e-input.json",
+		"encode Flutter pending Run-intent Gate input", "write private Flutter pending Run-intent Gate input")
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable,
@@ -274,13 +243,6 @@ func runForgeConsolePendingRunIntentGateModeE2EWithToken(
 		forgeConsoleTestEnvironment(inputPath, flutterHome),
 		"FORGE_PENDING_RUN_INTENT_GATE_E2E_INPUT="+inputPath,
 	)
-	var stdoutBuffer, stderrBuffer boundedCLIOutput
-	command.Stdout = &stdoutBuffer
-	command.Stderr = &stderrBuffer
-	if err := command.Run(); err != nil {
-		t.Fatalf("Flutter pending Run-intent Gate E2E failed: stdout=%q stderr=%q", stdoutBuffer.String(), stderrBuffer.String())
-	}
-	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-		t.Fatalf("Flutter pending Run-intent Gate E2E output exceeded the size limit")
-	}
+	runForgeConsolePendingRunIntentGateCommand(t, command,
+		"Flutter pending Run-intent Gate E2E failed", "Flutter pending Run-intent Gate E2E output exceeded the size limit")
 }

@@ -112,6 +112,20 @@ func TestPersistedInventoryPlacementBatchContractFixture(t *testing.T) {
 func TestPersistedInventoryPlacementBatchErrorsAndEmptyInputs(t *testing.T) {
 	fixture := readPersistedInventoryPlacementBatchFixture(t)
 	source := readPersistedInventoryPlacementInputFixture(t)
+	base := persistedInventoryPlacementBatchBaseInputs(t, fixture, source)
+	assertPersistedInventoryPlacementBatchErrorCases(t, fixture, source, base)
+	if !fixture.EmptyInputs {
+		t.Fatal("fixture must define empty-input behavior")
+	}
+	assertPersistedInventoryPlacementBatchEmptyInputs(t, fixture, source)
+}
+
+func persistedInventoryPlacementBatchBaseInputs(
+	t *testing.T,
+	fixture persistedInventoryPlacementBatchFixture,
+	source persistedInventoryPlacementFixture,
+) []PersistedInventoryPlacementInput {
+	t.Helper()
 	base := make([]PersistedInventoryPlacementInput, 0, len(fixture.Cases))
 	for _, batchCase := range fixture.Cases {
 		input, err := BuildPersistedInventoryPlacementInput(batchStateForCase(source, batchCase), source.EvaluationOwner)
@@ -120,6 +134,16 @@ func TestPersistedInventoryPlacementBatchErrorsAndEmptyInputs(t *testing.T) {
 		}
 		base = append(base, input)
 	}
+	return base
+}
+
+func assertPersistedInventoryPlacementBatchErrorCases(
+	t *testing.T,
+	fixture persistedInventoryPlacementBatchFixture,
+	source persistedInventoryPlacementFixture,
+	base []PersistedInventoryPlacementInput,
+) {
+	t.Helper()
 	for _, errorCase := range fixture.ErrorCases {
 		t.Run(errorCase.Name, func(t *testing.T) {
 			inputs := append([]PersistedInventoryPlacementInput(nil), base...)
@@ -149,9 +173,14 @@ func TestPersistedInventoryPlacementBatchErrorsAndEmptyInputs(t *testing.T) {
 			}
 		})
 	}
-	if !fixture.EmptyInputs {
-		t.Fatal("fixture must define empty-input behavior")
-	}
+}
+
+func assertPersistedInventoryPlacementBatchEmptyInputs(
+	t *testing.T,
+	fixture persistedInventoryPlacementBatchFixture,
+	source persistedInventoryPlacementFixture,
+) {
+	t.Helper()
 	empty, err := EvaluatePersistedInventoryPlacement(PersistedInventoryPlacementBatchRequest{
 		Owner: sourceOwner(source), EvaluatedAtMS: fixture.EvaluatedAtMS,
 		Requirements: fixture.Requirements,

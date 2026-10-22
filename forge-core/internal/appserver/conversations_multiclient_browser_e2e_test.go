@@ -56,6 +56,20 @@ func runForgeConsoleBrowserRunObservationE2EWithToken(
 	)
 }
 
+type forgeConsoleBrowserInput struct {
+	PageURL                         string          `json:"page_url"`
+	AccessToken                     string          `json:"access_token"`
+	ConversationID                  string          `json:"conversation_id"`
+	Prompt                          string          `json:"prompt"`
+	RunID                           string          `json:"run_id,omitempty"`
+	RunObserved                     json.RawMessage `json:"run_observed,omitempty"`
+	ReloadSession                   bool            `json:"reload_session,omitempty"`
+	DeepLink                        bool            `json:"deep_link,omitempty"`
+	SessionObservation              json.RawMessage `json:"session_observation,omitempty"`
+	RunnerExecutionObservation      json.RawMessage `json:"runner_execution_observation,omitempty"`
+	SessionRunnerReceiptObservation json.RawMessage `json:"session_runner_receipt_observation,omitempty"`
+}
+
 func runForgeConsoleBrowserProcess(
 	t *testing.T,
 	apiURL, token, conversationID, prompt, runID string,
@@ -66,6 +80,36 @@ func runForgeConsoleBrowserProcess(
 	reloadSession bool,
 	deepLink bool,
 ) {
+	t.Helper()
+	pythonExecutable, runnerPath := forgeConsoleBrowserRunner(t)
+	input := forgeConsoleBrowserInput{
+		PageURL: apiURL + "/forge/", AccessToken: token,
+		ConversationID: conversationID, Prompt: prompt, RunID: runID, RunObserved: runObserved,
+		ReloadSession: reloadSession, DeepLink: deepLink,
+		SessionObservation: sessionObservation, RunnerExecutionObservation: runnerExecutionObservation,
+		SessionRunnerReceiptObservation: sessionRunnerReceiptObservation,
+	}
+	if deepLink {
+		input.PageURL = apiURL + "/forge/conversations/" + url.PathEscape(conversationID)
+	}
+	inputPath := writeForgeConsoleBrowserInput(t, input)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, pythonExecutable, runnerPath, inputPath)
+	var stdoutBuffer, stderrBuffer boundedCLIOutput
+	command.Stdout = &stdoutBuffer
+	command.Stderr = &stderrBuffer
+	err := command.Run()
+	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
+		t.Fatalf("Forge Console browser test output exceeded the size limit")
+	}
+	if err != nil {
+		t.Fatalf("Forge Console browser E2E failed: stdout=%q stderr=%q err=%v",
+			stdoutBuffer.String(), stderrBuffer.String(), err)
+	}
+}
+
+func forgeConsoleBrowserRunner(t *testing.T) (string, string) {
 	t.Helper()
 	pythonBinary := os.Getenv("FORGE_BROWSER_PYTHON")
 	if pythonBinary == "" {
@@ -84,28 +128,11 @@ func runForgeConsoleBrowserProcess(
 	if _, err := os.Stat(runnerPath); err != nil {
 		t.Fatalf("Forge Console browser E2E runner not found at %s: %v", runnerPath, err)
 	}
-	input := struct {
-		PageURL                         string          `json:"page_url"`
-		AccessToken                     string          `json:"access_token"`
-		ConversationID                  string          `json:"conversation_id"`
-		Prompt                          string          `json:"prompt"`
-		RunID                           string          `json:"run_id,omitempty"`
-		RunObserved                     json.RawMessage `json:"run_observed,omitempty"`
-		ReloadSession                   bool            `json:"reload_session,omitempty"`
-		DeepLink                        bool            `json:"deep_link,omitempty"`
-		SessionObservation              json.RawMessage `json:"session_observation,omitempty"`
-		RunnerExecutionObservation      json.RawMessage `json:"runner_execution_observation,omitempty"`
-		SessionRunnerReceiptObservation json.RawMessage `json:"session_runner_receipt_observation,omitempty"`
-	}{
-		PageURL: apiURL + "/forge/", AccessToken: token,
-		ConversationID: conversationID, Prompt: prompt, RunID: runID, RunObserved: runObserved,
-		ReloadSession: reloadSession, DeepLink: deepLink,
-		SessionObservation: sessionObservation, RunnerExecutionObservation: runnerExecutionObservation,
-		SessionRunnerReceiptObservation: sessionRunnerReceiptObservation,
-	}
-	if deepLink {
-		input.PageURL = apiURL + "/forge/conversations/" + url.PathEscape(conversationID)
-	}
+	return pythonExecutable, runnerPath
+}
+
+func writeForgeConsoleBrowserInput(t *testing.T, input forgeConsoleBrowserInput) string {
+	t.Helper()
 	inputJSON, err := json.Marshal(input)
 	if err != nil {
 		t.Fatalf("encode Forge browser integration input: %v", err)
@@ -114,20 +141,7 @@ func runForgeConsoleBrowserProcess(
 	if err := os.WriteFile(inputPath, inputJSON, 0o600); err != nil {
 		t.Fatalf("write private Forge browser integration input: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, pythonExecutable, runnerPath, inputPath)
-	var stdoutBuffer, stderrBuffer boundedCLIOutput
-	command.Stdout = &stdoutBuffer
-	command.Stderr = &stderrBuffer
-	err = command.Run()
-	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-		t.Fatalf("Forge Console browser test output exceeded the size limit")
-	}
-	if err != nil {
-		t.Fatalf("Forge Console browser E2E failed: stdout=%q stderr=%q err=%v",
-			stdoutBuffer.String(), stderrBuffer.String(), err)
-	}
+	return inputPath
 }
 
 func serveForgeConsoleWebAssets(webBuildDir string, apiRoutes http.Handler) http.Handler {
@@ -216,31 +230,13 @@ func assertForgeConsoleAPIAndWidgetRequestsHaveNoExecutionOrDeviceEffects(
 	}
 	if pendingIntentID != "" {
 		intentPath := conversationCollectionPath + "/" + conversationID + "/run-intents"
-		want[recordedConversationRequest{method: http.MethodPost, path: intentPath}] = 1
-		want[recordedConversationRequest{method: http.MethodGet, path: intentPath, query: "limit=25"}] = 1
-		want[recordedConversationRequest{
-			method: http.MethodGet,
-			path:   intentPath + "/" + pendingIntentID + "/timeline",
-			query:  "after_sequence=0&limit=25",
-		}] = 1
-		if pendingIntentFresh {
-			freshTimelinePathPrefix := intentPath + "/"
-			var freshTimeline []recordedConversationRequest
-			for _, request := range requests {
-				if request.method == http.MethodGet &&
-					request.query == "after_sequence=0&limit=25" &&
-					strings.HasPrefix(request.path, freshTimelinePathPrefix) &&
-					strings.HasSuffix(request.path, "/timeline") &&
-					request.path != intentPath+"/"+pendingIntentID+"/timeline" {
-					freshTimeline = append(freshTimeline, request)
-				}
-			}
-			if len(freshTimeline) != 1 {
-				t.Fatalf("expected one fresh pending-intent timeline read, got %#v", freshTimeline)
-			}
-			want[freshTimeline[0]] = 1
-		}
+		addForgeConsolePendingIntentRequests(t, want, requests, intentPath, pendingIntentID, pendingIntentFresh)
 	}
+	assertForgeConsoleRequestCounts(t, requests, want)
+}
+
+func assertForgeConsoleRequestCounts(t *testing.T, requests []recordedConversationRequest, want map[recordedConversationRequest]int) {
+	t.Helper()
 	got := make(map[recordedConversationRequest]int, len(want))
 	for _, request := range requests {
 		got[request]++
@@ -256,6 +252,37 @@ func assertForgeConsoleAPIAndWidgetRequestsHaveNoExecutionOrDeviceEffects(
 				t.Fatalf("unexpected Console API path %s %s?%s (device and effect routes must remain untouched)", request.method, request.path, request.query)
 			}
 		}
+	}
+}
+
+func addForgeConsolePendingIntentRequests(
+	t *testing.T, want map[recordedConversationRequest]int, requests []recordedConversationRequest,
+	intentPath, pendingIntentID string, pendingIntentFresh bool,
+) {
+	t.Helper()
+	want[recordedConversationRequest{method: http.MethodPost, path: intentPath}] = 1
+	want[recordedConversationRequest{method: http.MethodGet, path: intentPath, query: "limit=25"}] = 1
+	want[recordedConversationRequest{
+		method: http.MethodGet,
+		path:   intentPath + "/" + pendingIntentID + "/timeline",
+		query:  "after_sequence=0&limit=25",
+	}] = 1
+	if pendingIntentFresh {
+		freshTimelinePathPrefix := intentPath + "/"
+		var freshTimeline []recordedConversationRequest
+		for _, request := range requests {
+			if request.method == http.MethodGet &&
+				request.query == "after_sequence=0&limit=25" &&
+				strings.HasPrefix(request.path, freshTimelinePathPrefix) &&
+				strings.HasSuffix(request.path, "/timeline") &&
+				request.path != intentPath+"/"+pendingIntentID+"/timeline" {
+				freshTimeline = append(freshTimeline, request)
+			}
+		}
+		if len(freshTimeline) != 1 {
+			t.Fatalf("expected one fresh pending-intent timeline read, got %#v", freshTimeline)
+		}
+		want[freshTimeline[0]] = 1
 	}
 }
 
@@ -322,6 +349,23 @@ func assertForgeConsoleBrowserRequestsHaveNoExecutionOrDeviceEffects(
 		{method: http.MethodPost, path: promptPath}:                                   1,
 	}
 	got := make(map[recordedConversationRequest]int, len(required))
+	targetPromptReads, targetRunReads := countForgeConsoleBrowserRequests(t, requests, conversationID, promptPath, got)
+	if targetPromptReads == 0 || targetRunReads == 0 {
+		t.Fatalf("Forge browser did not read target session Prompt/Run pages: prompts=%d runs=%d requests=%#v",
+			targetPromptReads, targetRunReads, requests)
+	}
+	for request, minimum := range required {
+		if got[request] < minimum {
+			t.Fatalf("Forge browser request %#v count=%d want at least %d; observed %#v", request, got[request], minimum, requests)
+		}
+	}
+}
+
+func countForgeConsoleBrowserRequests(
+	t *testing.T, requests []recordedConversationRequest, conversationID, promptPath string,
+	got map[recordedConversationRequest]int,
+) (int, int) {
+	t.Helper()
 	targetPromptReads := 0
 	targetRunReads := 0
 	for _, request := range requests {
@@ -358,15 +402,7 @@ func assertForgeConsoleBrowserRequestsHaveNoExecutionOrDeviceEffects(
 			t.Fatalf("unexpected Forge browser API request %#v (Run writes, devices, and scheduling are forbidden)", request)
 		}
 	}
-	if targetPromptReads == 0 || targetRunReads == 0 {
-		t.Fatalf("Forge browser did not read target session Prompt/Run pages: prompts=%d runs=%d requests=%#v",
-			targetPromptReads, targetRunReads, requests)
-	}
-	for request, minimum := range required {
-		if got[request] < minimum {
-			t.Fatalf("Forge browser request %#v count=%d want at least %d; observed %#v", request, got[request], minimum, requests)
-		}
-	}
+	return targetPromptReads, targetRunReads
 }
 
 func assertForgeBrowserWriteVisibleToGoClient(

@@ -55,11 +55,8 @@ func EvaluatePersistedInventoryObservationV2(
 	requirements Requirements,
 	evaluatedAtMS int64,
 ) (PersistedInventoryPlacementV2Evaluation, error) {
-	if err := ValidateSessionDeviceObservationInventoryV2(observation); err != nil {
+	if err := validatePersistedInventoryV2ObservationInput(observation, owner, evaluatedAtMS); err != nil {
 		return PersistedInventoryPlacementV2Evaluation{}, err
-	}
-	if observation.Owner != owner || !validOwner(owner) || evaluatedAtMS <= 0 || evaluatedAtMS > MaxSafeIntegerMS {
-		return PersistedInventoryPlacementV2Evaluation{}, errInvalidRequest
 	}
 	if validateRequirements(requirements) != nil {
 		return PersistedInventoryPlacementV2Evaluation{}, errInvalidRequest
@@ -75,31 +72,7 @@ func EvaluatePersistedInventoryObservationV2(
 		decision := evaluatePersistedInventoryV2Candidate(candidate, requirements, evaluatedAtMS)
 		decisions = append(decisions, decision)
 	}
-	sort.Slice(decisions, func(left, right int) bool {
-		if decisions[left].DeviceID == decisions[right].DeviceID {
-			return decisions[left].InstanceID < decisions[right].InstanceID
-		}
-		return decisions[left].DeviceID < decisions[right].DeviceID
-	})
-	eligible := 0
-	for _, decision := range decisions {
-		if decision.MatchesRequirements {
-			eligible++
-		}
-	}
-	return PersistedInventoryPlacementV2Evaluation{
-		SchemaVersion:          PersistedInventoryPlacementV2SchemaVersion,
-		EvaluationMode:         PersistedInventoryPlacementV2EvaluationMode,
-		SourceSchemaVersion:    SessionDeviceObservationInventoryV2SchemaVersion,
-		Owner:                  owner,
-		EvaluatedAtMS:          evaluatedAtMS,
-		Notice:                 PersistedInventoryPlacementV2Notice,
-		Decisions:              decisions,
-		EligibleCandidateCount: eligible,
-		SelectedDeviceID:       nil,
-		SelectedInstanceID:     nil,
-		Authority:              PersistedInventoryPlacementBatchAuthority{},
-	}, nil
+	return newPersistedInventoryPlacementV2Evaluation(owner, evaluatedAtMS, decisions), nil
 }
 
 // EvaluatePolicyCompleteInventoryObservationV2 evaluates the lifecycle
@@ -116,12 +89,10 @@ func EvaluatePolicyCompleteInventoryObservationV2(
 	requirements Requirements,
 	evaluatedAtMS int64,
 ) (PersistedInventoryPlacementV2Evaluation, error) {
-	if err := ValidateSessionDeviceObservationInventoryV2(observation); err != nil {
+	if err := validatePersistedInventoryV2ObservationInput(observation, owner, evaluatedAtMS); err != nil {
 		return PersistedInventoryPlacementV2Evaluation{}, err
 	}
-	if err := ValidatePlacementPolicyRegistry(policy); err != nil ||
-		policy.Owner != owner || observation.Owner != owner || !validOwner(owner) ||
-		evaluatedAtMS <= 0 || evaluatedAtMS > MaxSafeIntegerMS {
+	if err := ValidatePlacementPolicyRegistry(policy); err != nil || policy.Owner != owner {
 		return PersistedInventoryPlacementV2Evaluation{}, errInvalidRequest
 	}
 	if validateRequirements(requirements) != nil {
@@ -130,6 +101,33 @@ func EvaluatePolicyCompleteInventoryObservationV2(
 	if requirements.GPU.Runtime != "" {
 		return PersistedInventoryPlacementV2Evaluation{}, errors.New("unsupported_policy_placement_gpu_runtime")
 	}
+	decisions, err := persistedInventoryV2PolicyDecisions(observation, policy, requirements, evaluatedAtMS)
+	if err != nil {
+		return PersistedInventoryPlacementV2Evaluation{}, err
+	}
+	return newPersistedInventoryPlacementV2Evaluation(owner, evaluatedAtMS, decisions), nil
+}
+
+func validatePersistedInventoryV2ObservationInput(
+	observation SessionDeviceObservationInventoryV2,
+	owner Owner,
+	evaluatedAtMS int64,
+) error {
+	if err := ValidateSessionDeviceObservationInventoryV2(observation); err != nil {
+		return err
+	}
+	if observation.Owner != owner || !validOwner(owner) || evaluatedAtMS <= 0 || evaluatedAtMS > MaxSafeIntegerMS {
+		return errInvalidRequest
+	}
+	return nil
+}
+
+func persistedInventoryV2PolicyDecisions(
+	observation SessionDeviceObservationInventoryV2,
+	policy PlacementPolicyRegistry,
+	requirements Requirements,
+	evaluatedAtMS int64,
+) ([]PersistedInventoryPlacementV2Decision, error) {
 	byInstance := make(map[string]PlacementPolicy, len(policy.Policies))
 	for _, value := range policy.Policies {
 		byInstance[value.InstanceID] = value
@@ -140,35 +138,55 @@ func EvaluatePolicyCompleteInventoryObservationV2(
 		if !present || value.DeviceID != candidate.Device.DeviceID ||
 			value.Revision != candidate.Revision || value.Generation != candidate.Generation ||
 			value.HeartbeatSequence != candidate.HeartbeatSequence {
-			return PersistedInventoryPlacementV2Evaluation{}, ErrPlacementPolicyRegistryBinding
+			return nil, ErrPlacementPolicyRegistryBinding
 		}
 		decision := evaluatePersistedInventoryV2CandidateWithPolicy(candidate, requirements, evaluatedAtMS, value)
 		decisions = append(decisions, decision)
 	}
 	if len(byInstance) != len(observation.Devices) {
-		return PersistedInventoryPlacementV2Evaluation{}, ErrPlacementPolicyRegistryBinding
+		return nil, ErrPlacementPolicyRegistryBinding
 	}
+	return decisions, nil
+}
+
+func newPersistedInventoryPlacementV2Evaluation(
+	owner Owner,
+	evaluatedAtMS int64,
+	decisions []PersistedInventoryPlacementV2Decision,
+) PersistedInventoryPlacementV2Evaluation {
+	sortPersistedInventoryV2Decisions(decisions)
+	return PersistedInventoryPlacementV2Evaluation{
+		SchemaVersion:          PersistedInventoryPlacementV2SchemaVersion,
+		EvaluationMode:         PersistedInventoryPlacementV2EvaluationMode,
+		SourceSchemaVersion:    SessionDeviceObservationInventoryV2SchemaVersion,
+		Owner:                  owner,
+		EvaluatedAtMS:          evaluatedAtMS,
+		Notice:                 PersistedInventoryPlacementV2Notice,
+		Decisions:              decisions,
+		EligibleCandidateCount: eligiblePersistedInventoryV2Count(decisions),
+		SelectedDeviceID:       nil,
+		SelectedInstanceID:     nil,
+		Authority:              PersistedInventoryPlacementBatchAuthority{},
+	}
+}
+
+func sortPersistedInventoryV2Decisions(decisions []PersistedInventoryPlacementV2Decision) {
 	sort.Slice(decisions, func(left, right int) bool {
 		if decisions[left].DeviceID == decisions[right].DeviceID {
 			return decisions[left].InstanceID < decisions[right].InstanceID
 		}
 		return decisions[left].DeviceID < decisions[right].DeviceID
 	})
+}
+
+func eligiblePersistedInventoryV2Count(decisions []PersistedInventoryPlacementV2Decision) int {
 	eligible := 0
 	for _, decision := range decisions {
 		if decision.MatchesRequirements {
 			eligible++
 		}
 	}
-	return PersistedInventoryPlacementV2Evaluation{
-		SchemaVersion:       PersistedInventoryPlacementV2SchemaVersion,
-		EvaluationMode:      PersistedInventoryPlacementV2EvaluationMode,
-		SourceSchemaVersion: SessionDeviceObservationInventoryV2SchemaVersion,
-		Owner:               owner, EvaluatedAtMS: evaluatedAtMS, Notice: PersistedInventoryPlacementV2Notice,
-		Decisions: decisions, EligibleCandidateCount: eligible,
-		SelectedDeviceID: nil, SelectedInstanceID: nil,
-		Authority: PersistedInventoryPlacementBatchAuthority{},
-	}, nil
+	return eligible
 }
 
 func evaluatePersistedInventoryV2Candidate(
@@ -192,78 +210,7 @@ func evaluatePersistedInventoryV2CandidateWithPolicy(
 	policy PlacementPolicy,
 ) PersistedInventoryPlacementV2Decision {
 	device := candidate.Device
-	reasons := make([]string, 0, 12)
-	if device.ApprovalState == "pending" {
-		reasons = append(reasons, "approval_pending")
-	} else if device.ApprovalState == "revoked" {
-		reasons = append(reasons, "device_revoked")
-	}
-	if device.CordonState == "cordoned" {
-		reasons = append(reasons, "device_cordoned")
-	}
-	if device.Liveness == "offline" {
-		reasons = append(reasons, "declared_offline")
-	}
-	if device.SnapshotObservedAtMS > evaluatedAtMS {
-		reasons = append(reasons, "snapshot_declared_from_future")
-	} else if evaluatedAtMS-device.SnapshotObservedAtMS > PersistedInventoryPlacementStaleAfterMS {
-		reasons = append(reasons, "snapshot_stale")
-	}
-	if device.LeaseExpiresAtMS <= evaluatedAtMS {
-		reasons = append(reasons, "declared_lease_expired")
-	}
-	if device.ReservationState == "reserved" {
-		reasons = append(reasons, "device_reserved")
-	}
-	if device.OS != requirements.OS {
-		reasons = append(reasons, "os_mismatch")
-	}
-	if device.Architecture != requirements.Architecture {
-		reasons = append(reasons, "architecture_mismatch")
-	}
-	if device.AvailableCPUCores < requirements.MinCPUCores {
-		reasons = append(reasons, "cpu_cores_insufficient")
-	}
-	if device.AvailableMemoryBytes < requirements.MinMemoryBytes {
-		reasons = append(reasons, "memory_insufficient")
-	}
-	if device.AvailableStorage < requirements.MinStorageBytes {
-		reasons = append(reasons, "storage_insufficient")
-	}
-	if !contains(device.Runtimes, requirements.Runtime) {
-		reasons = append(reasons, "runtime_missing")
-	}
-	if requirements.GPU.Required {
-		if len(device.GPUs) == 0 {
-			reasons = append(reasons, "gpu_missing")
-		} else {
-			sufficient := false
-			for _, gpu := range device.GPUs {
-				if gpu.AvailableMemoryBytes >= requirements.GPU.MinMemoryBytes {
-					sufficient = true
-					break
-				}
-			}
-			if !sufficient {
-				reasons = append(reasons, "gpu_memory_insufficient")
-			}
-		}
-	}
-	if !intersects(requirements.DataResidencyZones, policy.DataResidencyZones) {
-		reasons = append(reasons, "data_residency_zone_mismatch")
-	}
-	if policy.TrustZone == "unknown" {
-		reasons = append(reasons, "trust_zone_unconfirmed")
-	} else if trustRankValue(policy.TrustZone) < trustRankValue(requirements.MinimumTrustZone) {
-		reasons = append(reasons, "trust_zone_below_minimum")
-	}
-	if !sandboxFloorMet(requirements.SandboxFloor, policy.SandboxLevels) {
-		reasons = append(reasons, "sandbox_floor_unmet")
-	}
-	if policy.ActiveConcurrency > policy.ConcurrencyLimit ||
-		requirements.ConcurrencySlots > policy.ConcurrencyLimit-policy.ActiveConcurrency {
-		reasons = append(reasons, "concurrency_capacity_insufficient")
-	}
+	reasons := persistedInventoryV2ExclusionReasons(device, requirements, policy, evaluatedAtMS)
 	sort.Strings(reasons)
 	availableGPUMemoryBytes := uint64(0)
 	for _, gpu := range device.GPUs {
@@ -286,6 +233,101 @@ func evaluatePersistedInventoryV2CandidateWithPolicy(
 		OwnerDeclarationUnverified: true,
 		DeviceAttributesUnverified: true,
 	}
+}
+
+func persistedInventoryV2ExclusionReasons(
+	device DeviceV2,
+	requirements Requirements,
+	policy PlacementPolicy,
+	evaluatedAtMS int64,
+) []string {
+	reasons := make([]string, 0, 12)
+	reasons = appendPersistedInventoryV2DeviceReasons(reasons, device, evaluatedAtMS)
+	reasons = appendPersistedInventoryV2RequirementReasons(reasons, device, requirements)
+	return appendPersistedInventoryV2PolicyReasons(reasons, policy, requirements)
+}
+
+func appendPersistedInventoryV2DeviceReasons(reasons []string, device DeviceV2, evaluatedAtMS int64) []string {
+	if device.ApprovalState == "pending" {
+		reasons = append(reasons, "approval_pending")
+	} else if device.ApprovalState == "revoked" {
+		reasons = append(reasons, "device_revoked")
+	}
+	if device.CordonState == "cordoned" {
+		reasons = append(reasons, "device_cordoned")
+	}
+	if device.Liveness == "offline" {
+		reasons = append(reasons, "declared_offline")
+	}
+	if device.SnapshotObservedAtMS > evaluatedAtMS {
+		reasons = append(reasons, "snapshot_declared_from_future")
+	} else if evaluatedAtMS-device.SnapshotObservedAtMS > PersistedInventoryPlacementStaleAfterMS {
+		reasons = append(reasons, "snapshot_stale")
+	}
+	if device.LeaseExpiresAtMS <= evaluatedAtMS {
+		reasons = append(reasons, "declared_lease_expired")
+	}
+	if device.ReservationState == "reserved" {
+		reasons = append(reasons, "device_reserved")
+	}
+	return reasons
+}
+
+func appendPersistedInventoryV2RequirementReasons(reasons []string, device DeviceV2, requirements Requirements) []string {
+	if device.OS != requirements.OS {
+		reasons = append(reasons, "os_mismatch")
+	}
+	if device.Architecture != requirements.Architecture {
+		reasons = append(reasons, "architecture_mismatch")
+	}
+	if device.AvailableCPUCores < requirements.MinCPUCores {
+		reasons = append(reasons, "cpu_cores_insufficient")
+	}
+	if device.AvailableMemoryBytes < requirements.MinMemoryBytes {
+		reasons = append(reasons, "memory_insufficient")
+	}
+	if device.AvailableStorage < requirements.MinStorageBytes {
+		reasons = append(reasons, "storage_insufficient")
+	}
+	if !contains(device.Runtimes, requirements.Runtime) {
+		reasons = append(reasons, "runtime_missing")
+	}
+	if requirements.GPU.Required {
+		if len(device.GPUs) == 0 {
+			reasons = append(reasons, "gpu_missing")
+		} else if !persistedInventoryV2GPUMemorySufficient(device.GPUs, requirements.GPU.MinMemoryBytes) {
+			reasons = append(reasons, "gpu_memory_insufficient")
+		}
+	}
+	return reasons
+}
+
+func persistedInventoryV2GPUMemorySufficient(gpus []GPUDeclarationV2, minMemoryBytes uint64) bool {
+	for _, gpu := range gpus {
+		if gpu.AvailableMemoryBytes >= minMemoryBytes {
+			return true
+		}
+	}
+	return false
+}
+
+func appendPersistedInventoryV2PolicyReasons(reasons []string, policy PlacementPolicy, requirements Requirements) []string {
+	if !intersects(requirements.DataResidencyZones, policy.DataResidencyZones) {
+		reasons = append(reasons, "data_residency_zone_mismatch")
+	}
+	if policy.TrustZone == "unknown" {
+		reasons = append(reasons, "trust_zone_unconfirmed")
+	} else if trustRankValue(policy.TrustZone) < trustRankValue(requirements.MinimumTrustZone) {
+		reasons = append(reasons, "trust_zone_below_minimum")
+	}
+	if !sandboxFloorMet(requirements.SandboxFloor, policy.SandboxLevels) {
+		reasons = append(reasons, "sandbox_floor_unmet")
+	}
+	if policy.ActiveConcurrency > policy.ConcurrencyLimit ||
+		requirements.ConcurrencySlots > policy.ConcurrencyLimit-policy.ActiveConcurrency {
+		reasons = append(reasons, "concurrency_capacity_insufficient")
+	}
+	return reasons
 }
 
 func trustRankValue(value string) int {

@@ -103,6 +103,19 @@ func ObserveRunnerDispatchAdmission(
 	reasons := dispatchAdmissionRejectionReasons(
 		commandBindingValid, lease.Current, lease.Active, attemptStateAdmissible,
 	)
+	return newRunnerDispatchAdmissionObservation(
+		input, lease, commandSHA256, commandBindingValid, attemptStateAdmissible, reasons,
+	), nil
+}
+
+func newRunnerDispatchAdmissionObservation(
+	input RunnerDispatchAdmissionRequest,
+	lease RunnerDispatchAdmissionLease,
+	commandSHA256 string,
+	commandBindingValid bool,
+	attemptStateAdmissible bool,
+	reasons []string,
+) RunnerDispatchAdmissionObservation {
 	return RunnerDispatchAdmissionObservation{
 		SchemaVersion:          RunnerDispatchAdmissionSchemaVersion,
 		EvaluationMode:         RunnerDispatchAdmissionEvaluationMode,
@@ -126,7 +139,7 @@ func ObserveRunnerDispatchAdmission(
 		RejectionReasons:       reasons,
 		PreviewOnly:            true,
 		Authority:              RunnerDispatchAdmissionAuthority{},
-	}, nil
+	}
 }
 
 // Validate prevents a client from treating a recheck as command authority.

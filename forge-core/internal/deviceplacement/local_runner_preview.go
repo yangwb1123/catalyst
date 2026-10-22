@@ -107,17 +107,35 @@ func (adapter LocalRunnerPreviewAdapter) Execute(
 	if err != nil {
 		return LocalRunnerPreviewObservation{}, err
 	}
-	if err := request.Grant.Validate(); err != nil {
+	if err := validateLocalRunnerPreviewRequest(request); err != nil {
 		return LocalRunnerPreviewObservation{}, err
 	}
+	output, exitCode, disposition := adapter.runLocalRunnerPreview(ctx, request)
+	terminal, session, err := observeLocalRunnerPreviewReceipts(intent, request, disposition)
+	if err != nil {
+		return LocalRunnerPreviewObservation{}, err
+	}
+	return newLocalRunnerPreviewObservation(intent, session, terminal, request, output, exitCode), nil
+}
+
+func validateLocalRunnerPreviewRequest(request LocalRunnerPreviewRequest) error {
+	if err := request.Grant.Validate(); err != nil {
+		return err
+	}
 	if !sameRunnerLeaseProof(request.Intent.Command.LeaseProof, request.Grant) {
-		return LocalRunnerPreviewObservation{}, errInvalidRequest
+		return errInvalidRequest
 	}
 	if request.ObservedAtMS < request.Grant.IssuedAtMS ||
 		request.ObservedAtMS >= request.Grant.ExpiresAtMS {
-		return LocalRunnerPreviewObservation{}, errInvalidRequest
+		return errInvalidRequest
 	}
+	return nil
+}
 
+func (adapter LocalRunnerPreviewAdapter) runLocalRunnerPreview(
+	ctx context.Context,
+	request LocalRunnerPreviewRequest,
+) (string, int, RunnerTerminalDisposition) {
 	output, exitCode, runErr := adapter.Executor.Run(
 		ctx,
 		append([]string(nil), request.Intent.Command.Argv...),
@@ -125,6 +143,14 @@ func (adapter LocalRunnerPreviewAdapter) Execute(
 		time.Duration(request.Intent.Command.TimeoutMS)*time.Millisecond,
 	)
 	disposition := runnerPreviewDisposition(output, exitCode, runErr, request.Intent.Command.MaxOutputBytes)
+	return output, exitCode, disposition
+}
+
+func observeLocalRunnerPreviewReceipts(
+	intent RunnerExecutionIntentObservation,
+	request LocalRunnerPreviewRequest,
+	disposition RunnerTerminalDisposition,
+) (RunnerTerminalReceiptObservation, SessionRunnerReceiptObservation, error) {
 	receipt := RunnerTerminalReceipt{
 		V:             1,
 		CommandID:     request.Intent.Command.CommandID,
@@ -143,7 +169,7 @@ func (adapter LocalRunnerPreviewAdapter) Execute(
 		Grant: request.Grant, Command: terminalCommand, Receipt: receipt,
 	})
 	if err != nil {
-		return LocalRunnerPreviewObservation{}, err
+		return RunnerTerminalReceiptObservation{}, SessionRunnerReceiptObservation{}, err
 	}
 	session, err := ObserveSessionRunnerReceipt(SessionRunnerReceiptObservationRequest{
 		Owner:          intent.Owner,
@@ -154,8 +180,19 @@ func (adapter LocalRunnerPreviewAdapter) Execute(
 		Receipt:        terminal,
 	})
 	if err != nil {
-		return LocalRunnerPreviewObservation{}, err
+		return RunnerTerminalReceiptObservation{}, SessionRunnerReceiptObservation{}, err
 	}
+	return terminal, session, nil
+}
+
+func newLocalRunnerPreviewObservation(
+	intent RunnerExecutionIntentObservation,
+	session SessionRunnerReceiptObservation,
+	terminal RunnerTerminalReceiptObservation,
+	request LocalRunnerPreviewRequest,
+	output string,
+	exitCode int,
+) LocalRunnerPreviewObservation {
 	return LocalRunnerPreviewObservation{
 		SchemaVersion:   LocalRunnerPreviewSchemaVersion,
 		EvaluationMode:  LocalRunnerPreviewEvaluationMode,
@@ -172,7 +209,7 @@ func (adapter LocalRunnerPreviewAdapter) Execute(
 		ExecutorInvoked: true,
 		PreviewOnly:     true,
 		Authority:       LocalRunnerPreviewAuthority{},
-	}, nil
+	}
 }
 
 // Validate checks a returned preview after transport or JSON decoding. It

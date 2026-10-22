@@ -75,11 +75,18 @@ func TestBuildPersistedInventoryObservationRetainsDeclaredStates(t *testing.T) {
 func TestBuildPersistedInventoryObservationRejectsUnsafeAndUnsupportedValues(t *testing.T) {
 	owner := deviceinventory.SnapshotOwner{Issuer: "issuer", Subject: "user", TenantID: "tenant"}
 	base := persistedInventoryObservationState(t, owner, "device-a", "runner-a")
-	tests := []struct {
-		name   string
-		mutate func(*deviceinventory.PersistedInventoryState)
-		want   error
-	}{
+	assertPersistedInventoryObservationRejections(t, owner, base)
+	assertPersistedInventoryObservationUnsupportedValues(t, owner, base)
+}
+
+type persistedInventoryObservationRejectionCase struct {
+	name   string
+	mutate func(*deviceinventory.PersistedInventoryState)
+	want   error
+}
+
+func persistedInventoryObservationRejectionCases() []persistedInventoryObservationRejectionCase {
+	return []persistedInventoryObservationRejectionCase{
 		{name: "foreign owner", mutate: func(value *deviceinventory.PersistedInventoryState) { value.Device.Owner.Subject = "foreign" }, want: deviceinventory.ErrInventoryOwnerMismatch},
 		{name: "future snapshot", mutate: func(value *deviceinventory.PersistedInventoryState) {
 			value.Runner.ServerObservedAtMS, value.Runner.CapabilityLeaseExpiresAtMS = 300_000, 400_000
@@ -93,7 +100,15 @@ func TestBuildPersistedInventoryObservationRejectsUnsafeAndUnsupportedValues(t *
 			value.Device.DeviceID, value.Runner.DeviceID = "device-b", "device-b"
 		}, want: ErrDuplicatePersistedInventoryInstance},
 	}
-	for _, test := range tests {
+}
+
+func assertPersistedInventoryObservationRejections(
+	t *testing.T,
+	owner deviceinventory.SnapshotOwner,
+	base deviceinventory.PersistedInventoryState,
+) {
+	t.Helper()
+	for _, test := range persistedInventoryObservationRejectionCases() {
 		t.Run(test.name, func(t *testing.T) {
 			left := base
 			right := base
@@ -108,19 +123,10 @@ func TestBuildPersistedInventoryObservationRejectsUnsafeAndUnsupportedValues(t *
 			}
 		})
 	}
+}
 
-	if _, err := BuildPersistedInventoryObservation([]deviceinventory.PersistedInventoryState{base}, owner, uint64(MaxSafeIntegerMS)+1); err != ErrInvalidPersistedInventoryObservation {
-		t.Fatalf("unsafe evaluation time error = %v", err)
-	}
-	withGPU := base
-	withGPU.Runner.Capabilities.GPUs = []deviceheartbeat.GPUCapability{{ID: "gpu-a", Vendor: "vendor", MemoryBytes: 1, AvailableMemoryBytes: 1}}
-	if _, err := BuildPersistedInventoryObservation([]deviceinventory.PersistedInventoryState{withGPU}, owner, 200_000); err != ErrUnsupportedPersistedInventoryObservation {
-		t.Fatalf("GPU error = %v", err)
-	}
-	for _, test := range []struct {
-		name   string
-		mutate func(*deviceinventory.PersistedInventoryState)
-	}{
+func persistedInventoryObservationUnsafeCapabilityCases() []persistedInventoryObservationRejectionCase {
+	return []persistedInventoryObservationRejectionCase{
 		{name: "unsafe available memory", mutate: func(value *deviceinventory.PersistedInventoryState) {
 			value.Runner.Capabilities.MemoryBytes = uint64(MaxSafeIntegerMS) + 1
 			value.Runner.Capabilities.AvailableMemoryBytes = uint64(MaxSafeIntegerMS) + 1
@@ -129,7 +135,24 @@ func TestBuildPersistedInventoryObservationRejectsUnsafeAndUnsupportedValues(t *
 			value.Runner.Capabilities.StorageBytes = uint64(MaxSafeIntegerMS) + 1
 			value.Runner.Capabilities.AvailableStorageBytes = uint64(MaxSafeIntegerMS) + 1
 		}},
-	} {
+	}
+}
+
+func assertPersistedInventoryObservationUnsupportedValues(
+	t *testing.T,
+	owner deviceinventory.SnapshotOwner,
+	base deviceinventory.PersistedInventoryState,
+) {
+	t.Helper()
+	if _, err := BuildPersistedInventoryObservation([]deviceinventory.PersistedInventoryState{base}, owner, uint64(MaxSafeIntegerMS)+1); err != ErrInvalidPersistedInventoryObservation {
+		t.Fatalf("unsafe evaluation time error = %v", err)
+	}
+	withGPU := base
+	withGPU.Runner.Capabilities.GPUs = []deviceheartbeat.GPUCapability{{ID: "gpu-a", Vendor: "vendor", MemoryBytes: 1, AvailableMemoryBytes: 1}}
+	if _, err := BuildPersistedInventoryObservation([]deviceinventory.PersistedInventoryState{withGPU}, owner, 200_000); err != ErrUnsupportedPersistedInventoryObservation {
+		t.Fatalf("GPU error = %v", err)
+	}
+	for _, test := range persistedInventoryObservationUnsafeCapabilityCases() {
 		t.Run(test.name, func(t *testing.T) {
 			value := base
 			test.mutate(&value)

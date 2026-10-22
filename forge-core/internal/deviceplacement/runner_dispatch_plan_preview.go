@@ -115,38 +115,70 @@ func ObserveRunnerDispatchPlanPreview(
 	}
 	leaseActive := lease.IsActive(uint64(input.Placement.EvaluatedAtMS))
 	stateAdmissible := dispatchableAttemptState(input.AttemptState)
-	candidates := make([]RunnerDispatchPlanCandidate, 0, len(placement.DeviceResults))
+	candidates, readyCount := runnerDispatchPlanPreviewCandidates(
+		placement.DeviceResults, input.Lease.TargetID, leaseActive, stateAdmissible,
+	)
+	return newRunnerDispatchPlanPreviewObservation(input, leaseActive, stateAdmissible, candidates, readyCount), nil
+}
+
+func runnerDispatchPlanPreviewCandidates(
+	results []DeviceResult,
+	leaseTargetID string,
+	leaseActive bool,
+	stateAdmissible bool,
+) ([]RunnerDispatchPlanCandidate, int) {
+	candidates := make([]RunnerDispatchPlanCandidate, 0, len(results))
 	readyCount := 0
-	for _, result := range placement.DeviceResults {
-		leaseTargetMatch := result.DeviceID == input.Lease.TargetID
-		candidate := RunnerDispatchPlanCandidate{
-			TargetID:               result.DeviceID,
-			AttributesUnverified:   result.AttributesUnverified,
-			MatchesRequirements:    result.MatchesRequirements,
-			LeaseTargetMatch:       leaseTargetMatch,
-			LeaseActive:            leaseActive,
-			AttemptStateAdmissible: stateAdmissible,
-			// Keep an empty JSON array on the wire for a ready candidate. A
-			// nil slice would encode as `null`, which violates the strict
-			// cross-language contract consumed by Runtime and Console.
-			Reasons: append([]string{}, result.ExclusionReasons...),
-		}
-		if !leaseTargetMatch {
-			candidate.Reasons = append(candidate.Reasons, "lease_target_mismatch")
-		}
-		if !leaseActive {
-			candidate.Reasons = append(candidate.Reasons, "lease_inactive_at_evaluated_time")
-		}
-		if !stateAdmissible {
-			candidate.Reasons = append(candidate.Reasons, "attempt_state_not_dispatchable")
-		}
-		candidate.Reasons = sortedUniqueStrings(candidate.Reasons)
-		candidate.DeclarativeReady = result.MatchesRequirements && leaseTargetMatch && leaseActive && stateAdmissible
-		if candidate.DeclarativeReady {
+	for _, result := range results {
+		candidate, ready := runnerDispatchPlanPreviewCandidate(result, leaseTargetID, leaseActive, stateAdmissible)
+		if ready {
 			readyCount++
 		}
 		candidates = append(candidates, candidate)
 	}
+	return candidates, readyCount
+}
+
+func runnerDispatchPlanPreviewCandidate(
+	result DeviceResult,
+	leaseTargetID string,
+	leaseActive bool,
+	stateAdmissible bool,
+) (RunnerDispatchPlanCandidate, bool) {
+	leaseTargetMatch := result.DeviceID == leaseTargetID
+	candidate := RunnerDispatchPlanCandidate{
+		TargetID:               result.DeviceID,
+		AttributesUnverified:   result.AttributesUnverified,
+		MatchesRequirements:    result.MatchesRequirements,
+		LeaseTargetMatch:       leaseTargetMatch,
+		LeaseActive:            leaseActive,
+		AttemptStateAdmissible: stateAdmissible,
+		// Keep an empty JSON array on the wire for a ready candidate. A
+		// nil slice would encode as `null`, which violates the strict
+		// cross-language contract consumed by Runtime and Console.
+		Reasons: append([]string{}, result.ExclusionReasons...),
+	}
+	if !leaseTargetMatch {
+		candidate.Reasons = append(candidate.Reasons, "lease_target_mismatch")
+	}
+	if !leaseActive {
+		candidate.Reasons = append(candidate.Reasons, "lease_inactive_at_evaluated_time")
+	}
+	if !stateAdmissible {
+		candidate.Reasons = append(candidate.Reasons, "attempt_state_not_dispatchable")
+	}
+	candidate.Reasons = sortedUniqueStrings(candidate.Reasons)
+	candidate.DeclarativeReady = result.MatchesRequirements && leaseTargetMatch && leaseActive && stateAdmissible
+	return candidate, candidate.DeclarativeReady
+}
+
+func newRunnerDispatchPlanPreviewObservation(
+	input RunnerDispatchPlanPreviewRequest,
+	leaseActive bool,
+	stateAdmissible bool,
+	candidates []RunnerDispatchPlanCandidate,
+	readyCount int,
+) RunnerDispatchPlanPreviewObservation {
 	return RunnerDispatchPlanPreviewObservation{
 		SchemaVersion:          RunnerDispatchPlanPreviewSchemaVersion,
 		EvaluationMode:         RunnerDispatchPlanPreviewEvaluationMode,
@@ -171,7 +203,7 @@ func ObserveRunnerDispatchPlanPreview(
 		ExecutionAuthorized:    false,
 		DispatchPerformed:      false,
 		Authority:              RunnerDispatchPlanPreviewAuthority{},
-	}, nil
+	}
 }
 
 // Validate checks a decoded observation and prevents a transport consumer

@@ -8,6 +8,7 @@ import (
 	intentmodel "forgeos/forge-core/internal/runtimebridge/intentmodel"
 	model "forgeos/forge-core/internal/runtimebridge/model"
 	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +21,19 @@ func assertSnaplinkRustCLISharedSession(
 	t *testing.T,
 	executable, apiURL, issuer, tokenA, tokenB, conversationID string,
 ) intentmodel.PendingRunIntentSubmissionResult {
+	t.Helper()
+	assertSnaplinkRustCLISessionReads(t, executable, apiURL, tokenA, tokenB, conversationID)
+	submitted := assertSnaplinkRustCLIReplayedIntent(t, executable, apiURL, tokenB, conversationID)
+	freshSubmitted := assertSnaplinkRustCLIFreshIntent(t, executable, apiURL, tokenB, conversationID, submitted.Intent.IntentID)
+	assertSnaplinkRustCLIHasNoRuns(t, executable, apiURL, tokenA, conversationID)
+	assertSnaplinkRustCLIPendingIntentPage(t, executable, apiURL, tokenB, conversationID, submitted, freshSubmitted)
+	assertSnaplinkRustCLIPendingIntentTimelines(t, executable, apiURL, tokenB, conversationID, submitted, freshSubmitted)
+	assertSnaplinkRustCLIInventory(t, executable, apiURL, tokenB)
+	assertSnaplinkRustCLIPlacement(t, executable, apiURL, issuer, tokenA)
+	return freshSubmitted
+}
+
+func assertSnaplinkRustCLISessionReads(t *testing.T, executable, apiURL, tokenA, tokenB, conversationID string) {
 	t.Helper()
 	listOutput, listStderr, err := runForgeRuntimeCLI(
 		t, executable, apiURL, tokenA, t.TempDir(), "--json", "remote", "sessions", "list",
@@ -60,7 +74,12 @@ func assertSnaplinkRustCLISharedSession(
 		changes.Changes[1].Kind != "prompt_appended" {
 		t.Fatalf("Snaplink JWT Rust CLI change feed=%#v stdout=%q decode=%v", changes, changeOutput, err)
 	}
+}
 
+func assertSnaplinkRustCLIReplayedIntent(
+	t *testing.T, executable, apiURL, tokenB, conversationID string,
+) intentmodel.PendingRunIntentSubmissionResult {
+	t.Helper()
 	submitOutput, submitStderr, err := runForgeRuntimeCLI(
 		t, executable, apiURL, tokenB, t.TempDir(), "--json", "--idempotency-key", "snaplink-execution-submit",
 		"remote", "run-intents", "submit", conversationID, "--expected-version", "1", "prompt sent from client B",
@@ -74,7 +93,13 @@ func assertSnaplinkRustCLISharedSession(
 		submitted.Intent.Status != "pending" {
 		t.Fatalf("Snaplink JWT Rust CLI pending Run-intent submit=%#v stdout=%q decode=%v", submitted, submitOutput, err)
 	}
+	return submitted
+}
 
+func assertSnaplinkRustCLIFreshIntent(
+	t *testing.T, executable, apiURL, tokenB, conversationID, originalIntentID string,
+) intentmodel.PendingRunIntentSubmissionResult {
+	t.Helper()
 	freshSubmitOutput, freshSubmitStderr, err := runForgeRuntimeCLI(
 		t, executable, apiURL, tokenB, t.TempDir(), "--json", "--idempotency-key", "snaplink-cli-pending-fresh",
 		"remote", "run-intents", "submit", conversationID, "--expected-version", "2", "pending intent from Rust CLI",
@@ -85,10 +110,14 @@ func assertSnaplinkRustCLISharedSession(
 	var freshSubmitted intentmodel.PendingRunIntentSubmissionResult
 	if err := json.Unmarshal([]byte(freshSubmitOutput), &freshSubmitted); err != nil ||
 		freshSubmitted.Replayed || freshSubmitted.Prompt.Content != "pending intent from Rust CLI" ||
-		freshSubmitted.Intent.Status != "pending" || freshSubmitted.Intent.IntentID == submitted.Intent.IntentID {
+		freshSubmitted.Intent.Status != "pending" || freshSubmitted.Intent.IntentID == originalIntentID {
 		t.Fatalf("Snaplink JWT Rust CLI fresh pending Run-intent submit=%#v stdout=%q decode=%v", freshSubmitted, freshSubmitOutput, err)
 	}
+	return freshSubmitted
+}
 
+func assertSnaplinkRustCLIHasNoRuns(t *testing.T, executable, apiURL, tokenA, conversationID string) {
+	t.Helper()
 	runOutput, runStderr, err := runForgeRuntimeCLI(
 		t, executable, apiURL, tokenA, t.TempDir(), "--json", "remote", "runs", "list", conversationID, "--limit", "25",
 	)
@@ -100,7 +129,13 @@ func assertSnaplinkRustCLISharedSession(
 		runs.Runs == nil || len(runs.Runs) != 0 || runs.HasMore {
 		t.Fatalf("Snaplink JWT Rust CLI observed an ordinary Run: page=%#v stdout=%q decode=%v", runs, runOutput, err)
 	}
+}
 
+func assertSnaplinkRustCLIPendingIntentPage(
+	t *testing.T, executable, apiURL, tokenB, conversationID string,
+	submitted, freshSubmitted intentmodel.PendingRunIntentSubmissionResult,
+) {
+	t.Helper()
 	intentOutput, intentStderr, err := runForgeRuntimeCLI(
 		t, executable, apiURL, tokenB, t.TempDir(), "--json", "remote", "run-intents", "list", conversationID,
 	)
@@ -130,6 +165,13 @@ func assertSnaplinkRustCLISharedSession(
 	if !freshIntentPresent {
 		t.Fatalf("Snaplink JWT Rust CLI pending Run-intent page omitted fresh receipt: page=%#v fresh=%#v", intents, freshSubmitted)
 	}
+}
+
+func assertSnaplinkRustCLIPendingIntentTimelines(
+	t *testing.T, executable, apiURL, tokenB, conversationID string,
+	submitted, freshSubmitted intentmodel.PendingRunIntentSubmissionResult,
+) {
+	t.Helper()
 	timelineOutput, timelineStderr, err := runForgeRuntimeCLI(
 		t, executable, apiURL, tokenB, t.TempDir(), "--json", "remote", "run-intents", "timeline", conversationID, submitted.Intent.IntentID,
 	)
@@ -153,7 +195,10 @@ func assertSnaplinkRustCLISharedSession(
 		len(freshTimeline.Events) != 1 || freshTimeline.Events[0].Type != "submitted" || freshTimeline.HasMore {
 		t.Fatalf("Snaplink JWT Rust CLI fresh pending Run-intent timeline=%#v stdout=%q decode=%v", freshTimeline, freshTimelineOutput, err)
 	}
+}
 
+func assertSnaplinkRustCLIInventory(t *testing.T, executable, apiURL, tokenB string) {
+	t.Helper()
 	inventoryOutput, inventoryStderr, err := runForgeRuntimeCLI(
 		t, executable, apiURL, tokenB, t.TempDir(), "--json", "remote", "inventory", "show",
 	)
@@ -181,7 +226,10 @@ func assertSnaplinkRustCLISharedSession(
 		inventory.ExecutionAuthorized || inventory.ReservationCreated || inventory.DispatchPerformed {
 		t.Fatalf("Snaplink JWT Rust CLI inventory candidate=%#v stdout=%q decode=%v", inventory, inventoryOutput, err)
 	}
+}
 
+func assertSnaplinkRustCLIPlacement(t *testing.T, executable, apiURL, issuer, tokenA string) {
+	t.Helper()
 	placementInput := filepath.Join(t.TempDir(), "placement.json")
 	if err := os.WriteFile(placementInput,
 		[]byte(devicePlacementPreviewBody(issuer, snaplinkForgeTestUser, snaplinkForgeTestTenant)), 0o600); err != nil {
@@ -202,8 +250,6 @@ func assertSnaplinkRustCLISharedSession(
 		len(placement.DeviceResults) != 1 || placement.DeviceResults[0].DeviceID != "device-1" {
 		t.Fatalf("Snaplink JWT Rust CLI placement preview=%#v stdout=%q decode=%v", placement, placementOutput, err)
 	}
-
-	return freshSubmitted
 }
 
 func assertSnaplinkRustTUISharedSession(
@@ -242,7 +288,13 @@ func assertSnaplinkRustTUISharedSession(
 	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
 		t.Fatalf("Snaplink JWT Rust TUI output exceeded the size limit")
 	}
-	output := stdoutBuffer.String()
+	assertSnaplinkRustTUISharedSessionOutput(t, stdoutBuffer.String(), intentID, initialAggregateVersion, initialChangeCursor)
+}
+
+func assertSnaplinkRustTUISharedSessionOutput(
+	t *testing.T, output, intentID string, initialAggregateVersion, initialChangeCursor uint64,
+) {
+	t.Helper()
 	for _, want := range []string{
 		"Shared from client A",
 		"prompt sent from client B",
@@ -325,6 +377,19 @@ func assertSnaplinkRustTUILiveExternalPendingIntent(
 	writeTUI("open " + conversationID + "\nrun-intents\n")
 	waitForTUIOutput(t, &stdoutBuffer, "Run-intent \"")
 
+	submitted := submitSnaplinkRustTUILiveExternalIntent(t, command, stdin,
+		executable, apiURL, accessToken, conversationID, expectedVersion, content, idempotencyKey)
+
+	writeTUI("sync\nrun-intents\nrun-intents timeline " + submitted.Intent.IntentID + "\nquit\n")
+	finishSnaplinkRustTUILiveExternalIntent(t, command, stdin, &stdoutBuffer, &stderrBuffer, submitted)
+	return submitted
+}
+
+func submitSnaplinkRustTUILiveExternalIntent(
+	t *testing.T, command *exec.Cmd, stdin io.Closer,
+	executable, apiURL, accessToken, conversationID string, expectedVersion uint64, content, idempotencyKey string,
+) intentmodel.PendingRunIntentSubmissionResult {
+	t.Helper()
 	submitOutput, submitStderr, err := runForgeRuntimeCLI(
 		t, executable, apiURL, accessToken, t.TempDir(), "--json", "--idempotency-key", idempotencyKey,
 		"remote", "run-intents", "submit", conversationID,
@@ -345,8 +410,14 @@ func assertSnaplinkRustTUILiveExternalPendingIntent(
 		_ = command.Wait()
 		t.Fatalf("live external pending Run-intent=%#v stdout=%q decode=%v", submitted, submitOutput, err)
 	}
+	return submitted
+}
 
-	writeTUI("sync\nrun-intents\nrun-intents timeline " + submitted.Intent.IntentID + "\nquit\n")
+func finishSnaplinkRustTUILiveExternalIntent(
+	t *testing.T, command *exec.Cmd, stdin io.Closer, stdoutBuffer, stderrBuffer *synchronizedCLIOutput,
+	submitted intentmodel.PendingRunIntentSubmissionResult,
+) {
+	t.Helper()
 	if err := stdin.Close(); err != nil {
 		t.Fatalf("live Snaplink JWT Rust TUI stdin close: %v", err)
 	}
@@ -372,5 +443,4 @@ func assertSnaplinkRustTUILiveExternalPendingIntent(
 	if strings.Contains(output, "Prompt stored. No Run was started.") {
 		t.Fatalf("live Snaplink JWT Rust TUI unexpectedly submitted a Prompt: %q", output)
 	}
-	return submitted
 }

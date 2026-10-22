@@ -48,71 +48,95 @@ func BuildPersistedInventoryObservation(
 	seenDevices := make(map[string]struct{}, len(values))
 	seenInstances := make(map[string]struct{}, len(values))
 	for _, value := range values {
-		canonical, err := deviceinventory.RestorePersistedInventory(value.Revision, value.Device, value.Runner)
+		canonical, err := canonicalPersistedInventoryObservationState(value, evaluationOwner, evaluatedAtMS)
 		if err != nil {
 			return SessionDeviceObservationInventory{}, err
 		}
-		if canonical.Device.Owner != evaluationOwner {
-			return SessionDeviceObservationInventory{}, deviceinventory.ErrInventoryOwnerMismatch
-		}
-		if canonical.Device.ReservationState != "none" || len(canonical.Runner.Capabilities.GPUs) != 0 {
-			return SessionDeviceObservationInventory{}, ErrUnsupportedPersistedInventoryObservation
-		}
-		if canonical.Runner.ServerObservedAtMS > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.CapabilityLeaseExpiresAtMS > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.Capabilities.AvailableMemoryBytes > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.Capabilities.AvailableStorageBytes > uint64(MaxSafeIntegerMS) {
-			return SessionDeviceObservationInventory{}, ErrInvalidPersistedInventoryObservation
-		}
-		if _, err := deviceinventory.ProjectPersistedInventory(
-			canonical,
-			evaluationOwner,
-			evaluatedAtMS,
-			deviceinventory.DefaultStaleAfterMS,
-		); err != nil {
-			return SessionDeviceObservationInventory{}, err
-		}
-
-		deviceID := canonical.Device.DeviceID
-		instanceID := canonical.Runner.InstanceID
-		if _, exists := seenDevices[deviceID]; exists {
+		candidate := persistedInventoryObservationCandidate(canonical, owner)
+		if _, exists := seenDevices[candidate.Device.DeviceID]; exists {
 			return SessionDeviceObservationInventory{}, ErrDuplicatePersistedInventoryDevice
 		}
-		if _, exists := seenInstances[instanceID]; exists {
+		if _, exists := seenInstances[candidate.InstanceID]; exists {
 			return SessionDeviceObservationInventory{}, ErrDuplicatePersistedInventoryInstance
 		}
-		seenDevices[deviceID] = struct{}{}
-		seenInstances[instanceID] = struct{}{}
-
-		capabilities := canonical.Runner.Capabilities
-		devices = append(devices, SessionPlacementCandidate{
-			InstanceID: instanceID,
-			Device: Device{
-				DeviceID:             deviceID,
-				Owner:                owner,
-				ApprovalState:        canonical.Device.ApprovalState,
-				CordonState:          canonical.Device.CordonState,
-				Liveness:             canonical.Runner.Liveness,
-				SnapshotObservedAtMS: int64(canonical.Runner.ServerObservedAtMS),
-				LeaseExpiresAtMS:     int64(canonical.Runner.CapabilityLeaseExpiresAtMS),
-				OS:                   capabilities.OperatingSystem,
-				Architecture:         capabilities.Architecture,
-				AvailableCPUCores:    capabilities.AvailableCPUCores,
-				AvailableMemoryBytes: capabilities.AvailableMemoryBytes,
-				AvailableStorage:     capabilities.AvailableStorageBytes,
-				Runtimes:             append([]string(nil), capabilities.Runtimes...),
-				GPU:                  GPUDeclaration{},
-				DataResidencyZones:   []string{},
-				TrustZone:            "unknown",
-				SandboxLevels:        []string{},
-				ConcurrencyLimit:     0,
-				ActiveConcurrency:    0,
-			},
-		})
+		seenDevices[candidate.Device.DeviceID] = struct{}{}
+		seenInstances[candidate.InstanceID] = struct{}{}
+		devices = append(devices, candidate)
 	}
 	sort.Slice(devices, func(left, right int) bool {
 		return devices[left].Device.DeviceID < devices[right].Device.DeviceID
 	})
+	return newSessionDeviceObservationInventory(owner, evaluatedAtMS, devices), nil
+}
+
+func canonicalPersistedInventoryObservationState(
+	value deviceinventory.PersistedInventoryState,
+	evaluationOwner deviceinventory.SnapshotOwner,
+	evaluatedAtMS uint64,
+) (deviceinventory.PersistedInventoryState, error) {
+	canonical, err := deviceinventory.RestorePersistedInventory(value.Revision, value.Device, value.Runner)
+	if err != nil {
+		return deviceinventory.PersistedInventoryState{}, err
+	}
+	if canonical.Device.Owner != evaluationOwner {
+		return deviceinventory.PersistedInventoryState{}, deviceinventory.ErrInventoryOwnerMismatch
+	}
+	if canonical.Device.ReservationState != "none" || len(canonical.Runner.Capabilities.GPUs) != 0 {
+		return deviceinventory.PersistedInventoryState{}, ErrUnsupportedPersistedInventoryObservation
+	}
+	if canonical.Runner.ServerObservedAtMS > uint64(MaxSafeIntegerMS) ||
+		canonical.Runner.CapabilityLeaseExpiresAtMS > uint64(MaxSafeIntegerMS) ||
+		canonical.Runner.Capabilities.AvailableMemoryBytes > uint64(MaxSafeIntegerMS) ||
+		canonical.Runner.Capabilities.AvailableStorageBytes > uint64(MaxSafeIntegerMS) {
+		return deviceinventory.PersistedInventoryState{}, ErrInvalidPersistedInventoryObservation
+	}
+	if _, err := deviceinventory.ProjectPersistedInventory(
+		canonical,
+		evaluationOwner,
+		evaluatedAtMS,
+		deviceinventory.DefaultStaleAfterMS,
+	); err != nil {
+		return deviceinventory.PersistedInventoryState{}, err
+	}
+	return canonical, nil
+}
+
+func persistedInventoryObservationCandidate(
+	canonical deviceinventory.PersistedInventoryState,
+	owner Owner,
+) SessionPlacementCandidate {
+	capabilities := canonical.Runner.Capabilities
+	return SessionPlacementCandidate{
+		InstanceID: canonical.Runner.InstanceID,
+		Device: Device{
+			DeviceID:             canonical.Device.DeviceID,
+			Owner:                owner,
+			ApprovalState:        canonical.Device.ApprovalState,
+			CordonState:          canonical.Device.CordonState,
+			Liveness:             canonical.Runner.Liveness,
+			SnapshotObservedAtMS: int64(canonical.Runner.ServerObservedAtMS),
+			LeaseExpiresAtMS:     int64(canonical.Runner.CapabilityLeaseExpiresAtMS),
+			OS:                   capabilities.OperatingSystem,
+			Architecture:         capabilities.Architecture,
+			AvailableCPUCores:    capabilities.AvailableCPUCores,
+			AvailableMemoryBytes: capabilities.AvailableMemoryBytes,
+			AvailableStorage:     capabilities.AvailableStorageBytes,
+			Runtimes:             append([]string(nil), capabilities.Runtimes...),
+			GPU:                  GPUDeclaration{},
+			DataResidencyZones:   []string{},
+			TrustZone:            "unknown",
+			SandboxLevels:        []string{},
+			ConcurrencyLimit:     0,
+			ActiveConcurrency:    0,
+		},
+	}
+}
+
+func newSessionDeviceObservationInventory(
+	owner Owner,
+	evaluatedAtMS uint64,
+	devices []SessionPlacementCandidate,
+) SessionDeviceObservationInventory {
 	return SessionDeviceObservationInventory{
 		SchemaVersion:              "forge.device-inventory-observation/v1",
 		EvaluationMode:             EvaluationMode,
@@ -125,5 +149,5 @@ func BuildPersistedInventoryObservation(
 		ExecutionAuthorized:        false,
 		ReservationCreated:         false,
 		DispatchPerformed:          false,
-	}, nil
+	}
 }

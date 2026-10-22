@@ -82,7 +82,11 @@ func TestSnaplinkIntrospectionAuthenticatedConversationOwnerParity(t *testing.T)
 		t.Fatalf("owner parity create/list/prompt=%#v/%#v/%#v, want %#v", backend.createOwner, backend.listOwner, backend.appendOwner, wantOwner)
 	}
 	fixture.assertIntrospectionPaths(t, 3)
+	assertSnaplinkIntrospectionRevocation(t, fixture, forgeHTTP)
+}
 
+func assertSnaplinkIntrospectionRevocation(t *testing.T, fixture *snaplinkIntrospectionFixture, forgeHTTP *httptest.Server) {
+	t.Helper()
 	// Revocation is performed by the client that minted the access token. The
 	// following Forge request must call Snaplink again and observe active:false;
 	// a cached JWKS verdict or a positive introspection cache would incorrectly
@@ -139,7 +143,11 @@ func TestSnaplinkIntrospectionFailsClosedForAudienceTenantSecretAndScope(t *test
 		t.Fatalf("fail-closed requests reached backend: create=%d list=%d", backend.createCalls, backend.listCalls)
 	}
 	fixture.assertIntrospectionPaths(t, len(tests))
+	assertSnaplinkIntrospectionWrongSecret(t, fixture, len(tests)+1)
+}
 
+func assertSnaplinkIntrospectionWrongSecret(t *testing.T, fixture *snaplinkIntrospectionFixture, wantCalls int) {
+	t.Helper()
 	wrongSecretFile := filepath.Join(t.TempDir(), "wrong-secret")
 	if err := os.WriteFile(wrongSecretFile, []byte("wrong-secret\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -157,7 +165,7 @@ func TestSnaplinkIntrospectionFailsClosedForAudienceTenantSecretAndScope(t *test
 		t.Fatalf("wrong introspection secret status=%d body=%q, want 401", wrongSecret.StatusCode, readConversationClientBody(t, wrongSecret))
 	}
 	_ = wrongSecret.Body.Close()
-	fixture.assertIntrospectionPaths(t, len(tests)+1)
+	fixture.assertIntrospectionPaths(t, wantCalls)
 }
 
 const (
@@ -187,8 +195,46 @@ func newSnaplinkIntrospectionFixture(t *testing.T) *snaplinkIntrospectionFixture
 	if err := users.CreateOrUpdate(ctx, &sso.User{ID: snaplinkForgeTestUser, Name: "Forge Snaplink Introspection User"}); err != nil {
 		t.Fatal(err)
 	}
-	clients := defaultimpl.NewMemoryClientStore()
 	forgeScopes := []string{"openid", "profile", "forge:conversations:read", "forge:conversations:write"}
+	clients := snaplinkIntrospectionClients(forgeScopes)
+	ssoClient := startSnaplinkIntrospectionSSO(t, ssoHTTP, issuer, users, clients)
+	secretFile := filepath.Join(t.TempDir(), "snaplink-introspection.secret")
+	if err := os.WriteFile(secretFile, []byte(snaplinkForgeIntrospectionClientSecret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(secretFile)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("introspection secret mode=%v err=%v, want 0600", info.Mode().Perm(), err)
+	}
+	counter := &snaplinkIntrospectionCounter{}
+	// Keep the httptest TLS transport and wrap it only to count Forge's
+	// per-request calls. Authn.New adds its own bounded response transport.
+	baseTransport := ssoClient.Transport
+	countingTransport := &countingRoundTripper{base: baseTransport, counter: counter}
+	introspectClient := &http.Client{Transport: countingTransport, Timeout: ssoClient.Timeout}
+
+	authenticator, err := authn.New(authn.Config{
+		Issuer: issuer, Audience: snaplinkForgeTestAudience,
+		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
+		IntrospectURL:        issuer + "/token/introspect",
+		IntrospectClientID:   snaplinkForgeIntrospectionClient,
+		IntrospectSecretFile: secretFile, IntrospectHTTPClient: introspectClient,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(authenticator.Close)
+	userToken := snaplinkForgeLoginWithPolicy(t, ssoClient, issuer, snaplinkForgeConsoleClient,
+		forgeScopes, []string{snaplinkForgeTestAudience})
+	return &snaplinkIntrospectionFixture{
+		issuer: issuer, ssoClient: ssoClient,
+		userToken:     userToken,
+		authenticator: authenticator, counter: counter, secretFile: secretFile, remoteClient: introspectClient,
+	}
+}
+
+func snaplinkIntrospectionClients(forgeScopes []string) sso.ClientStore {
+	clients := defaultimpl.NewMemoryClientStore()
 	seed := func(client *sso.Client) {
 		client.AllowedAuthenticators = []string{"password"}
 		client.TokenStrategy = "jwt"
@@ -223,7 +269,13 @@ func newSnaplinkIntrospectionFixture(t *testing.T) *snaplinkIntrospectionFixture
 		Name: snaplinkForgeIntrospectionClient, TenantID: snaplinkForgeTestTenant,
 		TokenEndpointAuthMethod: "client_secret_basic",
 	})
+	return clients
+}
 
+func startSnaplinkIntrospectionSSO(
+	t *testing.T, ssoHTTP *httptest.Server, issuer string, users sso.UserProvider, clients sso.ClientStore,
+) *http.Client {
+	t.Helper()
 	password := authenticators.NewPasswordAuthenticator(authenticators.PasswordVerifierFunc(
 		func(_ context.Context, username, supplied string) (*sso.AuthResult, error) {
 			if username != snaplinkForgeTestUser || supplied != snaplinkForgeTestPassword {
@@ -245,41 +297,7 @@ func newSnaplinkIntrospectionFixture(t *testing.T) *snaplinkIntrospectionFixture
 	ssoHTTP.Config.Handler = snaplink.Handler()
 	ssoHTTP.StartTLS()
 	t.Cleanup(ssoHTTP.Close)
-
-	ssoClient := ssoHTTP.Client()
-	secretFile := filepath.Join(t.TempDir(), "snaplink-introspection.secret")
-	if err := os.WriteFile(secretFile, []byte(snaplinkForgeIntrospectionClientSecret+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(secretFile)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("introspection secret mode=%v err=%v, want 0600", info.Mode().Perm(), err)
-	}
-	counter := &snaplinkIntrospectionCounter{}
-	// Keep the httptest TLS transport and wrap it only to count Forge's
-	// per-request calls. Authn.New adds its own bounded response transport.
-	baseTransport := ssoClient.Transport
-	countingTransport := &countingRoundTripper{base: baseTransport, counter: counter}
-	introspectClient := &http.Client{Transport: countingTransport, Timeout: ssoClient.Timeout}
-
-	authenticator, err := authn.New(authn.Config{
-		Issuer: issuer, Audience: snaplinkForgeTestAudience,
-		ExpectedTenantID: snaplinkForgeTestTenant, ExpectedSubjectID: snaplinkForgeTestUser,
-		IntrospectURL:        issuer + "/token/introspect",
-		IntrospectClientID:   snaplinkForgeIntrospectionClient,
-		IntrospectSecretFile: secretFile, IntrospectHTTPClient: introspectClient,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(authenticator.Close)
-	userToken := snaplinkForgeLoginWithPolicy(t, ssoClient, issuer, snaplinkForgeConsoleClient,
-		forgeScopes, []string{snaplinkForgeTestAudience})
-	return &snaplinkIntrospectionFixture{
-		issuer: issuer, ssoClient: ssoClient,
-		userToken:     userToken,
-		authenticator: authenticator, counter: counter, secretFile: secretFile, remoteClient: introspectClient,
-	}
+	return ssoHTTP.Client()
 }
 
 // countingRoundTripper keeps the actual TLS transport and records only the

@@ -85,57 +85,19 @@ func BuildPersistedInventoryObservationV2(
 	seenDevices := make(map[string]struct{}, len(values))
 	seenInstances := make(map[string]struct{}, len(values))
 	for _, value := range values {
-		canonical, err := deviceinventory.RestorePersistedInventory(value.Revision, value.Device, value.Runner)
+		candidate, err := persistedInventoryV2Candidate(value, evaluationOwner, owner, evaluatedAtMS)
 		if err != nil {
 			return SessionDeviceObservationInventoryV2{}, err
 		}
-		if canonical.Device.Owner != evaluationOwner {
-			return SessionDeviceObservationInventoryV2{}, deviceinventory.ErrInventoryOwnerMismatch
-		}
-		if canonical.Runner.ServerObservedAtMS > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.CapabilityLeaseExpiresAtMS > uint64(MaxSafeIntegerMS) ||
-			canonical.Revision > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.Generation > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.HeartbeatSequence > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.Capabilities.AvailableMemoryBytes > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.Capabilities.AvailableStorageBytes > uint64(MaxSafeIntegerMS) ||
-			len(canonical.Runner.Capabilities.Runtimes) > MaxArrayItems ||
-			!safeGPUMemory(canonical.Runner.Capabilities.GPUs) {
-			return SessionDeviceObservationInventoryV2{}, ErrInvalidPersistedInventoryObservation
-		}
-		if _, err := deviceinventory.ProjectPersistedInventory(canonical, evaluationOwner, evaluatedAtMS, deviceinventory.DefaultStaleAfterMS); err != nil {
-			return SessionDeviceObservationInventoryV2{}, err
-		}
-		deviceID := canonical.Device.DeviceID
-		instanceID := canonical.Runner.InstanceID
-		if _, exists := seenDevices[deviceID]; exists {
+		if _, exists := seenDevices[candidate.Device.DeviceID]; exists {
 			return SessionDeviceObservationInventoryV2{}, ErrDuplicatePersistedInventoryDevice
 		}
-		if _, exists := seenInstances[instanceID]; exists {
+		if _, exists := seenInstances[candidate.InstanceID]; exists {
 			return SessionDeviceObservationInventoryV2{}, ErrDuplicatePersistedInventoryInstance
 		}
-		seenDevices[deviceID] = struct{}{}
-		seenInstances[instanceID] = struct{}{}
-		capabilities := canonical.Runner.Capabilities
-		gpus := make([]GPUDeclarationV2, len(capabilities.GPUs))
-		for index, gpu := range capabilities.GPUs {
-			gpus[index] = GPUDeclarationV2{ID: gpu.ID, Vendor: gpu.Vendor, MemoryBytes: gpu.MemoryBytes, AvailableMemoryBytes: gpu.AvailableMemoryBytes}
-		}
-		devices = append(devices, SessionPlacementCandidateV2{
-			InstanceID: instanceID, Revision: canonical.Revision,
-			Generation: canonical.Runner.Generation, HeartbeatSequence: canonical.Runner.HeartbeatSequence,
-			Device: DeviceV2{
-				DeviceID: deviceID, Owner: owner, ApprovalState: canonical.Device.ApprovalState,
-				CordonState: canonical.Device.CordonState, ReservationState: canonical.Device.ReservationState,
-				Liveness: canonical.Runner.Liveness, SnapshotObservedAtMS: int64(canonical.Runner.ServerObservedAtMS),
-				LeaseExpiresAtMS: int64(canonical.Runner.CapabilityLeaseExpiresAtMS), OS: capabilities.OperatingSystem,
-				Architecture: capabilities.Architecture, AvailableCPUCores: capabilities.AvailableCPUCores,
-				AvailableMemoryBytes: capabilities.AvailableMemoryBytes, AvailableStorage: capabilities.AvailableStorageBytes,
-				Runtimes: append([]string(nil), capabilities.Runtimes...), GPUs: gpus,
-				DataResidencyZones: []string{}, TrustZone: "unknown", SandboxLevels: []string{},
-				ConcurrencyLimit: 0, ActiveConcurrency: 0,
-			},
-		})
+		seenDevices[candidate.Device.DeviceID] = struct{}{}
+		seenInstances[candidate.InstanceID] = struct{}{}
+		devices = append(devices, candidate)
 	}
 	sort.Slice(devices, func(left, right int) bool {
 		if devices[left].Device.DeviceID == devices[right].Device.DeviceID {
@@ -150,6 +112,66 @@ func BuildPersistedInventoryObservationV2(
 		Notice: SessionDeviceObservationInventoryV2Notice, Devices: devices,
 		ExecutionAuthorized: false, ReservationCreated: false, DispatchPerformed: false,
 	}, nil
+}
+
+func persistedInventoryV2Candidate(
+	value deviceinventory.PersistedInventoryState,
+	evaluationOwner deviceinventory.SnapshotOwner,
+	owner Owner,
+	evaluatedAtMS uint64,
+) (SessionPlacementCandidateV2, error) {
+	canonical, err := deviceinventory.RestorePersistedInventory(value.Revision, value.Device, value.Runner)
+	if err != nil {
+		return SessionPlacementCandidateV2{}, err
+	}
+	if canonical.Device.Owner != evaluationOwner {
+		return SessionPlacementCandidateV2{}, deviceinventory.ErrInventoryOwnerMismatch
+	}
+	if !persistedInventoryV2CanonicalBoundsSafe(canonical) {
+		return SessionPlacementCandidateV2{}, ErrInvalidPersistedInventoryObservation
+	}
+	if _, err := deviceinventory.ProjectPersistedInventory(canonical, evaluationOwner, evaluatedAtMS, deviceinventory.DefaultStaleAfterMS); err != nil {
+		return SessionPlacementCandidateV2{}, err
+	}
+	return persistedInventoryV2CandidateFromCanonical(canonical, owner), nil
+}
+
+func persistedInventoryV2CanonicalBoundsSafe(canonical deviceinventory.PersistedInventoryState) bool {
+	return canonical.Runner.ServerObservedAtMS <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.CapabilityLeaseExpiresAtMS <= uint64(MaxSafeIntegerMS) &&
+		canonical.Revision <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.Generation <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.HeartbeatSequence <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.Capabilities.AvailableMemoryBytes <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.Capabilities.AvailableStorageBytes <= uint64(MaxSafeIntegerMS) &&
+		len(canonical.Runner.Capabilities.Runtimes) <= MaxArrayItems &&
+		safeGPUMemory(canonical.Runner.Capabilities.GPUs)
+}
+
+func persistedInventoryV2CandidateFromCanonical(
+	canonical deviceinventory.PersistedInventoryState,
+	owner Owner,
+) SessionPlacementCandidateV2 {
+	capabilities := canonical.Runner.Capabilities
+	gpus := make([]GPUDeclarationV2, len(capabilities.GPUs))
+	for index, gpu := range capabilities.GPUs {
+		gpus[index] = GPUDeclarationV2{ID: gpu.ID, Vendor: gpu.Vendor, MemoryBytes: gpu.MemoryBytes, AvailableMemoryBytes: gpu.AvailableMemoryBytes}
+	}
+	return SessionPlacementCandidateV2{
+		InstanceID: canonical.Runner.InstanceID, Revision: canonical.Revision,
+		Generation: canonical.Runner.Generation, HeartbeatSequence: canonical.Runner.HeartbeatSequence,
+		Device: DeviceV2{
+			DeviceID: canonical.Device.DeviceID, Owner: owner, ApprovalState: canonical.Device.ApprovalState,
+			CordonState: canonical.Device.CordonState, ReservationState: canonical.Device.ReservationState,
+			Liveness: canonical.Runner.Liveness, SnapshotObservedAtMS: int64(canonical.Runner.ServerObservedAtMS),
+			LeaseExpiresAtMS: int64(canonical.Runner.CapabilityLeaseExpiresAtMS), OS: capabilities.OperatingSystem,
+			Architecture: capabilities.Architecture, AvailableCPUCores: capabilities.AvailableCPUCores,
+			AvailableMemoryBytes: capabilities.AvailableMemoryBytes, AvailableStorage: capabilities.AvailableStorageBytes,
+			Runtimes: append([]string(nil), capabilities.Runtimes...), GPUs: gpus,
+			DataResidencyZones: []string{}, TrustZone: "unknown", SandboxLevels: []string{},
+			ConcurrencyLimit: 0, ActiveConcurrency: 0,
+		},
+	}
 }
 
 func safeGPUMemory(gpus []deviceheartbeat.GPUCapability) bool {
@@ -187,60 +209,76 @@ func ValidateSessionDeviceObservationInventoryV2(value SessionDeviceObservationI
 	seenDevices := make(map[string]struct{}, len(value.Devices))
 	seenInstances := make(map[string]struct{}, len(value.Devices))
 	for index, candidate := range value.Devices {
-		device := candidate.Device
-		if !validSessionIdentifier(candidate.InstanceID) || candidate.Revision == 0 || candidate.Revision > uint64(MaxSafeIntegerMS) ||
-			candidate.Generation == 0 || candidate.Generation > uint64(MaxSafeIntegerMS) ||
-			candidate.HeartbeatSequence == 0 || candidate.HeartbeatSequence > uint64(MaxSafeIntegerMS) ||
-			!validOwner(device.Owner) || device.Owner != value.Owner ||
-			!validDeviceID(device.DeviceID) || device.ApprovalState == "unknown" || !validApproval(device.ApprovalState) ||
-			device.CordonState == "unknown" || !validCordonState(device.CordonState) ||
-			(device.ReservationState != "none" && device.ReservationState != "reserved") || device.Liveness == "unknown" || !validLiveness(device.Liveness) ||
-			device.SnapshotObservedAtMS < 0 || device.SnapshotObservedAtMS > MaxSafeIntegerMS ||
-			!validV2CapabilityLease(device.SnapshotObservedAtMS, device.LeaseExpiresAtMS) ||
-			!validV2CanonicalTag(device.OS) || !validV2CanonicalTag(device.Architecture) || device.AvailableCPUCores > deviceheartbeat.MaxDeviceCPUCores ||
-			device.AvailableMemoryBytes > uint64(MaxSafeIntegerMS) ||
-			device.AvailableStorage > uint64(MaxSafeIntegerMS) || !validUniqueTokens(device.Runtimes, MaxArrayItems, validV2CanonicalTag) ||
-			!validUniqueTokens(device.DataResidencyZones, MaxArrayItems, validZone) || device.TrustZone != "unknown" ||
-			!validUniqueTokens(device.SandboxLevels, MaxArrayItems, validSandboxLevel) || len(device.DataResidencyZones) != 0 ||
-			len(device.SandboxLevels) != 0 || device.ConcurrencyLimit != 0 || device.ActiveConcurrency != 0 {
+		deviceID := candidate.Device.DeviceID
+		if !validSessionPlacementCandidateV2(candidate, value.Owner) {
 			return errInvalidRequest
 		}
-		if index > 0 && value.Devices[index-1].Device.DeviceID >= device.DeviceID {
+		if index > 0 && value.Devices[index-1].Device.DeviceID >= deviceID {
 			return errInvalidRequest
 		}
-		if _, exists := seenDevices[device.DeviceID]; exists {
+		if _, exists := seenDevices[deviceID]; exists {
 			return errInvalidRequest
 		}
 		if _, exists := seenInstances[candidate.InstanceID]; exists {
 			return errInvalidRequest
 		}
-		seenDevices[device.DeviceID] = struct{}{}
+		seenDevices[deviceID] = struct{}{}
 		seenInstances[candidate.InstanceID] = struct{}{}
-		if len(device.GPUs) > deviceheartbeat.MaxDeviceGPUCount {
+		if !validSessionPlacementCandidateV2GPUs(candidate.Device.GPUs) {
 			return errInvalidRequest
-		}
-		seenGPUs := make(map[string]struct{}, len(device.GPUs))
-		availableGPUMemoryBytes := uint64(0)
-		for gpuIndex, gpu := range device.GPUs {
-			if !validDeviceID(gpu.ID) || !validGPUVendor(gpu.Vendor) ||
-				gpu.MemoryBytes == 0 || gpu.MemoryBytes > uint64(MaxSafeIntegerMS) ||
-				gpu.MemoryBytes > uint64(deviceheartbeat.MaxDeviceCapabilityBytes) ||
-				gpu.AvailableMemoryBytes > gpu.MemoryBytes || gpu.AvailableMemoryBytes > uint64(MaxSafeIntegerMS) ||
-				(gpuIndex > 0 && device.GPUs[gpuIndex-1].ID >= gpu.ID) {
-				return errInvalidRequest
-			}
-			var ok bool
-			availableGPUMemoryBytes, ok = addSafeGPUBytes(availableGPUMemoryBytes, gpu.AvailableMemoryBytes)
-			if !ok {
-				return errInvalidRequest
-			}
-			if _, exists := seenGPUs[gpu.ID]; exists {
-				return errInvalidRequest
-			}
-			seenGPUs[gpu.ID] = struct{}{}
 		}
 	}
 	return nil
+}
+
+func validSessionPlacementCandidateV2(candidate SessionPlacementCandidateV2, owner Owner) bool {
+	device := candidate.Device
+	return validSessionIdentifier(candidate.InstanceID) && candidate.Revision != 0 && candidate.Revision <= uint64(MaxSafeIntegerMS) &&
+		candidate.Generation != 0 && candidate.Generation <= uint64(MaxSafeIntegerMS) &&
+		candidate.HeartbeatSequence != 0 && candidate.HeartbeatSequence <= uint64(MaxSafeIntegerMS) &&
+		validOwner(device.Owner) && device.Owner == owner &&
+		validDeviceID(device.DeviceID) && device.ApprovalState != "unknown" && validApproval(device.ApprovalState) &&
+		device.CordonState != "unknown" && validCordonState(device.CordonState) &&
+		(device.ReservationState == "none" || device.ReservationState == "reserved") &&
+		device.Liveness != "unknown" && validLiveness(device.Liveness) &&
+		device.SnapshotObservedAtMS >= 0 && device.SnapshotObservedAtMS <= MaxSafeIntegerMS &&
+		validV2CapabilityLease(device.SnapshotObservedAtMS, device.LeaseExpiresAtMS) &&
+		validV2CanonicalTag(device.OS) && validV2CanonicalTag(device.Architecture) &&
+		device.AvailableCPUCores <= deviceheartbeat.MaxDeviceCPUCores &&
+		device.AvailableMemoryBytes <= uint64(MaxSafeIntegerMS) &&
+		device.AvailableStorage <= uint64(MaxSafeIntegerMS) &&
+		validUniqueTokens(device.Runtimes, MaxArrayItems, validV2CanonicalTag) &&
+		validUniqueTokens(device.DataResidencyZones, MaxArrayItems, validZone) && device.TrustZone == "unknown" &&
+		validUniqueTokens(device.SandboxLevels, MaxArrayItems, validSandboxLevel) &&
+		len(device.DataResidencyZones) == 0 && len(device.SandboxLevels) == 0 &&
+		device.ConcurrencyLimit == 0 && device.ActiveConcurrency == 0
+}
+
+func validSessionPlacementCandidateV2GPUs(gpus []GPUDeclarationV2) bool {
+	if len(gpus) > deviceheartbeat.MaxDeviceGPUCount {
+		return false
+	}
+	seenGPUs := make(map[string]struct{}, len(gpus))
+	availableGPUMemoryBytes := uint64(0)
+	for gpuIndex, gpu := range gpus {
+		if !validDeviceID(gpu.ID) || !validGPUVendor(gpu.Vendor) ||
+			gpu.MemoryBytes == 0 || gpu.MemoryBytes > uint64(MaxSafeIntegerMS) ||
+			gpu.MemoryBytes > uint64(deviceheartbeat.MaxDeviceCapabilityBytes) ||
+			gpu.AvailableMemoryBytes > gpu.MemoryBytes || gpu.AvailableMemoryBytes > uint64(MaxSafeIntegerMS) ||
+			(gpuIndex > 0 && gpus[gpuIndex-1].ID >= gpu.ID) {
+			return false
+		}
+		var ok bool
+		availableGPUMemoryBytes, ok = addSafeGPUBytes(availableGPUMemoryBytes, gpu.AvailableMemoryBytes)
+		if !ok {
+			return false
+		}
+		if _, exists := seenGPUs[gpu.ID]; exists {
+			return false
+		}
+		seenGPUs[gpu.ID] = struct{}{}
+	}
+	return true
 }
 
 // validV2CapabilityLease keeps caller-supplied observations aligned with the

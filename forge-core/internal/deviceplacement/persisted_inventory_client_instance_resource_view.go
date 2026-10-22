@@ -31,63 +31,74 @@ func BuildPersistedInventoryClientInstanceResourceView(
 		if canonical.Device.Owner != evaluationOwner {
 			return ClientInstanceResourceViewObservation{}, deviceinventory.ErrInventoryOwnerMismatch
 		}
-		if canonical.Revision > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.Generation > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.HeartbeatSequence > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.ServerObservedAtMS == 0 ||
-			canonical.Runner.ServerObservedAtMS > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.CapabilityLeaseExpiresAtMS > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.Capabilities.MemoryBytes > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.Capabilities.AvailableMemoryBytes > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.Capabilities.StorageBytes > uint64(MaxSafeIntegerMS) ||
-			canonical.Runner.Capabilities.AvailableStorageBytes > uint64(MaxSafeIntegerMS) {
-			return ClientInstanceResourceViewObservation{}, ErrInvalidPersistedInventoryObservation
-		}
-
-		availableGPUMemory, ok := persistedInventoryClientResourceGPUMemory(canonical.Runner.Capabilities.GPUs)
+		device, ok := persistedInventoryClientResourceDevice(canonical, owner)
 		if !ok {
 			return ClientInstanceResourceViewObservation{}, ErrInvalidPersistedInventoryObservation
 		}
-		deviceID := canonical.Device.DeviceID
-		runnerID := canonical.Runner.InstanceID
-		if _, exists := seenDevices[deviceID]; exists {
+		if _, exists := seenDevices[device.DeviceID]; exists {
 			return ClientInstanceResourceViewObservation{}, ErrDuplicatePersistedInventoryDevice
 		}
-		if _, exists := seenRunners[runnerID]; exists {
+		if _, exists := seenRunners[device.RunnerInstanceID]; exists {
 			return ClientInstanceResourceViewObservation{}, ErrDuplicatePersistedInventoryInstance
 		}
-		seenDevices[deviceID] = struct{}{}
-		seenRunners[runnerID] = struct{}{}
-
-		capabilities := canonical.Runner.Capabilities
-		devices = append(devices, ClientInstanceResourceViewDevice{
-			DeviceID:                deviceID,
-			RunnerInstanceID:        runnerID,
-			Owner:                   owner,
-			Revision:                canonical.Revision,
-			Generation:              canonical.Runner.Generation,
-			HeartbeatSequence:       canonical.Runner.HeartbeatSequence,
-			ObservedAtMS:            int64(canonical.Runner.ServerObservedAtMS),
-			ApprovalState:           canonical.Device.ApprovalState,
-			CordonState:             canonical.Device.CordonState,
-			ReservationState:        canonical.Device.ReservationState,
-			Liveness:                canonical.Runner.Liveness,
-			OS:                      capabilities.OperatingSystem,
-			Architecture:            capabilities.Architecture,
-			CPUCores:                capabilities.CPUCores,
-			AvailableCPUCores:       capabilities.AvailableCPUCores,
-			MemoryBytes:             capabilities.MemoryBytes,
-			AvailableMemoryBytes:    capabilities.AvailableMemoryBytes,
-			StorageBytes:            capabilities.StorageBytes,
-			AvailableStorageBytes:   capabilities.AvailableStorageBytes,
-			GPUCount:                uint32(len(capabilities.GPUs)),
-			AvailableGPUMemoryBytes: availableGPUMemory,
-		})
+		seenDevices[device.DeviceID] = struct{}{}
+		seenRunners[device.RunnerInstanceID] = struct{}{}
+		devices = append(devices, device)
 	}
 
 	return ObserveClientInstanceResourceView(ClientInstanceResourceViewRequest{
 		Owner: owner, Instances: instances, Devices: devices,
 	})
+}
+
+func persistedInventoryClientResourceDevice(
+	canonical deviceinventory.PersistedInventoryState,
+	owner Owner,
+) (ClientInstanceResourceViewDevice, bool) {
+	if !persistedInventoryClientResourceBoundsSafe(canonical) {
+		return ClientInstanceResourceViewDevice{}, false
+	}
+	availableGPUMemory, ok := persistedInventoryClientResourceGPUMemory(canonical.Runner.Capabilities.GPUs)
+	if !ok {
+		return ClientInstanceResourceViewDevice{}, false
+	}
+	capabilities := canonical.Runner.Capabilities
+	return ClientInstanceResourceViewDevice{
+		DeviceID:                canonical.Device.DeviceID,
+		RunnerInstanceID:        canonical.Runner.InstanceID,
+		Owner:                   owner,
+		Revision:                canonical.Revision,
+		Generation:              canonical.Runner.Generation,
+		HeartbeatSequence:       canonical.Runner.HeartbeatSequence,
+		ObservedAtMS:            int64(canonical.Runner.ServerObservedAtMS),
+		ApprovalState:           canonical.Device.ApprovalState,
+		CordonState:             canonical.Device.CordonState,
+		ReservationState:        canonical.Device.ReservationState,
+		Liveness:                canonical.Runner.Liveness,
+		OS:                      capabilities.OperatingSystem,
+		Architecture:            capabilities.Architecture,
+		CPUCores:                capabilities.CPUCores,
+		AvailableCPUCores:       capabilities.AvailableCPUCores,
+		MemoryBytes:             capabilities.MemoryBytes,
+		AvailableMemoryBytes:    capabilities.AvailableMemoryBytes,
+		StorageBytes:            capabilities.StorageBytes,
+		AvailableStorageBytes:   capabilities.AvailableStorageBytes,
+		GPUCount:                uint32(len(capabilities.GPUs)),
+		AvailableGPUMemoryBytes: availableGPUMemory,
+	}, true
+}
+
+func persistedInventoryClientResourceBoundsSafe(canonical deviceinventory.PersistedInventoryState) bool {
+	return canonical.Revision <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.Generation <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.HeartbeatSequence <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.ServerObservedAtMS != 0 &&
+		canonical.Runner.ServerObservedAtMS <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.CapabilityLeaseExpiresAtMS <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.Capabilities.MemoryBytes <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.Capabilities.AvailableMemoryBytes <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.Capabilities.StorageBytes <= uint64(MaxSafeIntegerMS) &&
+		canonical.Runner.Capabilities.AvailableStorageBytes <= uint64(MaxSafeIntegerMS)
 }
 
 func persistedInventoryClientResourceGPUMemory(gpus []deviceheartbeat.GPUCapability) (uint64, bool) {
