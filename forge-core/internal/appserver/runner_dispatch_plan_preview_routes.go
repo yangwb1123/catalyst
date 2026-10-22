@@ -65,6 +65,13 @@ func serveRunnerDispatchPlanPreview(w http.ResponseWriter, r *http.Request) {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_binding", "Runner dispatch-plan preview identities must match the path")
 		return
 	}
+	writeRunnerDispatchPlanPreviewObservation(w, r, request, owner, conversationID, runID)
+}
+
+func writeRunnerDispatchPlanPreviewObservation(
+	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerDispatchPlanPreviewRequest,
+	owner model.Owner, conversationID, runID string,
+) {
 	observation, err := deviceplacement.ObserveRunnerDispatchPlanPreview(request)
 	if err != nil {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner dispatch-plan preview request is invalid")

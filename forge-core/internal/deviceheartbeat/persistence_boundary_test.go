@@ -46,6 +46,34 @@ func TestCommitRejectsMalformedPersistedSnapshot(t *testing.T) {
 }
 
 func TestCommitRejectsNonCanonicalPersistedCapabilities(t *testing.T) {
+	base, heartbeat := nonCanonicalPersistedCapabilityFixture(t)
+	tests := []struct {
+		name   string
+		mutate func(*CapabilitySnapshot)
+	}{
+		{name: "operating system spelling", mutate: func(value *CapabilitySnapshot) {
+			value.OperatingSystem = "Linux"
+		}},
+		{name: "runtime order", mutate: func(value *CapabilitySnapshot) {
+			value.Runtimes = []string{"python", "docker"}
+		}},
+		{name: "gpu order", mutate: func(value *CapabilitySnapshot) {
+			value.GPUs = []GPUCapability{value.GPUs[1], value.GPUs[0]}
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assertNonCanonicalPersistedCapabilitiesRejected(t, base, heartbeat, test.mutate)
+		})
+	}
+}
+
+// nonCanonicalPersistedCapabilityFixture builds the canonical snapshot, the
+// persisted state around it, and the matching heartbeat. The fixture stays
+// value-identical to the previously inline setup so each rejection row exercises
+// exactly one non-canonical spelling.
+func nonCanonicalPersistedCapabilityFixture(t *testing.T) (PersistedInstance, Heartbeat) {
+	t.Helper()
 	capabilities, err := NewCapabilitySnapshot(
 		"Linux", "X86_64", 8, 8, 16_384, 8_192, 8_192, 4_096,
 		[]GPUCapability{
@@ -66,37 +94,32 @@ func TestCommitRejectsNonCanonicalPersistedCapabilities(t *testing.T) {
 		DeviceID: "device-a", InstanceID: "runner-a", Generation: 1, Sequence: 2,
 		Capabilities: capabilities,
 	}
-	tests := []struct {
-		name   string
-		mutate func(*CapabilitySnapshot)
-	}{
-		{name: "operating system spelling", mutate: func(value *CapabilitySnapshot) {
-			value.OperatingSystem = "Linux"
-		}},
-		{name: "runtime order", mutate: func(value *CapabilitySnapshot) {
-			value.Runtimes = []string{"python", "docker"}
-		}},
-		{name: "gpu order", mutate: func(value *CapabilitySnapshot) {
-			value.GPUs = []GPUCapability{value.GPUs[1], value.GPUs[0]}
-		}},
+	return base, heartbeat
+}
+
+// assertNonCanonicalPersistedCapabilitiesRejected applies one mutation to a
+// copy of the persisted snapshot and pins that Commit rejects it with a zero
+// result while leaving the supplied state untouched.
+func assertNonCanonicalPersistedCapabilitiesRejected(
+	t *testing.T,
+	base PersistedInstance,
+	heartbeat Heartbeat,
+	mutate func(*CapabilitySnapshot),
+) {
+	t.Helper()
+	current := base
+	current.Instance.Capabilities.GPUs = append([]GPUCapability(nil), base.Instance.Capabilities.GPUs...)
+	current.Instance.Capabilities.Runtimes = append([]string(nil), base.Instance.Capabilities.Runtimes...)
+	mutate(&current.Instance.Capabilities)
+	before := current
+	before.Instance.Capabilities.GPUs = append([]GPUCapability(nil), current.Instance.Capabilities.GPUs...)
+	before.Instance.Capabilities.Runtimes = append([]string(nil), current.Instance.Capabilities.Runtimes...)
+	result, err := Commit(Device{DeviceID: "device-a", ApprovalState: "approved"}, &current, current.Revision, heartbeat, 110_000, 60_000)
+	if err != ErrInvalidPersistedState || !reflect.DeepEqual(result, PersistedInstance{}) {
+		t.Fatalf("result=%#v err=%v, want zero result and %v", result, err, ErrInvalidPersistedState)
 	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			current := base
-			current.Instance.Capabilities.GPUs = append([]GPUCapability(nil), base.Instance.Capabilities.GPUs...)
-			current.Instance.Capabilities.Runtimes = append([]string(nil), base.Instance.Capabilities.Runtimes...)
-			test.mutate(&current.Instance.Capabilities)
-			before := current
-			before.Instance.Capabilities.GPUs = append([]GPUCapability(nil), current.Instance.Capabilities.GPUs...)
-			before.Instance.Capabilities.Runtimes = append([]string(nil), current.Instance.Capabilities.Runtimes...)
-			result, err := Commit(Device{DeviceID: "device-a", ApprovalState: "approved"}, &current, current.Revision, heartbeat, 110_000, 60_000)
-			if err != ErrInvalidPersistedState || !reflect.DeepEqual(result, PersistedInstance{}) {
-				t.Fatalf("result=%#v err=%v, want zero result and %v", result, err, ErrInvalidPersistedState)
-			}
-			if !reflect.DeepEqual(current, before) {
-				t.Fatalf("rejected noncanonical snapshot mutated current: got=%#v want=%#v", current, before)
-			}
-		})
+	if !reflect.DeepEqual(current, before) {
+		t.Fatalf("rejected noncanonical snapshot mutated current: got=%#v want=%#v", current, before)
 	}
 }
 

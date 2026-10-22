@@ -22,10 +22,26 @@ func TestSessionDeviceObservationPreviewRejectsDuplicateAndUnsafeDeclarations(t 
 	base := multiInstanceSessionDeviceObservationPreviewBody(
 		t, identity.issuer, "account-42", "tenant-slate", "conversation-001", "run-001",
 	)
-	tests := []struct {
-		name string
-		body string
-	}{
+	tests := unsafeSessionDeviceObservationDeclarations(t, base)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response := requestConversationAPI(t, routes, identity, http.MethodPost, path,
+				"forge:conversations:read", "application/json", "", test.body)
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("adversarial observation status=%d body=%q", response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
+type sessionDeviceObservationAdversarialCase struct {
+	name string
+	body string
+}
+
+func unsafeSessionDeviceObservationDeclarations(t *testing.T, base string) []sessionDeviceObservationAdversarialCase {
+	t.Helper()
+	return []sessionDeviceObservationAdversarialCase{
 		{
 			name: "duplicate json key",
 			body: strings.Replace(base,
@@ -66,15 +82,6 @@ func TestSessionDeviceObservationPreviewRejectsDuplicateAndUnsafeDeclarations(t 
 				})
 			}),
 		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			response := requestConversationAPI(t, routes, identity, http.MethodPost, path,
-				"forge:conversations:read", "application/json", "", test.body)
-			if response.Code != http.StatusBadRequest {
-				t.Fatalf("adversarial observation status=%d body=%q", response.Code, response.Body.String())
-			}
-		})
 	}
 }
 

@@ -18,6 +18,48 @@ import (
 func TestSchedulerSelectionLeaseRenewalRequiresRunButReleaseSurvivesRunDeletion(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	leasePath, claimed := claimSchedulerRunBindingTestLease(t, owner)
+
+	backend := &fakeConversationBackend{runPage: runmodel.OwnedRunPage{
+		ConversationID: "conversation-1",
+		Runs: []runmodel.OwnedRunSummary{{
+			RunID: "run-1", PromptID: "prompt-1", CreatedAtMS: 1, LatestSequence: 1, Status: "completed",
+		}},
+	}}
+	clockValue := int64(2_000)
+	now := func(context.Context) (int64, error) {
+		value := clockValue
+		clockValue += 1_000
+		return value, nil
+	}
+	renewalRoute := newSchedulerSelectionLeaseRenewalRoutes(&schedulerSelectionLeaseConfig{
+		Enabled: true, Now: now, RegistryPath: leasePath, Backend: backend,
+	})
+	renewal, renewed := renewSchedulerRunBindingTestLease(t, authenticator.Handler(renewalRoute), identity, claimed)
+
+	backend.runPage.Runs = []runmodel.OwnedRunSummary{}
+	renewal.Epoch = renewed.Grant.Epoch
+	renewal.FencingToken = renewed.Grant.FencingToken
+	renewalBody, err := json.Marshal(renewal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deletedRunResponse := requestConversationAPI(t, authenticator.Handler(renewalRoute), identity, http.MethodPost,
+		schedulerSelectionLeaseRenewalPath, schedulerSelectionLeaseScope, "application/json",
+		"renew-key-000002", string(renewalBody))
+	if deletedRunResponse.Code != http.StatusNotFound ||
+		!strings.Contains(deletedRunResponse.Body.String(), `"code":"not_found"`) {
+		t.Fatalf("renewal after Run deletion status=%d body=%q", deletedRunResponse.Code, deletedRunResponse.Body.String())
+	}
+
+	releaseRoute := newSchedulerSelectionLeaseReleaseRoutes(&schedulerSelectionLeaseConfig{
+		Enabled: true, Now: now, RegistryPath: leasePath,
+	})
+	assertSchedulerReleaseAfterRunDeletion(t, authenticator.Handler(releaseRoute), identity, renewed)
+}
+
+func claimSchedulerRunBindingTestLease(t *testing.T, owner deviceidentity.Owner) (string, executionlease.RegistryEntry) {
+	t.Helper()
 	root := t.TempDir()
 	if err := os.Chmod(root, 0o700); err != nil {
 		t.Fatal(err)
@@ -39,22 +81,13 @@ func TestSchedulerSelectionLeaseRenewalRequiresRunButReleaseSurvivesRunDeletion(
 	if err != nil {
 		t.Fatal(err)
 	}
+	return leasePath, claimed
+}
 
-	backend := &fakeConversationBackend{runPage: runmodel.OwnedRunPage{
-		ConversationID: "conversation-1",
-		Runs: []runmodel.OwnedRunSummary{{
-			RunID: "run-1", PromptID: "prompt-1", CreatedAtMS: 1, LatestSequence: 1, Status: "completed",
-		}},
-	}}
-	clockValue := int64(2_000)
-	now := func(context.Context) (int64, error) {
-		value := clockValue
-		clockValue += 1_000
-		return value, nil
-	}
-	renewalRoute := newSchedulerSelectionLeaseRenewalRoutes(&schedulerSelectionLeaseConfig{
-		Enabled: true, Now: now, RegistryPath: leasePath, Backend: backend,
-	})
+func renewSchedulerRunBindingTestLease(
+	t *testing.T, handler http.Handler, identity *conversationTestIdentity, claimed executionlease.RegistryEntry,
+) (schedulerSelectionLeaseRenewalRequest, schedulerSelectionLeaseResponse) {
+	t.Helper()
 	renewal := schedulerSelectionLeaseRenewalRequest{
 		ConversationID: claimed.ConversationID, RunID: claimed.RunID, AttemptID: claimed.AttemptID,
 		TargetID: claimed.Grant.TargetID, Epoch: claimed.Grant.Epoch,
@@ -64,7 +97,7 @@ func TestSchedulerSelectionLeaseRenewalRequiresRunButReleaseSurvivesRunDeletion(
 	if err != nil {
 		t.Fatal(err)
 	}
-	response := requestConversationAPI(t, authenticator.Handler(renewalRoute), identity, http.MethodPost,
+	response := requestConversationAPI(t, handler, identity, http.MethodPost,
 		schedulerSelectionLeaseRenewalPath, schedulerSelectionLeaseScope, "application/json",
 		"renew-key-000001", string(renewalBody))
 	if response.Code != http.StatusOK {
@@ -77,25 +110,13 @@ func TestSchedulerSelectionLeaseRenewalRequiresRunButReleaseSurvivesRunDeletion(
 	if renewed.Grant.Epoch != claimed.Grant.Epoch+1 || renewed.Replayed {
 		t.Fatalf("renewed=%#v claimed=%#v", renewed, claimed)
 	}
+	return renewal, renewed
+}
 
-	backend.runPage.Runs = []runmodel.OwnedRunSummary{}
-	renewal.Epoch = renewed.Grant.Epoch
-	renewal.FencingToken = renewed.Grant.FencingToken
-	renewalBody, err = json.Marshal(renewal)
-	if err != nil {
-		t.Fatal(err)
-	}
-	deletedRunResponse := requestConversationAPI(t, authenticator.Handler(renewalRoute), identity, http.MethodPost,
-		schedulerSelectionLeaseRenewalPath, schedulerSelectionLeaseScope, "application/json",
-		"renew-key-000002", string(renewalBody))
-	if deletedRunResponse.Code != http.StatusNotFound ||
-		!strings.Contains(deletedRunResponse.Body.String(), `"code":"not_found"`) {
-		t.Fatalf("renewal after Run deletion status=%d body=%q", deletedRunResponse.Code, deletedRunResponse.Body.String())
-	}
-
-	releaseRoute := newSchedulerSelectionLeaseReleaseRoutes(&schedulerSelectionLeaseConfig{
-		Enabled: true, Now: now, RegistryPath: leasePath,
-	})
+func assertSchedulerReleaseAfterRunDeletion(
+	t *testing.T, handler http.Handler, identity *conversationTestIdentity, renewed schedulerSelectionLeaseResponse,
+) {
+	t.Helper()
 	release := schedulerSelectionLeaseReleaseRequest{
 		ConversationID: renewed.ConversationID, RunID: renewed.RunID, AttemptID: renewed.AttemptID,
 		TargetID: renewed.Grant.TargetID, Epoch: renewed.Grant.Epoch, FencingToken: renewed.Grant.FencingToken,
@@ -104,7 +125,7 @@ func TestSchedulerSelectionLeaseRenewalRequiresRunButReleaseSurvivesRunDeletion(
 	if err != nil {
 		t.Fatal(err)
 	}
-	releaseResponse := requestConversationAPI(t, authenticator.Handler(releaseRoute), identity, http.MethodPost,
+	releaseResponse := requestConversationAPI(t, handler, identity, http.MethodPost,
 		schedulerSelectionLeaseReleasePath, schedulerSelectionLeaseScope, "application/json",
 		"release-key-000001", string(releaseBody))
 	if releaseResponse.Code != http.StatusOK {

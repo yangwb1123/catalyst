@@ -48,6 +48,13 @@ func (handler schedulerSelectionLeaseReleaseHandler) ServeHTTP(w http.ResponseWr
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
 	}
+	handler.releaseLease(w, r, request, owner, idempotencyKey)
+}
+
+func (handler schedulerSelectionLeaseReleaseHandler) releaseLease(
+	w http.ResponseWriter, r *http.Request, request schedulerSelectionLeaseReleaseRequest,
+	owner model.Owner, idempotencyKey string,
+) {
 	releasedAtMS, err := handler.now(r.Context())
 	if err != nil {
 		writeConversationBackendError(w, r, err)
@@ -83,6 +90,12 @@ func (handler schedulerSelectionLeaseReleaseHandler) ServeHTTP(w http.ResponseWr
 		schedulerSelectionLeaseError(w, r, err)
 		return
 	}
+	writeSchedulerSelectionLeaseReleaseResponse(w, r, owner, entry, replayed)
+}
+
+func writeSchedulerSelectionLeaseReleaseResponse(
+	w http.ResponseWriter, r *http.Request, owner model.Owner, entry executionlease.RegistryEntry, replayed bool,
+) {
 	response := schedulerSelectionLeaseReleaseResponse{
 		SchemaVersion:  executionlease.RegistrySchemaVersion,
 		EvaluationMode: executionlease.RegistryReleaseEvaluationMode,

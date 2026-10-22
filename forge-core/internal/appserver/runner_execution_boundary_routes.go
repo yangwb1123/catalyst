@@ -105,7 +105,13 @@ func (handler runnerExecutionBoundaryHandler) ServeHTTP(w http.ResponseWriter, r
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_binding", "Runner execution boundary identities must match the path")
 		return
 	}
-	if err := verifyOwnedRunReference(r.Context(), handler.backend, owner, conversationID, runID); err != nil {
+	handler.serveLeasePreview(w, r, request, owner)
+}
+
+func (handler runnerExecutionBoundaryHandler) serveLeasePreview(
+	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerExecutionBoundaryPreviewRequest, owner model.Owner,
+) {
+	if err := verifyOwnedRunReference(r.Context(), handler.backend, owner, request.ConversationID, request.RunID); err != nil {
 		writeOwnedRunReferenceError(w, r, err)
 		return
 	}
@@ -126,7 +132,7 @@ func (handler runnerExecutionBoundaryHandler) ServeHTTP(w http.ResponseWriter, r
 		writeConversationBackendError(w, r, err)
 		return
 	}
-	entry, err := registry.Lookup(r.Context(), conversationID, runID, request.AttemptID, executionlease.LeaseProof{
+	entry, err := registry.Lookup(r.Context(), request.ConversationID, request.RunID, request.AttemptID, executionlease.LeaseProof{
 		AttemptID:    request.Command.LeaseProof.AttemptID,
 		TargetID:     request.Command.LeaseProof.TargetID,
 		Epoch:        request.Command.LeaseProof.Epoch,
@@ -136,14 +142,21 @@ func (handler runnerExecutionBoundaryHandler) ServeHTTP(w http.ResponseWriter, r
 		runnerExecutionBoundaryError(w, r, err)
 		return
 	}
+	handler.writeObservation(w, r, request, entry, uint64(evaluatedAtMS))
+}
+
+func (handler runnerExecutionBoundaryHandler) writeObservation(
+	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerExecutionBoundaryPreviewRequest,
+	entry executionlease.RegistryEntry, evaluatedAtMS uint64,
+) {
 	observation, err := deviceplacement.ObserveRunnerExecutionBoundaryPreview(
 		request,
 		deviceplacement.RunnerDispatchAdmissionLease{
 			TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch,
 			IssuedAtMS: entry.Grant.IssuedAtMS, ExpiresAtMS: entry.Grant.ExpiresAtMS,
-			Current: true, Active: entry.IsActive(uint64(evaluatedAtMS)),
+			Current: true, Active: entry.IsActive(evaluatedAtMS),
 		},
-		handler.activation, handler.authority, uint64(evaluatedAtMS),
+		handler.activation, handler.authority, evaluatedAtMS,
 	)
 	if err != nil || observation.Validate() != nil {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner execution boundary request is invalid")

@@ -91,64 +91,20 @@ func (value CapabilitySnapshot) Validate() error {
 }
 
 func (value CapabilitySnapshot) canonicalize() (CapabilitySnapshot, error) {
-	operatingSystem, err := normalizeTag(value.OperatingSystem)
+	operatingSystem, architecture, err := value.normalizedEnvironment()
 	if err != nil {
 		return CapabilitySnapshot{}, err
 	}
-	architecture, err := normalizeTag(value.Architecture)
+	if err := value.validateSnapshotBounds(); err != nil {
+		return CapabilitySnapshot{}, err
+	}
+	gpus, err := canonicalGPUs(value.GPUs)
 	if err != nil {
 		return CapabilitySnapshot{}, err
 	}
-	if value.CPUCores == 0 || value.CPUCores > MaxDeviceCPUCores || value.AvailableCPUCores > value.CPUCores {
-		return CapabilitySnapshot{}, ErrInvalidCapabilityValue
-	}
-	if !validCapacity(value.MemoryBytes, value.AvailableMemoryBytes, true) ||
-		!validCapacity(value.StorageBytes, value.AvailableStorageBytes, false) {
-		return CapabilitySnapshot{}, ErrInvalidCapabilityValue
-	}
-	if len(value.GPUs) > MaxDeviceGPUCount || len(value.Runtimes) > MaxDeviceRuntimeCount {
-		return CapabilitySnapshot{}, ErrCapabilityLimitExceeded
-	}
-
-	gpus := make([]GPUCapability, len(value.GPUs))
-	for index, gpu := range value.GPUs {
-		id, err := normalizeIdentifier(gpu.ID)
-		if err != nil {
-			return CapabilitySnapshot{}, err
-		}
-		vendor, err := normalizeLabel(gpu.Vendor)
-		if err != nil {
-			return CapabilitySnapshot{}, err
-		}
-		if !validCapacity(gpu.MemoryBytes, gpu.AvailableMemoryBytes, true) {
-			return CapabilitySnapshot{}, ErrInvalidCapabilityValue
-		}
-		gpus[index] = GPUCapability{
-			ID:                   id,
-			Vendor:               vendor,
-			MemoryBytes:          gpu.MemoryBytes,
-			AvailableMemoryBytes: gpu.AvailableMemoryBytes,
-		}
-	}
-	sort.Slice(gpus, func(left, right int) bool { return gpus[left].ID < gpus[right].ID })
-	for index := 1; index < len(gpus); index++ {
-		if gpus[index-1].ID == gpus[index].ID {
-			return CapabilitySnapshot{}, ErrDuplicateGPUIdentifier
-		}
-	}
-
-	canonicalRuntimes := make([]string, len(value.Runtimes))
-	for index, runtime := range value.Runtimes {
-		canonicalRuntimes[index], err = normalizeTag(runtime)
-		if err != nil {
-			return CapabilitySnapshot{}, err
-		}
-	}
-	sort.Strings(canonicalRuntimes)
-	for index := 1; index < len(canonicalRuntimes); index++ {
-		if canonicalRuntimes[index-1] == canonicalRuntimes[index] {
-			return CapabilitySnapshot{}, ErrDuplicateRuntime
-		}
+	canonicalRuntimes, err := canonicalRuntimes(value.Runtimes)
+	if err != nil {
+		return CapabilitySnapshot{}, err
 	}
 
 	return CapabilitySnapshot{
@@ -163,6 +119,88 @@ func (value CapabilitySnapshot) canonicalize() (CapabilitySnapshot, error) {
 		GPUs:                  gpus,
 		Runtimes:              canonicalRuntimes,
 	}, nil
+}
+
+// normalizedEnvironment canonicalizes the tag-shaped scalar fields in the same
+// order the rejection contract exposes: operating system, then architecture.
+func (value CapabilitySnapshot) normalizedEnvironment() (string, string, error) {
+	operatingSystem, err := normalizeTag(value.OperatingSystem)
+	if err != nil {
+		return "", "", err
+	}
+	architecture, err := normalizeTag(value.Architecture)
+	if err != nil {
+		return "", "", err
+	}
+	return operatingSystem, architecture, nil
+}
+
+// validateSnapshotBounds enforces the scalar and collection-count limits before
+// any element is normalized, preserving the documented rejection precedence.
+func (value CapabilitySnapshot) validateSnapshotBounds() error {
+	if value.CPUCores == 0 || value.CPUCores > MaxDeviceCPUCores || value.AvailableCPUCores > value.CPUCores {
+		return ErrInvalidCapabilityValue
+	}
+	if !validCapacity(value.MemoryBytes, value.AvailableMemoryBytes, true) ||
+		!validCapacity(value.StorageBytes, value.AvailableStorageBytes, false) {
+		return ErrInvalidCapabilityValue
+	}
+	if len(value.GPUs) > MaxDeviceGPUCount || len(value.Runtimes) > MaxDeviceRuntimeCount {
+		return ErrCapabilityLimitExceeded
+	}
+	return nil
+}
+
+// canonicalGPUs normalizes each accelerator, orders the copies by identifier,
+// and rejects duplicate identifiers without mutating the caller's slice.
+func canonicalGPUs(gpus []GPUCapability) ([]GPUCapability, error) {
+	canonical := make([]GPUCapability, len(gpus))
+	for index, gpu := range gpus {
+		id, err := normalizeIdentifier(gpu.ID)
+		if err != nil {
+			return nil, err
+		}
+		vendor, err := normalizeLabel(gpu.Vendor)
+		if err != nil {
+			return nil, err
+		}
+		if !validCapacity(gpu.MemoryBytes, gpu.AvailableMemoryBytes, true) {
+			return nil, ErrInvalidCapabilityValue
+		}
+		canonical[index] = GPUCapability{
+			ID:                   id,
+			Vendor:               vendor,
+			MemoryBytes:          gpu.MemoryBytes,
+			AvailableMemoryBytes: gpu.AvailableMemoryBytes,
+		}
+	}
+	sort.Slice(canonical, func(left, right int) bool { return canonical[left].ID < canonical[right].ID })
+	for index := 1; index < len(canonical); index++ {
+		if canonical[index-1].ID == canonical[index].ID {
+			return nil, ErrDuplicateGPUIdentifier
+		}
+	}
+	return canonical, nil
+}
+
+// canonicalRuntimes normalizes each runtime tag, orders the copies, and rejects
+// duplicates so the stored snapshot has exactly one canonical spelling.
+func canonicalRuntimes(runtimes []string) ([]string, error) {
+	canonical := make([]string, len(runtimes))
+	for index, runtime := range runtimes {
+		normalized, err := normalizeTag(runtime)
+		if err != nil {
+			return nil, err
+		}
+		canonical[index] = normalized
+	}
+	sort.Strings(canonical)
+	for index := 1; index < len(canonical); index++ {
+		if canonical[index-1] == canonical[index] {
+			return nil, ErrDuplicateRuntime
+		}
+	}
+	return canonical, nil
 }
 
 // capabilitySnapshotsEqual compares the semantic value of two snapshots while

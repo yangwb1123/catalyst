@@ -90,7 +90,13 @@ func (handler runnerDispatchAdmissionHandler) ServeHTTP(w http.ResponseWriter, r
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_binding", "Runner dispatch admission identities must match the path")
 		return
 	}
-	if err := verifyOwnedRunReference(r.Context(), handler.backend, owner, conversationID, runID); err != nil {
+	handler.serveLeaseAdmission(w, r, request, owner)
+}
+
+func (handler runnerDispatchAdmissionHandler) serveLeaseAdmission(
+	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerDispatchAdmissionRequest, owner model.Owner,
+) {
+	if err := verifyOwnedRunReference(r.Context(), handler.backend, owner, request.ConversationID, request.RunID); err != nil {
 		writeOwnedRunReferenceError(w, r, err)
 		return
 	}
@@ -114,7 +120,7 @@ func (handler runnerDispatchAdmissionHandler) ServeHTTP(w http.ResponseWriter, r
 		writeConversationBackendError(w, r, err)
 		return
 	}
-	entry, err := registry.Lookup(r.Context(), conversationID, runID, request.AttemptID, executionlease.LeaseProof{
+	entry, err := registry.Lookup(r.Context(), request.ConversationID, request.RunID, request.AttemptID, executionlease.LeaseProof{
 		AttemptID:    request.Command.LeaseProof.AttemptID,
 		TargetID:     request.Command.LeaseProof.TargetID,
 		Epoch:        request.Command.LeaseProof.Epoch,
@@ -124,10 +130,16 @@ func (handler runnerDispatchAdmissionHandler) ServeHTTP(w http.ResponseWriter, r
 		runnerDispatchAdmissionError(w, r, err)
 		return
 	}
+	writeRunnerDispatchAdmissionObservation(w, r, request, entry)
+}
+
+func writeRunnerDispatchAdmissionObservation(
+	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerDispatchAdmissionRequest, entry executionlease.RegistryEntry,
+) {
 	observation, err := deviceplacement.ObserveRunnerDispatchAdmission(request, deviceplacement.RunnerDispatchAdmissionLease{
 		TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch,
 		IssuedAtMS: entry.Grant.IssuedAtMS, ExpiresAtMS: entry.Grant.ExpiresAtMS,
-		Current: true, Active: entry.IsActive(uint64(evaluatedAtMS)),
+		Current: true, Active: entry.IsActive(request.EvaluatedAtMS),
 	})
 	if err != nil || observation.Validate() != nil {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner dispatch admission request is invalid")

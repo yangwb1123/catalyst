@@ -68,39 +68,12 @@ const ErrUnknownApprovalState ErrorCode = ErrUnknownApproval
 // supplied serverObservedAtMS and leaseTTLMS are explicit inputs so this
 // transition cannot acquire authority from a local clock or storage layer.
 func Apply(device Device, current *Instance, heartbeat Heartbeat, serverObservedAtMS, leaseTTLMS uint64) (Instance, error) {
-	if heartbeat.DeviceID != device.DeviceID {
-		return Instance{}, ErrDeviceMismatch
-	}
-	if !validHeartbeatIdentifier(device.DeviceID) {
-		return Instance{}, ErrInvalidDeviceID
-	}
-	switch device.ApprovalState {
-	case "approved", "pending":
-	case "revoked":
-		return Instance{}, ErrDeviceRevoked
-	default:
-		return Instance{}, ErrUnknownApproval
-	}
-	if !validHeartbeatIdentifier(heartbeat.InstanceID) {
-		return Instance{}, ErrInvalidInstanceID
-	}
-	if heartbeat.Generation == 0 {
-		return Instance{}, ErrGenerationMustStartAtOne
-	}
-	if heartbeat.Sequence == 0 {
-		return Instance{}, ErrSequenceMustStartAtOne
-	}
-	if leaseTTLMS < MinLeaseTTLMS || leaseTTLMS > MaxLeaseTTLMS {
-		return Instance{}, ErrInvalidLeaseDuration
-	}
-	capabilities, err := heartbeat.Capabilities.canonicalize()
-	if err != nil {
+	if err := validateHeartbeatEnvelope(device, heartbeat, leaseTTLMS); err != nil {
 		return Instance{}, err
 	}
-	if current != nil {
-		if err := current.Capabilities.Validate(); err != nil {
-			return Instance{}, ErrInvalidCapabilityValue
-		}
+	capabilities, err := canonicalHeartbeatCapabilities(heartbeat, current)
+	if err != nil {
+		return Instance{}, err
 	}
 	if err := validateIncarnation(current, heartbeat, device, serverObservedAtMS); err != nil {
 		return Instance{}, err
@@ -118,6 +91,54 @@ func Apply(device Device, current *Instance, heartbeat Heartbeat, serverObserved
 		CapabilityLeaseExpiresAtMS: expiresAtMS,
 		Capabilities:               capabilities,
 	}, nil
+}
+
+// validateHeartbeatEnvelope checks device binding, approval state, identity
+// shape, and lease duration in the order the rejection contract promises, so a
+// malformed capability declaration never masks an earlier boundary failure.
+func validateHeartbeatEnvelope(device Device, heartbeat Heartbeat, leaseTTLMS uint64) error {
+	if heartbeat.DeviceID != device.DeviceID {
+		return ErrDeviceMismatch
+	}
+	if !validHeartbeatIdentifier(device.DeviceID) {
+		return ErrInvalidDeviceID
+	}
+	switch device.ApprovalState {
+	case "approved", "pending":
+	case "revoked":
+		return ErrDeviceRevoked
+	default:
+		return ErrUnknownApproval
+	}
+	if !validHeartbeatIdentifier(heartbeat.InstanceID) {
+		return ErrInvalidInstanceID
+	}
+	if heartbeat.Generation == 0 {
+		return ErrGenerationMustStartAtOne
+	}
+	if heartbeat.Sequence == 0 {
+		return ErrSequenceMustStartAtOne
+	}
+	if leaseTTLMS < MinLeaseTTLMS || leaseTTLMS > MaxLeaseTTLMS {
+		return ErrInvalidLeaseDuration
+	}
+	return nil
+}
+
+// canonicalHeartbeatCapabilities canonicalizes the declared snapshot and, when a
+// prior observation exists, requires that snapshot to already be canonical so a
+// restore boundary cannot launder a non-canonical spelling into state.
+func canonicalHeartbeatCapabilities(heartbeat Heartbeat, current *Instance) (CapabilitySnapshot, error) {
+	capabilities, err := heartbeat.Capabilities.canonicalize()
+	if err != nil {
+		return CapabilitySnapshot{}, err
+	}
+	if current != nil {
+		if err := current.Capabilities.Validate(); err != nil {
+			return CapabilitySnapshot{}, ErrInvalidCapabilityValue
+		}
+	}
+	return capabilities, nil
 }
 
 func validHeartbeatIdentifier(value string) bool {

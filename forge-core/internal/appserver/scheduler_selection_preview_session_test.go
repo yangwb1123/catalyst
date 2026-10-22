@@ -25,22 +25,7 @@ func seedSchedulerSelectionPreviewSession(
 	owner deviceidentity.Owner,
 ) (string, string) {
 	t.Helper()
-	projectPath, projectID, _ := seedRuntimeConversationScopes(t, executable, runtimeState)
-	if err := os.WriteFile(
-		filepath.Join(projectPath, "README.md"),
-		[]byte("deterministic scheduler selection preview fixture\n"),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	bridgeStateDir := t.TempDir()
-	bridge, err := runtimebridge.New(runtimebridge.Config{
-		Executable: executable, AppServerStateDir: bridgeStateDir,
-		RuntimeStateDir: runtimeState, Timeout: 5 * time.Second,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	projectPath, projectID, bridge := newSchedulerSelectionPreviewRuntimeFixture(t, executable, runtimeState)
 	bridgeOwner := runtimebridgemodel.Owner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}
@@ -76,4 +61,27 @@ func seedSchedulerSelectionPreviewSession(
 		t.Fatalf("read scheduler selection preview Run page=%#v err=%v", page, err)
 	}
 	return conversation.ID, page.Runs[0].RunID
+}
+
+func newSchedulerSelectionPreviewRuntimeFixture(
+	t *testing.T, executable, runtimeState string,
+) (string, string, *runtimebridge.Client) {
+	t.Helper()
+	projectPath, projectID, _ := seedRuntimeConversationScopes(t, executable, runtimeState)
+	if err := os.WriteFile(
+		filepath.Join(projectPath, "README.md"),
+		[]byte("deterministic scheduler selection preview fixture\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	bridgeStateDir := t.TempDir()
+	bridge, err := runtimebridge.New(runtimebridge.Config{
+		Executable: executable, AppServerStateDir: bridgeStateDir,
+		RuntimeStateDir: runtimeState, Timeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return projectPath, projectID, bridge
 }

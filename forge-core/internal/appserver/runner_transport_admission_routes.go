@@ -93,7 +93,13 @@ func (handler runnerTransportAdmissionHandler) ServeHTTP(w http.ResponseWriter, 
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_binding", "Runner transport admission identities must match the path")
 		return
 	}
-	if err := verifyOwnedRunReference(r.Context(), handler.backend, owner, conversationID, runID); err != nil {
+	handler.serveLeaseAdmission(w, r, request, owner)
+}
+
+func (handler runnerTransportAdmissionHandler) serveLeaseAdmission(
+	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerTransportAdmissionRequest, owner model.Owner,
+) {
+	if err := verifyOwnedRunReference(r.Context(), handler.backend, owner, request.ConversationID, request.RunID); err != nil {
 		writeOwnedRunReferenceError(w, r, err)
 		return
 	}
@@ -114,7 +120,7 @@ func (handler runnerTransportAdmissionHandler) ServeHTTP(w http.ResponseWriter, 
 		writeConversationBackendError(w, r, err)
 		return
 	}
-	entry, err := registry.Lookup(r.Context(), conversationID, runID, request.AttemptID, executionlease.LeaseProof{
+	entry, err := registry.Lookup(r.Context(), request.ConversationID, request.RunID, request.AttemptID, executionlease.LeaseProof{
 		AttemptID:    request.Command.LeaseProof.AttemptID,
 		TargetID:     request.Command.LeaseProof.TargetID,
 		Epoch:        request.Command.LeaseProof.Epoch,
@@ -124,16 +130,23 @@ func (handler runnerTransportAdmissionHandler) ServeHTTP(w http.ResponseWriter, 
 		runnerTransportAdmissionError(w, r, err)
 		return
 	}
+	writeRunnerTransportAdmissionObservation(w, r, request, entry, uint64(evaluatedAtMS))
+}
+
+func writeRunnerTransportAdmissionObservation(
+	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerTransportAdmissionRequest,
+	entry executionlease.RegistryEntry, evaluatedAtMS uint64,
+) {
 	if request.Lease.TargetID != entry.InstanceID || request.Lease.Epoch != entry.Grant.Epoch ||
 		request.Lease.IssuedAtMS != entry.Grant.IssuedAtMS || request.Lease.ExpiresAtMS != entry.Grant.ExpiresAtMS {
 		writeConversationError(w, r, http.StatusConflict, "lease_stale", "Runner transport admission lease observation is stale")
 		return
 	}
-	request.EvaluatedAtMS = uint64(evaluatedAtMS)
+	request.EvaluatedAtMS = evaluatedAtMS
 	request.Lease = deviceplacement.RunnerDispatchAdmissionLease{
 		TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch,
 		IssuedAtMS: entry.Grant.IssuedAtMS, ExpiresAtMS: entry.Grant.ExpiresAtMS,
-		Current: true, Active: entry.IsActive(uint64(evaluatedAtMS)),
+		Current: true, Active: entry.IsActive(evaluatedAtMS),
 	}
 	observation, err := deviceplacement.ObserveRunnerTransportAdmission(request)
 	if err != nil || observation.Validate() != nil {

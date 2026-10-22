@@ -89,6 +89,12 @@ func (handler schedulerSelectionPreviewHandler) ServeHTTP(w http.ResponseWriter,
 		writeOwnedRunReferenceError(w, r, err)
 		return
 	}
+	handler.serveSelection(w, r, request, owner)
+}
+
+func (handler schedulerSelectionPreviewHandler) serveSelection(
+	w http.ResponseWriter, r *http.Request, request schedulerSelectionPreviewRequest, owner model.Owner,
+) {
 	evaluatedAtMS, err := handler.now(r.Context())
 	if err != nil {
 		writeConversationBackendError(w, r, err)
@@ -131,6 +137,13 @@ func (handler schedulerSelectionPreviewHandler) ServeHTTP(w http.ResponseWriter,
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "scheduler selection preview request is invalid")
 		return
 	}
+	writeSchedulerSelectionPreview(w, r, request, owner, placement)
+}
+
+func writeSchedulerSelectionPreview(
+	w http.ResponseWriter, r *http.Request, request schedulerSelectionPreviewRequest,
+	owner model.Owner, placement deviceplacement.PersistedInventoryPlacementV2Evaluation,
+) {
 	selection, err := deviceplacement.SelectSchedulerCandidate(deviceplacement.SchedulerSelectionPreviewRequest{
 		Owner:          deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		ConversationID: request.ConversationID, RunID: request.RunID, AttemptID: request.AttemptID,
@@ -140,7 +153,7 @@ func (handler schedulerSelectionPreviewHandler) ServeHTTP(w http.ResponseWriter,
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "scheduler selection preview result is invalid")
 		return
 	}
-	body, err = json.Marshal(selection)
+	body, err := json.Marshal(selection)
 	if err != nil || len(body) > deviceplacement.MaxRequestBytes {
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "scheduler selection preview result is invalid")
 		return

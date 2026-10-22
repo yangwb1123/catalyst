@@ -21,6 +21,15 @@ import (
 func TestSchedulerSelectionLeaseRejectsStaleReleaseAndIdempotencyConflict(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	sessions := newSchedulerFencingTestSession(t, owner)
+	handler := authenticator.Handler(sessions)
+	claimed := claimSchedulerFencingTestLease(t, handler, identity)
+	renewed := renewSchedulerFencingTestLease(t, handler, identity, claimed)
+	assertSchedulerFencingTestRelease(t, handler, identity, claimed, renewed)
+}
+
+func newSchedulerFencingTestSession(t *testing.T, owner deviceidentity.Owner) http.Handler {
+	t.Helper()
 	now := time.Now().UnixMilli()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
 	state.Heartbeat.Instance.ServerObservedAtMS = uint64(now - 1_000)
@@ -49,7 +58,13 @@ func TestSchedulerSelectionLeaseRejectsStaleReleaseAndIdempotencyConflict(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := authenticator.Handler(sessions)
+	return sessions
+}
+
+func claimSchedulerFencingTestLease(
+	t *testing.T, handler http.Handler, identity *conversationTestIdentity,
+) schedulerSelectionLeaseResponse {
+	t.Helper()
 	requirements := deviceplacement.Requirements{
 		OS: "linux", Architecture: "amd64", MinCPUCores: 1, MinMemoryBytes: 1,
 		MinStorageBytes: 1, Runtime: "oci", GPU: deviceplacement.GPURequirement{},
@@ -73,6 +88,13 @@ func TestSchedulerSelectionLeaseRejectsStaleReleaseAndIdempotencyConflict(t *tes
 	if err := json.Unmarshal(claimResponse.Body.Bytes(), &claimed); err != nil {
 		t.Fatal(err)
 	}
+	return claimed
+}
+
+func renewSchedulerFencingTestLease(
+	t *testing.T, handler http.Handler, identity *conversationTestIdentity, claimed schedulerSelectionLeaseResponse,
+) schedulerSelectionLeaseResponse {
+	t.Helper()
 	renewal := schedulerSelectionLeaseRenewalRequest{
 		ConversationID: claimed.ConversationID, RunID: claimed.RunID, AttemptID: claimed.AttemptID,
 		TargetID: claimed.Grant.TargetID, Epoch: claimed.Grant.Epoch,
@@ -94,6 +116,13 @@ func TestSchedulerSelectionLeaseRejectsStaleReleaseAndIdempotencyConflict(t *tes
 	if renewed.Grant.Epoch != claimed.Grant.Epoch+1 || renewed.Grant.FencingToken == claimed.Grant.FencingToken {
 		t.Fatalf("renewal did not rotate proof: claimed=%#v renewed=%#v", claimed.Grant, renewed.Grant)
 	}
+	return renewed
+}
+
+func assertSchedulerFencingTestRelease(
+	t *testing.T, handler http.Handler, identity *conversationTestIdentity, claimed, renewed schedulerSelectionLeaseResponse,
+) {
+	t.Helper()
 	staleRelease := schedulerSelectionLeaseReleaseRequest{
 		ConversationID: claimed.ConversationID, RunID: claimed.RunID, AttemptID: claimed.AttemptID,
 		TargetID: claimed.Grant.TargetID, Epoch: claimed.Grant.Epoch, FencingToken: claimed.Grant.FencingToken,

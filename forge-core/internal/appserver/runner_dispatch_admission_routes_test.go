@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,6 +21,51 @@ import (
 func TestRunnerDispatchAdmissionRechecksDurableLeaseAndStaysReadOnly(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	entry, sessions, backend := newRunnerAdmissionTestSession(t, owner)
+	// Reuse the package's bounded command constructor without carrying its
+	// prompt/run wrapper into this metadata-only admission request.
+	localIntent := runnerDispatchAdmissionIntent(t)
+	request := deviceplacement.RunnerDispatchAdmissionRequest{
+		Owner: ownerToPlacement(owner), ConversationID: "conversation-1", RunID: "run-1",
+		AttemptID: "attempt-1", AttemptState: "accepted", Command: localIntent,
+		EvaluatedAtMS: 1,
+	}
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/conversations/conversation-1/runs/run-1/runner-dispatch-admission/preview"
+	response := requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
+		path, schedulerSelectionLeaseScope, "application/json", "", string(body))
+	if response.Code != http.StatusOK {
+		t.Fatalf("admission status=%d body=%q", response.Code, response.Body.String())
+	}
+	observation := assertRunnerDispatchAdmissionReady(t, response, entry)
+
+	releaseRunnerDispatchAdmissionTestLease(t, authenticator.Handler(sessions), identity, entry)
+	response = requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
+		path, schedulerSelectionLeaseScope, "application/json", "", string(body))
+	if response.Code != http.StatusOK {
+		t.Fatalf("released admission status=%d body=%q", response.Code, response.Body.String())
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
+		t.Fatal(err)
+	}
+	if observation.AdmissionReady || !containsAdmissionReason(observation.RejectionReasons, "lease_inactive_at_evaluated_time") {
+		t.Fatalf("released lease was admitted: %#v", observation)
+	}
+	backend.runPage.Runs = []runmodel.OwnedRunSummary{}
+	response = requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
+		path, schedulerSelectionLeaseScope, "application/json", "", string(body))
+	if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), `"code":"not_found"`) {
+		t.Fatalf("missing durable Run dispatch admission status=%d body=%q", response.Code, response.Body.String())
+	}
+}
+
+func newRunnerAdmissionTestSession(
+	t *testing.T, owner deviceidentity.Owner,
+) (executionlease.RegistryEntry, http.Handler, *fakeConversationBackend) {
+	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
 	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
@@ -59,24 +105,13 @@ func TestRunnerDispatchAdmissionRechecksDurableLeaseAndStaysReadOnly(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Reuse the package's bounded command constructor without carrying its
-	// prompt/run wrapper into this metadata-only admission request.
-	localIntent := runnerDispatchAdmissionIntent(t)
-	request := deviceplacement.RunnerDispatchAdmissionRequest{
-		Owner: ownerToPlacement(owner), ConversationID: "conversation-1", RunID: "run-1",
-		AttemptID: "attempt-1", AttemptState: "accepted", Command: localIntent,
-		EvaluatedAtMS: 1,
-	}
-	body, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := "/api/v1/conversations/conversation-1/runs/run-1/runner-dispatch-admission/preview"
-	response := requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
-		path, schedulerSelectionLeaseScope, "application/json", "", string(body))
-	if response.Code != http.StatusOK {
-		t.Fatalf("admission status=%d body=%q", response.Code, response.Body.String())
-	}
+	return entry, sessions, backend
+}
+
+func assertRunnerDispatchAdmissionReady(
+	t *testing.T, response *httptest.ResponseRecorder, entry executionlease.RegistryEntry,
+) deviceplacement.RunnerDispatchAdmissionObservation {
+	t.Helper()
 	var observation deviceplacement.RunnerDispatchAdmissionObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatal(err)
@@ -91,7 +126,13 @@ func TestRunnerDispatchAdmissionRechecksDurableLeaseAndStaysReadOnly(t *testing.
 	if strings.Contains(response.Body.String(), "fencing_token") || strings.Contains(response.Body.String(), "argv") {
 		t.Fatalf("admission response leaked fencing or command material: %q", response.Body.String())
 	}
+	return observation
+}
 
+func releaseRunnerDispatchAdmissionTestLease(
+	t *testing.T, handler http.Handler, identity *conversationTestIdentity, entry executionlease.RegistryEntry,
+) {
+	t.Helper()
 	releaseBody, err := json.Marshal(schedulerSelectionLeaseReleaseRequest{
 		ConversationID: entry.ConversationID, RunID: entry.RunID, AttemptID: entry.AttemptID,
 		TargetID: entry.Grant.TargetID, Epoch: entry.Grant.Epoch, FencingToken: entry.Grant.FencingToken,
@@ -99,27 +140,10 @@ func TestRunnerDispatchAdmissionRechecksDurableLeaseAndStaysReadOnly(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	release := requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
+	release := requestConversationAPI(t, handler, identity, http.MethodPost,
 		schedulerSelectionLeaseReleasePath, schedulerSelectionLeaseScope, "application/json", "release-key-00000001", string(releaseBody))
 	if release.Code != http.StatusOK {
 		t.Fatalf("release status=%d body=%q", release.Code, release.Body.String())
-	}
-	response = requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
-		path, schedulerSelectionLeaseScope, "application/json", "", string(body))
-	if response.Code != http.StatusOK {
-		t.Fatalf("released admission status=%d body=%q", response.Code, response.Body.String())
-	}
-	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
-		t.Fatal(err)
-	}
-	if observation.AdmissionReady || !containsAdmissionReason(observation.RejectionReasons, "lease_inactive_at_evaluated_time") {
-		t.Fatalf("released lease was admitted: %#v", observation)
-	}
-	backend.runPage.Runs = []runmodel.OwnedRunSummary{}
-	response = requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
-		path, schedulerSelectionLeaseScope, "application/json", "", string(body))
-	if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), `"code":"not_found"`) {
-		t.Fatalf("missing durable Run dispatch admission status=%d body=%q", response.Code, response.Body.String())
 	}
 }
 

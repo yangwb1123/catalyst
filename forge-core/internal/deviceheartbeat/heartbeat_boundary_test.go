@@ -46,15 +46,41 @@ func TestApplyPreservesBoundaryErrorPrecedenceBeforeCapabilityValidation(t *test
 	}
 }
 
+// identityBoundaryCase is one identity/approval rejection row for the
+// boundary-precedence table, kept package-scoped so the table can be assembled
+// from cohesive helpers without changing any row's order or values.
+type identityBoundaryCase struct {
+	name      string
+	device    Device
+	heartbeat Heartbeat
+	want      error
+}
+
 func TestApplyRejectsInvalidIdentityAndApprovalBoundariesBeforeCapabilityValidation(t *testing.T) {
 	capabilities := validTestCapabilities()
 	capabilities.CPUCores = 0
-	tests := []struct {
-		name      string
-		device    Device
-		heartbeat Heartbeat
-		want      error
-	}{
+	for _, test := range invalidIdentityAndApprovalBoundaryCases(capabilities) {
+		t.Run(test.name, func(t *testing.T) {
+			current := &Instance{
+				DeviceID: "device-a", InstanceID: "runner-a", Generation: 1, HeartbeatSequence: 1,
+				ServerObservedAtMS: 100_000, CapabilityLeaseExpiresAtMS: 160_000,
+				Capabilities: validTestCapabilities(),
+			}
+			if _, err := Apply(test.device, current, test.heartbeat, 110_000, 60_000); err != test.want {
+				t.Fatalf("error=%v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
+// invalidIdentityAndApprovalBoundaryCases assembles the declared rows in their
+// original order: identity shape rows first, then approval and counter rows.
+func invalidIdentityAndApprovalBoundaryCases(capabilities CapabilitySnapshot) []identityBoundaryCase {
+	return append(identityShapeBoundaryCases(capabilities), approvalBoundaryCases(capabilities)...)
+}
+
+func identityShapeBoundaryCases(capabilities CapabilitySnapshot) []identityBoundaryCase {
+	return []identityBoundaryCase{
 		{
 			name:      "empty instance id",
 			device:    Device{DeviceID: "device-a", ApprovalState: "approved"},
@@ -76,6 +102,11 @@ func TestApplyRejectsInvalidIdentityAndApprovalBoundariesBeforeCapabilityValidat
 			heartbeat: Heartbeat{DeviceID: "", InstanceID: "runner-a", Generation: 1, Sequence: 1, Capabilities: capabilities},
 			want:      ErrInvalidDeviceID,
 		},
+	}
+}
+
+func approvalBoundaryCases(capabilities CapabilitySnapshot) []identityBoundaryCase {
+	return []identityBoundaryCase{
 		{
 			name:   "unknown approval state",
 			device: Device{DeviceID: "device-a", ApprovalState: "quarantined"},
@@ -103,18 +134,6 @@ func TestApplyRejectsInvalidIdentityAndApprovalBoundariesBeforeCapabilityValidat
 			},
 			want: ErrSequenceMustStartAtOne,
 		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			current := &Instance{
-				DeviceID: "device-a", InstanceID: "runner-a", Generation: 1, HeartbeatSequence: 1,
-				ServerObservedAtMS: 100_000, CapabilityLeaseExpiresAtMS: 160_000,
-				Capabilities: validTestCapabilities(),
-			}
-			if _, err := Apply(test.device, current, test.heartbeat, 110_000, 60_000); err != test.want {
-				t.Fatalf("error=%v, want %v", err, test.want)
-			}
-		})
 	}
 }
 

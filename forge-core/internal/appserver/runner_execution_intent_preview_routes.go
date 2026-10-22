@@ -93,6 +93,13 @@ func serveRunnerExecutionIntentPreviewWithBackend(w http.ResponseWriter, r *http
 		writeRunnerExecutionIntentReferenceError(w, r, err)
 		return
 	}
+	writeRunnerExecutionIntentPreviewObservation(w, r, request, owner, conversationID, runID)
+}
+
+func writeRunnerExecutionIntentPreviewObservation(
+	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerExecutionIntentRequest,
+	owner model.Owner, conversationID, runID string,
+) {
 	observation, err := deviceplacement.ObserveRunnerExecutionIntent(request)
 	if err != nil {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner execution-intent preview request is invalid")

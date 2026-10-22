@@ -24,6 +24,50 @@ import (
 func TestRunnerDispatchAdmissionRejectsStaleEpochAfterSchedulerRenewal(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	entry, renewed, registryPath, leasePath := claimAndRenewDispatchAdmissionTestLease(t, owner)
+
+	sessions := newStaleEpochDispatchAdmissionTestSession(t, registryPath, leasePath)
+	handler := authenticator.Handler(sessions)
+	path := "/api/v1/conversations/" + entry.ConversationID + "/runs/" + entry.RunID + "/runner-dispatch-admission/preview"
+	post := func(request deviceplacement.RunnerDispatchAdmissionRequest) *httptest.ResponseRecorder {
+		t.Helper()
+		body, marshalErr := json.Marshal(request)
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		return requestConversationAPI(t, handler, identity, http.MethodPost,
+			path, schedulerSelectionLeaseScope, "application/json", "", string(body))
+	}
+	request := staleEpochDispatchAdmissionTestRequest(owner, entry)
+	staleResponse := post(request)
+	if staleResponse.Code != http.StatusConflict || !strings.Contains(staleResponse.Body.String(), `"code":"lease_stale"`) {
+		t.Fatalf("stale dispatch admission status=%d body=%q", staleResponse.Code, staleResponse.Body.String())
+	}
+
+	request.Command.LeaseProof.Epoch = renewed.Grant.Epoch
+	request.Command.LeaseProof.FencingToken = renewed.Grant.FencingToken
+	currentResponse := post(request)
+	if currentResponse.Code != http.StatusOK {
+		t.Fatalf("current dispatch admission status=%d body=%q", currentResponse.Code, currentResponse.Body.String())
+	}
+	var observation deviceplacement.RunnerDispatchAdmissionObservation
+	if err := json.Unmarshal(currentResponse.Body.Bytes(), &observation); err != nil {
+		t.Fatal(err)
+	}
+	if err := observation.Validate(); err != nil || !observation.AdmissionReady || !observation.LeaseProofCurrent ||
+		!observation.LeaseActive || observation.LeaseEpoch != renewed.Grant.Epoch ||
+		observation.Authority != (deviceplacement.RunnerDispatchAdmissionAuthority{}) {
+		t.Fatalf("current dispatch admission=%#v err=%v", observation, err)
+	}
+	if strings.Contains(currentResponse.Body.String(), renewed.Grant.FencingToken) || strings.Contains(currentResponse.Body.String(), "argv") {
+		t.Fatalf("dispatch admission leaked fencing or command material: %q", currentResponse.Body.String())
+	}
+}
+
+func claimAndRenewDispatchAdmissionTestLease(
+	t *testing.T, owner deviceidentity.Owner,
+) (executionlease.RegistryEntry, executionlease.RegistryEntry, string, string) {
+	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
 	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
@@ -61,7 +105,11 @@ func TestRunnerDispatchAdmissionRejectsStaleEpochAfterSchedulerRenewal(t *testin
 	if err != nil || replayed || renewed.Grant.Epoch != entry.Grant.Epoch+1 || renewed.Grant.FencingToken == entry.Grant.FencingToken {
 		t.Fatalf("renewed=%#v replayed=%v entry=%#v err=%v", renewed, replayed, entry, err)
 	}
+	return entry, renewed, registryPath, leasePath
+}
 
+func newStaleEpochDispatchAdmissionTestSession(t *testing.T, registryPath, leasePath string) http.Handler {
+	t.Helper()
 	activation := acceptedInventoryActivation()
 	activation.Mode = devicefabricgate.ModeExecute
 	activation.P4 = devicefabricgate.Decision{Status: "accepted", AcceptanceID: "p4-dispatch-fence-001", AcceptedAtUnixMS: 1}
@@ -76,18 +124,13 @@ func TestRunnerDispatchAdmissionRejectsStaleEpochAfterSchedulerRenewal(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := authenticator.Handler(sessions)
-	path := "/api/v1/conversations/" + entry.ConversationID + "/runs/" + entry.RunID + "/runner-dispatch-admission/preview"
-	post := func(request deviceplacement.RunnerDispatchAdmissionRequest) *httptest.ResponseRecorder {
-		t.Helper()
-		body, marshalErr := json.Marshal(request)
-		if marshalErr != nil {
-			t.Fatal(marshalErr)
-		}
-		return requestConversationAPI(t, handler, identity, http.MethodPost,
-			path, schedulerSelectionLeaseScope, "application/json", "", string(body))
-	}
-	request := deviceplacement.RunnerDispatchAdmissionRequest{
+	return sessions
+}
+
+func staleEpochDispatchAdmissionTestRequest(
+	owner deviceidentity.Owner, entry executionlease.RegistryEntry,
+) deviceplacement.RunnerDispatchAdmissionRequest {
+	return deviceplacement.RunnerDispatchAdmissionRequest{
 		Owner: ownerToPlacement(owner), ConversationID: entry.ConversationID, RunID: entry.RunID,
 		AttemptID: entry.AttemptID, AttemptState: "accepted", EvaluatedAtMS: 1,
 		Command: deviceplacement.RunnerExecutionCommand{
@@ -100,28 +143,5 @@ func TestRunnerDispatchAdmissionRejectsStaleEpochAfterSchedulerRenewal(t *testin
 			WorkspaceRef:   "workspace-dispatch-fence", Argv: []string{"forge-task", "--prompt-ref", "prompt-dispatch-fence"},
 			TimeoutMS: 5_000, MaxOutputBytes: 65_536,
 		},
-	}
-	staleResponse := post(request)
-	if staleResponse.Code != http.StatusConflict || !strings.Contains(staleResponse.Body.String(), `"code":"lease_stale"`) {
-		t.Fatalf("stale dispatch admission status=%d body=%q", staleResponse.Code, staleResponse.Body.String())
-	}
-
-	request.Command.LeaseProof.Epoch = renewed.Grant.Epoch
-	request.Command.LeaseProof.FencingToken = renewed.Grant.FencingToken
-	currentResponse := post(request)
-	if currentResponse.Code != http.StatusOK {
-		t.Fatalf("current dispatch admission status=%d body=%q", currentResponse.Code, currentResponse.Body.String())
-	}
-	var observation deviceplacement.RunnerDispatchAdmissionObservation
-	if err := json.Unmarshal(currentResponse.Body.Bytes(), &observation); err != nil {
-		t.Fatal(err)
-	}
-	if err := observation.Validate(); err != nil || !observation.AdmissionReady || !observation.LeaseProofCurrent ||
-		!observation.LeaseActive || observation.LeaseEpoch != renewed.Grant.Epoch ||
-		observation.Authority != (deviceplacement.RunnerDispatchAdmissionAuthority{}) {
-		t.Fatalf("current dispatch admission=%#v err=%v", observation, err)
-	}
-	if strings.Contains(currentResponse.Body.String(), renewed.Grant.FencingToken) || strings.Contains(currentResponse.Body.String(), "argv") {
-		t.Fatalf("dispatch admission leaked fencing or command material: %q", currentResponse.Body.String())
 	}
 }
