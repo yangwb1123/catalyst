@@ -56,6 +56,38 @@ func TestVerifySignedProofAcceptsExactOwnerDeviceChallengeBinding(t *testing.T) 
 }
 
 func TestVerifySignedProofRejectsCryptographicAndBindingDrift(t *testing.T) {
+	owner, device, challenge, makeProof := signedProofDriftFixture(t)
+
+	tests := []struct {
+		name   string
+		mutate func(*SignedProof, *Challenge, *DeviceBinding)
+		want   error
+	}{
+		{name: "signature mutation", mutate: func(proof *SignedProof, _ *Challenge, _ *DeviceBinding) {
+			proof.SignatureBase64URL = base64.RawURLEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
+		}, want: ErrSignatureInvalid},
+		{name: "public key digest mutation", mutate: func(_ *SignedProof, _ *Challenge, device *DeviceBinding) {
+			device.PublicKeySHA256 = stringsDigest("different-key")
+		}, want: ErrPublicKeyDigestMismatch},
+		{name: "foreign owner", mutate: func(proof *SignedProof, _ *Challenge, _ *DeviceBinding) { proof.Owner.Subject = "other-user" }, want: ErrSignatureInvalid},
+		{name: "challenge replay", mutate: func(_ *SignedProof, challenge *Challenge, _ *DeviceBinding) { challenge.Consumed = true }, want: ErrChallengeReplayed},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			proof := makeProof()
+			caseChallenge := challenge
+			caseDevice := device
+			test.mutate(&proof, &caseChallenge, &caseDevice)
+			_, verifyErr := VerifySignedProof(owner, caseDevice, caseChallenge, proof, 300)
+			if !errors.Is(verifyErr, test.want) {
+				t.Fatalf("error=%v want %v", verifyErr, test.want)
+			}
+		})
+	}
+}
+
+func signedProofDriftFixture(t *testing.T) (Owner, DeviceBinding, Challenge, func() SignedProof) {
+	t.Helper()
 	owner := Owner{Issuer: "https://id.example", Subject: "user-1", TenantID: "tenant-1"}
 	publicKey, privateKey, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -89,33 +121,7 @@ func TestVerifySignedProofRejectsCryptographicAndBindingDrift(t *testing.T) {
 		proof.SignatureBase64URL = base64.RawURLEncoding.EncodeToString(ed25519.Sign(privateKey, bytes))
 		return proof
 	}
-
-	tests := []struct {
-		name   string
-		mutate func(*SignedProof, *Challenge, *DeviceBinding)
-		want   error
-	}{
-		{name: "signature mutation", mutate: func(proof *SignedProof, _ *Challenge, _ *DeviceBinding) {
-			proof.SignatureBase64URL = base64.RawURLEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
-		}, want: ErrSignatureInvalid},
-		{name: "public key digest mutation", mutate: func(_ *SignedProof, _ *Challenge, device *DeviceBinding) {
-			device.PublicKeySHA256 = stringsDigest("different-key")
-		}, want: ErrPublicKeyDigestMismatch},
-		{name: "foreign owner", mutate: func(proof *SignedProof, _ *Challenge, _ *DeviceBinding) { proof.Owner.Subject = "other-user" }, want: ErrSignatureInvalid},
-		{name: "challenge replay", mutate: func(_ *SignedProof, challenge *Challenge, _ *DeviceBinding) { challenge.Consumed = true }, want: ErrChallengeReplayed},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			proof := makeProof()
-			caseChallenge := challenge
-			caseDevice := device
-			test.mutate(&proof, &caseChallenge, &caseDevice)
-			_, verifyErr := VerifySignedProof(owner, caseDevice, caseChallenge, proof, 300)
-			if !errors.Is(verifyErr, test.want) {
-				t.Fatalf("error=%v want %v", verifyErr, test.want)
-			}
-		})
-	}
+	return owner, device, challenge, makeProof
 }
 
 func TestSignedProofSigningBytesBindAllReviewedFields(t *testing.T) {

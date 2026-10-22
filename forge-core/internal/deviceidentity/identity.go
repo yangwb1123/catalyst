@@ -139,8 +139,12 @@ func Evaluate(owner Owner, device DeviceBinding, challenge Challenge, proof Proo
 	if nowMS >= proof.ExpiresAtMS {
 		return Decision{}, ErrProofExpired
 	}
+	return approvalDecision(device.ApprovalState)
+}
+
+func approvalDecision(approvalState string) (Decision, error) {
 	approvalRequired := false
-	switch device.ApprovalState {
+	switch approvalState {
 	case "approved":
 	case "pending":
 		approvalRequired = true

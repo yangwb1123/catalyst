@@ -1,5 +1,6 @@
 use forge_runtime_domain::{
     Conversation, ConversationOwner, ConversationScope, HubStore, HubStoreError,
+    OwnedPromptAppendResult,
 };
 use forge_runtime_infrastructure::SqliteHubStore;
 use tempfile::{TempDir, tempdir};
@@ -79,79 +80,64 @@ fn owner_binding_hides_legacy_and_foreign_history() {
 #[test]
 fn owned_prompt_writes_replay_idempotently_and_guard_cas() {
     let fixture = owned_conversation_fixture();
-    let appended = fixture
-        .store
-        .append_owned_prompt(
-            &fixture.account,
-            &fixture.conversation.id,
-            "first prompt",
-            "prompt-key-1",
-            1,
-        )
+    let appended = append_prompt(&fixture, "first prompt", "prompt-key-1", 1)
         .expect("append Prompt at current version");
     assert_eq!(appended.prompt.role, "user");
     assert_eq!(appended.aggregate_version, 2);
     assert!(!appended.replayed);
 
-    let replay = fixture
-        .store
-        .append_owned_prompt(
-            &fixture.account,
-            &fixture.conversation.id,
-            "first prompt",
-            "prompt-key-1",
-            1,
-        )
+    let replay = append_prompt(&fixture, "first prompt", "prompt-key-1", 1)
         .expect("retry accepted Prompt despite stale original CAS version");
-    assert_eq!(replay.prompt.id, appended.prompt.id);
-    assert_eq!(replay.aggregate_version, 2);
-    assert!(replay.replayed);
+    assert_replayed_original(&replay, &appended);
 
-    let second = fixture
-        .store
-        .append_owned_prompt(
-            &fixture.account,
-            &fixture.conversation.id,
-            "second prompt",
-            "prompt-key-2",
-            2,
-        )
+    let second = append_prompt(&fixture, "second prompt", "prompt-key-2", 2)
         .expect("append a second Prompt at the next version");
     assert_eq!(second.aggregate_version, 3);
 
-    let replay_after_later_write = fixture
-        .store
-        .append_owned_prompt(
-            &fixture.account,
-            &fixture.conversation.id,
-            "first prompt",
-            "prompt-key-1",
-            1,
-        )
+    let replay_after_later_write = append_prompt(&fixture, "first prompt", "prompt-key-1", 1)
         .expect("replay retains the original Prompt result after later writes");
-    assert_eq!(replay_after_later_write.prompt.id, appended.prompt.id);
-    assert_eq!(replay_after_later_write.aggregate_version, 2);
-    assert!(replay_after_later_write.replayed);
+    assert_replayed_original(&replay_after_later_write, &appended);
 
-    let stale_write = fixture
-        .store
-        .append_owned_prompt(
-            &fixture.account,
-            &fixture.conversation.id,
-            "third prompt",
-            "prompt-key-3",
-            1,
-        )
+    let stale_write = append_prompt(&fixture, "third prompt", "prompt-key-3", 1)
         .expect_err("stale new write must fail");
     assert!(matches!(stale_write, HubStoreError::Conflict { .. }));
 
+    assert_history(&fixture, &second, &appended);
+}
+
+fn append_prompt(
+    fixture: &OwnedConversationFixture,
+    content: &str,
+    idempotency_key: &str,
+    expected_version: u64,
+) -> Result<OwnedPromptAppendResult, HubStoreError> {
+    fixture.store.append_owned_prompt(
+        &fixture.account,
+        &fixture.conversation.id,
+        content,
+        idempotency_key,
+        expected_version,
+    )
+}
+
+fn assert_replayed_original(replay: &OwnedPromptAppendResult, original: &OwnedPromptAppendResult) {
+    assert_eq!(replay.prompt.id, original.prompt.id);
+    assert_eq!(replay.aggregate_version, 2);
+    assert!(replay.replayed);
+}
+
+fn assert_history(
+    fixture: &OwnedConversationFixture,
+    second: &OwnedPromptAppendResult,
+    appended: &OwnedPromptAppendResult,
+) {
     let history = fixture
         .store
         .owned_conversation_prompt_page(&fixture.account, &fixture.conversation.id, None, 10)
         .expect("read account history");
     assert_eq!(history.prompts.len(), 2);
-    assert_eq!(history.prompts[0], second.prompt);
-    assert_eq!(history.prompts[1], appended.prompt);
+    assert_eq!(&history.prompts[0], &second.prompt);
+    assert_eq!(&history.prompts[1], &appended.prompt);
 }
 
 struct OwnedConversationFixture {

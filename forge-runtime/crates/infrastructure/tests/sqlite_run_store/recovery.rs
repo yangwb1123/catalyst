@@ -1,5 +1,7 @@
 use super::*;
 
+use forge_runtime_domain::RunInspection;
+
 #[test]
 fn unmatched_tool_start_remains_pending_and_never_becomes_terminal() {
     let fixture = Fixture::new();
@@ -74,12 +76,16 @@ fn local_execution_evidence_survives_run_event_storage_and_recovery() {
         .inspect_run("run-1")
         .expect("inspect stored run");
 
+    assert_persisted_execution_evidence(&inspection, &evidence);
+}
+
+fn assert_persisted_execution_evidence(inspection: &RunInspection, evidence: &ExecutionEvidence) {
     assert!(matches!(
         &inspection.events[5].kind,
         RuntimeEventKind::ToolFinished {
             execution_evidence: Some(persisted),
             ..
-        } if persisted == &evidence
+        } if persisted == evidence
     ));
     assert!(matches!(
         inspection.resume_point(),
