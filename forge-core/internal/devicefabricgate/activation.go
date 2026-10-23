@@ -102,7 +102,28 @@ func Evaluate(request Request) Result {
 		return Result{SchemaVersion: SchemaVersion, Mode: mode, Reasons: []string{"invalid_mode"}}
 	}
 
+	reasons := activationReasons(request, mode)
+	sort.Strings(reasons)
+	return Result{SchemaVersion: SchemaVersion, Mode: mode, Allowed: len(reasons) == 0, Reasons: reasons}
+}
+
+// activationReasons collects every unmet decision and evidence boundary for
+// mode.  Collection order is not observable: Evaluate sorts the slice before
+// exposing it.
+func activationReasons(request Request, mode Mode) []string {
 	reasons := make([]string, 0, 16)
+	reasons = appendDecisionReasons(reasons, request)
+	reasons = appendEvidenceReasons(reasons, request.Evidence)
+	if mode == ModeExecute || mode == ModeMigrate || mode == ModeFederate {
+		reasons = appendExecutionReasons(reasons, request)
+	}
+	return reasons
+}
+
+// appendDecisionReasons enforces the ADR-0039 policy root plus the ADR-0113 and
+// ADR-0114 owner/device boundaries.  ADR-0039 reports planning-only and
+// missing acceptance metadata separately; the later ADRs share decisionReason.
+func appendDecisionReasons(reasons []string, request Request) []string {
 	if request.ADR0039.Status != "accepted" {
 		reasons = append(reasons, "adr_0039_not_accepted")
 	} else {
@@ -119,8 +140,12 @@ func Evaluate(request Request) Result {
 	if !request.ADR0114.accepted() {
 		reasons = append(reasons, decisionReason("adr_0114", request.ADR0114))
 	}
+	return reasons
+}
 
-	evidence := request.Evidence
+// appendEvidenceReasons enforces the evidence boundaries that every non-off
+// mode requires, including inventory and observe.
+func appendEvidenceReasons(reasons []string, evidence Evidence) []string {
 	if !evidence.CoordinatorOwnerIsolation {
 		reasons = append(reasons, "coordinator_owner_isolation_missing")
 	}
@@ -142,36 +167,39 @@ func Evaluate(request Request) Result {
 	if !evidence.SecurityReview {
 		reasons = append(reasons, "security_review_missing")
 	}
+	return reasons
+}
 
-	if mode == ModeExecute || mode == ModeMigrate || mode == ModeFederate {
-		if !request.P4.accepted() {
-			reasons = append(reasons, decisionReason("p4", request.P4))
-		}
-		if !evidence.RunnerIsolation {
-			reasons = append(reasons, "runner_isolation_missing")
-		}
-		if !evidence.LeaseFencing {
-			reasons = append(reasons, "lease_fencing_missing")
-		}
-		if !evidence.CancellationAndUncertainWork {
-			reasons = append(reasons, "cancellation_or_uncertain_effect_missing")
-		}
-		if !evidence.VaultArtifactAuthorization {
-			reasons = append(reasons, "vault_artifact_authorization_missing")
-		}
-		if !evidence.AuditOutbox {
-			reasons = append(reasons, "audit_outbox_missing")
-		}
+// appendExecutionReasons enforces the P4 decision slot, the runner evidence
+// boundaries, and the separate migration/federation decisions that only
+// execution-capable modes reach.
+func appendExecutionReasons(reasons []string, request Request) []string {
+	evidence := request.Evidence
+	if !request.P4.accepted() {
+		reasons = append(reasons, decisionReason("p4", request.P4))
 	}
-	if mode == ModeMigrate {
+	if !evidence.RunnerIsolation {
+		reasons = append(reasons, "runner_isolation_missing")
+	}
+	if !evidence.LeaseFencing {
+		reasons = append(reasons, "lease_fencing_missing")
+	}
+	if !evidence.CancellationAndUncertainWork {
+		reasons = append(reasons, "cancellation_or_uncertain_effect_missing")
+	}
+	if !evidence.VaultArtifactAuthorization {
+		reasons = append(reasons, "vault_artifact_authorization_missing")
+	}
+	if !evidence.AuditOutbox {
+		reasons = append(reasons, "audit_outbox_missing")
+	}
+	if request.Mode == ModeMigrate {
 		reasons = append(reasons, "migration_decision_missing")
 	}
-	if mode == ModeFederate {
+	if request.Mode == ModeFederate {
 		reasons = append(reasons, "federation_decision_missing")
 	}
-
-	sort.Strings(reasons)
-	return Result{SchemaVersion: SchemaVersion, Mode: mode, Allowed: len(reasons) == 0, Reasons: reasons}
+	return reasons
 }
 
 func decisionReason(prefix string, decision Decision) string {

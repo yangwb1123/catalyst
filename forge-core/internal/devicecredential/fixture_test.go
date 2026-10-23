@@ -75,41 +75,46 @@ func TestDeviceCredentialLifecycleContractFixture(t *testing.T) {
 	}
 	for _, testCase := range fixture.Cases {
 		t.Run(testCase.Name, func(t *testing.T) {
-			transition, err := Apply(Request{
-				Current:             testCase.Current,
-				Action:              testCase.Action,
-				Owner:               testCase.Owner,
-				DeviceID:            testCase.DeviceID,
-				ApprovalState:       testCase.ApprovalState,
-				CredentialID:        testCase.CredentialID,
-				KeyID:               testCase.KeyID,
-				PublicKeySHA256:     testCase.PublicKeySHA256,
-				KeyGeneration:       testCase.KeyGeneration,
-				IssuedAtMS:          testCase.IssuedAtMS,
-				ExpiresAtMS:         testCase.ExpiresAtMS,
-				NextCredentialID:    testCase.NextCredentialID,
-				NextKeyID:           testCase.NextKeyID,
-				NextPublicKeySHA256: testCase.NextPublicKeySHA256,
-				ObservedAtMS:        testCase.ObservedAtMS,
-			})
-			if testCase.ExpectedError != "" {
-				if err == nil || err.Error() != testCase.ExpectedError {
-					t.Fatalf("error = %v, want %q", err, testCase.ExpectedError)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("transition error = %v", err)
-			}
-			if testCase.ExpectedState == nil || transition.Next != *testCase.ExpectedState {
-				t.Fatalf("next = %#v, want %#v", transition.Next, testCase.ExpectedState)
-			}
-			if !transition.PreviewOnly || !transition.Authority.OwnerBindingMatched ||
-				transition.Authority.OwnerAuthenticated || transition.Authority.CredentialMaterialMade ||
-				transition.Authority.Persisted || transition.Authority.InventoryAuthoritative ||
-				transition.Authority.ExecutionAuthorized {
-				t.Fatalf("authority boundary = %#v", transition)
-			}
+			runCredentialFixtureCase(t, testCase)
 		})
+	}
+}
+
+func runCredentialFixtureCase(t *testing.T, testCase credentialFixtureCase) {
+	t.Helper()
+	transition, err := Apply(Request{
+		Current:             testCase.Current,
+		Action:              testCase.Action,
+		Owner:               testCase.Owner,
+		DeviceID:            testCase.DeviceID,
+		ApprovalState:       testCase.ApprovalState,
+		CredentialID:        testCase.CredentialID,
+		KeyID:               testCase.KeyID,
+		PublicKeySHA256:     testCase.PublicKeySHA256,
+		KeyGeneration:       testCase.KeyGeneration,
+		IssuedAtMS:          testCase.IssuedAtMS,
+		ExpiresAtMS:         testCase.ExpiresAtMS,
+		NextCredentialID:    testCase.NextCredentialID,
+		NextKeyID:           testCase.NextKeyID,
+		NextPublicKeySHA256: testCase.NextPublicKeySHA256,
+		ObservedAtMS:        testCase.ObservedAtMS,
+	})
+	if testCase.ExpectedError != "" {
+		if err == nil || err.Error() != testCase.ExpectedError {
+			t.Fatalf("error = %v, want %q", err, testCase.ExpectedError)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("transition error = %v", err)
+	}
+	if testCase.ExpectedState == nil || transition.Next != *testCase.ExpectedState {
+		t.Fatalf("next = %#v, want %#v", transition.Next, testCase.ExpectedState)
+	}
+	if !transition.PreviewOnly || !transition.Authority.OwnerBindingMatched ||
+		transition.Authority.OwnerAuthenticated || transition.Authority.CredentialMaterialMade ||
+		transition.Authority.Persisted || transition.Authority.InventoryAuthoritative ||
+		transition.Authority.ExecutionAuthorized {
+		t.Fatalf("authority boundary = %#v", transition)
 	}
 }
