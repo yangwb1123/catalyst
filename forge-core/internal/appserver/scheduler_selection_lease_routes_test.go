@@ -95,35 +95,9 @@ func TestSchedulerSelectionLeaseMountedByExecuteRegistryAndFailsClosedOnUnknownP
 func TestSchedulerSelectionLeaseClaimsAndReplaysWithPolicyCompleteSource(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
-	now := time.Now().UnixMilli()
-	state.Heartbeat.Instance.ServerObservedAtMS = uint64(now - 1_000)
-	state.Heartbeat.Instance.CapabilityLeaseExpiresAtMS = uint64(now + 59_000)
-	state.Inventory.Runner.ServerObservedAtMS = uint64(now - 1_000)
-	state.Inventory.Runner.CapabilityLeaseExpiresAtMS = uint64(now + 59_000)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
-	policyPath := writePlacementPolicySourceFile(t, owner, []deviceplacement.PlacementPolicy{{
-		DeviceID: "device-a", InstanceID: "runner-a", Revision: state.Revision,
-		Generation: state.Heartbeat.Instance.Generation, HeartbeatSequence: state.Heartbeat.Instance.HeartbeatSequence,
-		DataResidencyZones: []string{"us-west"}, TrustZone: "standard", SandboxLevels: []string{"container"},
-		ConcurrencyLimit: 4, ActiveConcurrency: 0,
-	}})
-	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	activation := acceptedInventoryActivation()
-	activation.Mode = devicefabricgate.ModeExecute
-	activation.P4 = devicefabricgate.Decision{Status: "accepted", AcceptanceID: "p4-001", AcceptedAtUnixMS: 1}
-	activation.Evidence.RunnerIsolation = true
-	activation.Evidence.LeaseFencing = true
-	activation.Evidence.CancellationAndUncertainWork = true
-	activation.Evidence.VaultArtifactAuthorization = true
-	activation.Evidence.AuditOutbox = true
-	backend := &fakeConversationBackend{runPage: runmodel.OwnedRunPage{
-		ConversationID: "conversation-1",
-		Runs: []runmodel.OwnedRunSummary{{
-			RunID: "run-1", PromptID: "prompt-1", CreatedAtMS: 1,
-			LatestSequence: 1, Status: "completed",
-		}},
-	}}
+	registryPath, policyPath, leasePath := schedulerSelectionLeasePolicyTestSources(t, owner)
+	activation := schedulerSelectionLeaseTestActivation()
+	backend := schedulerSelectionLeaseTestBackend()
 	sessions, err := newAuthenticatedSessionRoutesWithDeviceFabricActivationAndRunnerAuthorityWithBackend(
 		nil, nil, ptrDeviceFabricRequest(activation), registryPath, "", nil, backend, leasePath, policyPath,
 	)
@@ -132,21 +106,7 @@ func TestSchedulerSelectionLeaseClaimsAndReplaysWithPolicyCompleteSource(t *test
 	}
 	body := `{"conversation_id":"conversation-1","run_id":"run-1","attempt_id":"attempt-1","requirements":{"os":"linux","architecture":"amd64","min_cpu_cores":1,"min_memory_bytes":1,"min_storage_bytes":1,"runtime":"oci","gpu":{"required":false,"min_memory_bytes":0,"runtime":""},"data_residency_zones":["us-west"],"minimum_trust_zone":"standard","sandbox_floor":"container","concurrency_slots":1},"ttl_ms":30000}`
 	previewBody := `{"conversation_id":"conversation-1","run_id":"run-1","attempt_id":"attempt-1","requirements":{"os":"linux","architecture":"amd64","min_cpu_cores":1,"min_memory_bytes":1,"min_storage_bytes":1,"runtime":"oci","gpu":{"required":false,"min_memory_bytes":0,"runtime":""},"data_residency_zones":["us-west"],"minimum_trust_zone":"standard","sandbox_floor":"container","concurrency_slots":1}}`
-	previewResponse := requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
-		schedulerSelectionPreviewPath, schedulerSelectionPreviewScope, "application/json", "", previewBody)
-	if previewResponse.Code != http.StatusOK {
-		t.Fatalf("policy-complete scheduler preview status=%d body=%q", previewResponse.Code, previewResponse.Body.String())
-	}
-	var preview deviceplacement.SchedulerSelectionPreviewObservation
-	if err := json.Unmarshal(previewResponse.Body.Bytes(), &preview); err != nil {
-		t.Fatalf("decode policy-complete scheduler preview: %v", err)
-	}
-	if err := preview.Validate(); err != nil || !preview.SelectionAvailable || preview.SelectionReason != "first_sorted_eligible_candidate" ||
-		preview.SelectedDeviceID == nil || *preview.SelectedDeviceID != "device-a" ||
-		preview.SelectedInstanceID == nil || *preview.SelectedInstanceID != "runner-a" ||
-		preview.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
-		t.Fatalf("policy-complete scheduler preview=%#v err=%v", preview, err)
-	}
+	assertSchedulerSelectionLeasePolicyPreview(t, authenticator.Handler(sessions), identity, previewBody)
 	reorderedBody := `{"ttl_ms":30000,"requirements":{"concurrency_slots":1,"sandbox_floor":"container","minimum_trust_zone":"standard","data_residency_zones":["us-west"],"gpu":{"runtime":"","min_memory_bytes":0,"required":false},"runtime":"oci","min_storage_bytes":1,"min_memory_bytes":1,"min_cpu_cores":1,"architecture":"amd64","os":"linux"},"attempt_id":"attempt-1","run_id":"run-1","conversation_id":"conversation-1"}`
 	response := requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
 		schedulerSelectionLeasePath, schedulerSelectionLeaseScope, "application/json", "lease-key-00000001", body)
@@ -185,28 +145,8 @@ func TestSchedulerSelectionLeaseClaimsAndReplaysWithPolicyCompleteSource(t *test
 func TestSchedulerSelectionLeaseRenewalClaimsAndReplaysWithCurrentProof(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
-	now := time.Now().UnixMilli()
-	state.Heartbeat.Instance.ServerObservedAtMS = uint64(now - 1_000)
-	state.Heartbeat.Instance.CapabilityLeaseExpiresAtMS = uint64(now + 59_000)
-	state.Inventory.Runner.ServerObservedAtMS = uint64(now - 1_000)
-	state.Inventory.Runner.CapabilityLeaseExpiresAtMS = uint64(now + 59_000)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
-	policyPath := writePlacementPolicySourceFile(t, owner, []deviceplacement.PlacementPolicy{{
-		DeviceID: "device-a", InstanceID: "runner-a", Revision: state.Revision,
-		Generation: state.Heartbeat.Instance.Generation, HeartbeatSequence: state.Heartbeat.Instance.HeartbeatSequence,
-		DataResidencyZones: []string{"us-west"}, TrustZone: "standard", SandboxLevels: []string{"container"},
-		ConcurrencyLimit: 4, ActiveConcurrency: 0,
-	}})
-	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	activation := acceptedInventoryActivation()
-	activation.Mode = devicefabricgate.ModeExecute
-	activation.P4 = devicefabricgate.Decision{Status: "accepted", AcceptanceID: "p4-001", AcceptedAtUnixMS: 1}
-	activation.Evidence.RunnerIsolation = true
-	activation.Evidence.LeaseFencing = true
-	activation.Evidence.CancellationAndUncertainWork = true
-	activation.Evidence.VaultArtifactAuthorization = true
-	activation.Evidence.AuditOutbox = true
+	registryPath, policyPath, leasePath := schedulerSelectionLeasePolicyTestSources(t, owner)
+	activation := schedulerSelectionLeaseTestActivation()
 	sessions, err := newAuthenticatedSessionRoutesWithDeviceFabricActivation(
 		nil, nil, ptrDeviceFabricRequest(activation), registryPath, "", leasePath, policyPath,
 	)
@@ -223,27 +163,7 @@ func TestSchedulerSelectionLeaseRenewalClaimsAndReplaysWithCurrentProof(t *testi
 	if err := json.Unmarshal(claimResponse.Body.Bytes(), &claim); err != nil {
 		t.Fatal(err)
 	}
-	renewal := schedulerSelectionLeaseRenewalRequest{
-		ConversationID: claim.ConversationID, RunID: claim.RunID, AttemptID: claim.AttemptID,
-		TargetID: claim.Grant.TargetID, Epoch: claim.Grant.Epoch, FencingToken: claim.Grant.FencingToken, TTLMS: 30_000,
-	}
-	renewalBody, err := json.Marshal(renewal)
-	if err != nil {
-		t.Fatal(err)
-	}
-	renewalResponse := requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
-		schedulerSelectionLeaseRenewalPath, schedulerSelectionLeaseScope, "application/json", "renew-key-00000001", string(renewalBody))
-	if renewalResponse.Code != http.StatusOK {
-		t.Fatalf("renew status=%d body=%q", renewalResponse.Code, renewalResponse.Body.String())
-	}
-	var renewed schedulerSelectionLeaseResponse
-	if err := json.Unmarshal(renewalResponse.Body.Bytes(), &renewed); err != nil {
-		t.Fatal(err)
-	}
-	if renewed.DeviceID != claim.DeviceID || renewed.InstanceID != claim.InstanceID || renewed.Grant.Epoch != claim.Grant.Epoch+1 ||
-		renewed.Grant.FencingToken == claim.Grant.FencingToken || renewed.Replayed || !renewed.Authority.LeaseIssued {
-		t.Fatalf("renewed=%#v claim=%#v", renewed, claim)
-	}
+	renewed, renewal, renewalBody := renewSchedulerSelectionTestLease(t, authenticator.Handler(sessions), identity, claim)
 	replayResponse := requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
 		schedulerSelectionLeaseRenewalPath, schedulerSelectionLeaseScope, "application/json", "renew-key-00000001", string(renewalBody))
 	if replayResponse.Code != http.StatusOK {
@@ -267,6 +187,99 @@ func TestSchedulerSelectionLeaseRenewalClaimsAndReplaysWithCurrentProof(t *testi
 	if staleResponse.Code != http.StatusConflict || !strings.Contains(staleResponse.Body.String(), `"code":"lease_stale"`) {
 		t.Fatalf("stale renewal status=%d body=%q", staleResponse.Code, staleResponse.Body.String())
 	}
+	assertSchedulerSelectionTestLeaseRelease(t, authenticator.Handler(sessions), identity, renewed)
+}
+
+func schedulerSelectionLeaseTestBackend() *fakeConversationBackend {
+	return &fakeConversationBackend{runPage: runmodel.OwnedRunPage{
+		ConversationID: "conversation-1",
+		Runs: []runmodel.OwnedRunSummary{{
+			RunID: "run-1", PromptID: "prompt-1", CreatedAtMS: 1,
+			LatestSequence: 1, Status: "completed",
+		}},
+	}}
+}
+
+func schedulerSelectionLeasePolicyTestSources(t *testing.T, owner deviceidentity.Owner) (string, string, string) {
+	t.Helper()
+	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
+	now := time.Now().UnixMilli()
+	state.Heartbeat.Instance.ServerObservedAtMS = uint64(now - 1_000)
+	state.Heartbeat.Instance.CapabilityLeaseExpiresAtMS = uint64(now + 59_000)
+	state.Inventory.Runner.ServerObservedAtMS = uint64(now - 1_000)
+	state.Inventory.Runner.CapabilityLeaseExpiresAtMS = uint64(now + 59_000)
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	policyPath := writePlacementPolicySourceFile(t, owner, []deviceplacement.PlacementPolicy{{
+		DeviceID: "device-a", InstanceID: "runner-a", Revision: state.Revision,
+		Generation: state.Heartbeat.Instance.Generation, HeartbeatSequence: state.Heartbeat.Instance.HeartbeatSequence,
+		DataResidencyZones: []string{"us-west"}, TrustZone: "standard", SandboxLevels: []string{"container"},
+		ConcurrencyLimit: 4, ActiveConcurrency: 0,
+	}})
+	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
+	return registryPath, policyPath, leasePath
+}
+
+func schedulerSelectionLeaseTestActivation() devicefabricgate.Request {
+	activation := acceptedInventoryActivation()
+	activation.Mode = devicefabricgate.ModeExecute
+	activation.P4 = devicefabricgate.Decision{Status: "accepted", AcceptanceID: "p4-001", AcceptedAtUnixMS: 1}
+	activation.Evidence.RunnerIsolation = true
+	activation.Evidence.LeaseFencing = true
+	activation.Evidence.CancellationAndUncertainWork = true
+	activation.Evidence.VaultArtifactAuthorization = true
+	activation.Evidence.AuditOutbox = true
+	return activation
+}
+
+func assertSchedulerSelectionLeasePolicyPreview(t *testing.T, routes http.Handler, identity *conversationTestIdentity, previewBody string) {
+	t.Helper()
+	previewResponse := requestConversationAPI(t, routes, identity, http.MethodPost,
+		schedulerSelectionPreviewPath, schedulerSelectionPreviewScope, "application/json", "", previewBody)
+	if previewResponse.Code != http.StatusOK {
+		t.Fatalf("policy-complete scheduler preview status=%d body=%q", previewResponse.Code, previewResponse.Body.String())
+	}
+	var preview deviceplacement.SchedulerSelectionPreviewObservation
+	if err := json.Unmarshal(previewResponse.Body.Bytes(), &preview); err != nil {
+		t.Fatalf("decode policy-complete scheduler preview: %v", err)
+	}
+	if err := preview.Validate(); err != nil || !preview.SelectionAvailable || preview.SelectionReason != "first_sorted_eligible_candidate" ||
+		preview.SelectedDeviceID == nil || *preview.SelectedDeviceID != "device-a" ||
+		preview.SelectedInstanceID == nil || *preview.SelectedInstanceID != "runner-a" ||
+		preview.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
+		t.Fatalf("policy-complete scheduler preview=%#v err=%v", preview, err)
+	}
+}
+
+func renewSchedulerSelectionTestLease(
+	t *testing.T, routes http.Handler, identity *conversationTestIdentity, claim schedulerSelectionLeaseResponse,
+) (schedulerSelectionLeaseResponse, schedulerSelectionLeaseRenewalRequest, []byte) {
+	t.Helper()
+	renewal := schedulerSelectionLeaseRenewalRequest{
+		ConversationID: claim.ConversationID, RunID: claim.RunID, AttemptID: claim.AttemptID,
+		TargetID: claim.Grant.TargetID, Epoch: claim.Grant.Epoch, FencingToken: claim.Grant.FencingToken, TTLMS: 30_000,
+	}
+	renewalBody, err := json.Marshal(renewal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewalResponse := requestConversationAPI(t, routes, identity, http.MethodPost,
+		schedulerSelectionLeaseRenewalPath, schedulerSelectionLeaseScope, "application/json", "renew-key-00000001", string(renewalBody))
+	if renewalResponse.Code != http.StatusOK {
+		t.Fatalf("renew status=%d body=%q", renewalResponse.Code, renewalResponse.Body.String())
+	}
+	var renewed schedulerSelectionLeaseResponse
+	if err := json.Unmarshal(renewalResponse.Body.Bytes(), &renewed); err != nil {
+		t.Fatal(err)
+	}
+	if renewed.DeviceID != claim.DeviceID || renewed.InstanceID != claim.InstanceID || renewed.Grant.Epoch != claim.Grant.Epoch+1 ||
+		renewed.Grant.FencingToken == claim.Grant.FencingToken || renewed.Replayed || !renewed.Authority.LeaseIssued {
+		t.Fatalf("renewed=%#v claim=%#v", renewed, claim)
+	}
+	return renewed, renewal, renewalBody
+}
+
+func assertSchedulerSelectionTestLeaseRelease(t *testing.T, routes http.Handler, identity *conversationTestIdentity, renewed schedulerSelectionLeaseResponse) {
+	t.Helper()
 	release := schedulerSelectionLeaseReleaseRequest{
 		ConversationID: renewed.ConversationID, RunID: renewed.RunID, AttemptID: renewed.AttemptID,
 		TargetID: renewed.Grant.TargetID, Epoch: renewed.Grant.Epoch, FencingToken: renewed.Grant.FencingToken,
@@ -275,7 +288,7 @@ func TestSchedulerSelectionLeaseRenewalClaimsAndReplaysWithCurrentProof(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	releaseResponse := requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
+	releaseResponse := requestConversationAPI(t, routes, identity, http.MethodPost,
 		schedulerSelectionLeaseReleasePath, schedulerSelectionLeaseScope, "application/json", "release-key-00000001", string(releaseBody))
 	if releaseResponse.Code != http.StatusOK {
 		t.Fatalf("release status=%d body=%q", releaseResponse.Code, releaseResponse.Body.String())
@@ -289,7 +302,7 @@ func TestSchedulerSelectionLeaseRenewalClaimsAndReplaysWithCurrentProof(t *testi
 		released.ReleasedAtMS == 0 || released.Authority != (schedulerSelectionLeaseAuthority{}) {
 		t.Fatalf("released=%#v", released)
 	}
-	replayRelease := requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
+	replayRelease := requestConversationAPI(t, routes, identity, http.MethodPost,
 		schedulerSelectionLeaseReleasePath, schedulerSelectionLeaseScope, "application/json", "release-key-00000001", string(releaseBody))
 	if replayRelease.Code != http.StatusOK {
 		t.Fatalf("release replay status=%d body=%q", replayRelease.Code, replayRelease.Body.String())

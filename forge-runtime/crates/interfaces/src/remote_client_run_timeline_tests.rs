@@ -10,7 +10,7 @@ use reqwest::{Client, Url, redirect::Policy};
 use serde_json::json;
 
 use super::RemoteClient;
-use super::credentials::{CredentialStore, StoredCredential};
+use super::credentials::{ChangeCursorStore, CredentialStore, StoredCredential};
 
 #[cfg(unix)]
 #[tokio::test]
@@ -49,33 +49,11 @@ async fn resumed_timeline_reads_and_advances_the_owner_run_checkpoint() {
         );
     });
 
-    let root = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
-    set_private_mode(&root);
-    let store = CredentialStore::for_test(root.path().to_path_buf());
-    let credential = StoredCredential {
-        issuer: "https://id.example".into(),
-        client_id: "forge-cli".into(),
-        subject: "user-a".into(),
-        tenant_id: "tenant-a".into(),
-        access_token: "test-token".into(),
-        expires_at_unix: 4_000_000_000,
-    };
-    store.save(&credential).unwrap();
-    let cursor = store.change_cursor_store(&format!("http://{address}/"), &credential);
+    let (cursor, _root) = seeded_change_cursor(address);
     let run_cursor = cursor.run_timeline_cursor_store("conversation-1", "run-1");
     assert!(run_cursor.save(3).unwrap());
 
-    let client = RemoteClient {
-        http: Client::builder()
-            .redirect(Policy::none())
-            .timeout(Duration::from_secs(2))
-            .build()
-            .unwrap(),
-        base_url: Url::parse(&format!("http://{address}/")).unwrap(),
-        access_token: "test-token".into(),
-        change_cursor: Some(cursor),
-        token_refresh: None,
-    };
+    let client = timeline_client(address, cursor);
     let page = client
         .resumed_run_timeline("conversation-1", "run-1", 2)
         .await
@@ -118,6 +96,23 @@ async fn failed_resumed_timeline_does_not_advance_the_checkpoint() {
         );
     });
 
+    let (cursor, _root) = seeded_change_cursor(address);
+    let run_cursor = cursor.run_timeline_cursor_store("conversation-1", "run-1");
+    assert!(run_cursor.save(3).unwrap());
+
+    let client = timeline_client(address, cursor);
+    assert!(
+        client
+            .resumed_run_timeline("conversation-1", "run-1", 2)
+            .await
+            .is_err()
+    );
+    assert_eq!(run_cursor.load().unwrap(), 3);
+    server.join().unwrap();
+}
+
+#[cfg(unix)]
+fn seeded_change_cursor(address: std::net::SocketAddr) -> (ChangeCursorStore, tempfile::TempDir) {
     let root = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
     set_private_mode(&root);
     let store = CredentialStore::for_test(root.path().to_path_buf());
@@ -131,10 +126,12 @@ async fn failed_resumed_timeline_does_not_advance_the_checkpoint() {
     };
     store.save(&credential).unwrap();
     let cursor = store.change_cursor_store(&format!("http://{address}/"), &credential);
-    let run_cursor = cursor.run_timeline_cursor_store("conversation-1", "run-1");
-    assert!(run_cursor.save(3).unwrap());
+    (cursor, root)
+}
 
-    let client = RemoteClient {
+#[cfg(unix)]
+fn timeline_client(address: std::net::SocketAddr, cursor: ChangeCursorStore) -> RemoteClient {
+    RemoteClient {
         http: Client::builder()
             .redirect(Policy::none())
             .timeout(Duration::from_secs(2))
@@ -144,15 +141,7 @@ async fn failed_resumed_timeline_does_not_advance_the_checkpoint() {
         access_token: "test-token".into(),
         change_cursor: Some(cursor),
         token_refresh: None,
-    };
-    assert!(
-        client
-            .resumed_run_timeline("conversation-1", "run-1", 2)
-            .await
-            .is_err()
-    );
-    assert_eq!(run_cursor.load().unwrap(), 3);
-    server.join().unwrap();
+    }
 }
 
 fn write_response(stream: &mut TcpStream, status: &str, body: &serde_json::Value) {

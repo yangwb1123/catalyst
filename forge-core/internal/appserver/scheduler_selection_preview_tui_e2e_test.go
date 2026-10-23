@@ -97,6 +97,24 @@ func runForgeRuntimeSchedulerSelectionRemoteTUI(
 	if err := os.WriteFile(inputPath, input, 0o600); err != nil {
 		t.Fatalf("write scheduler selection requirements for Runtime TUI: %v", err)
 	}
+	output := runSchedulerSelectionPreviewTUICommand(t, ptyScript, executable, apiURL, accessToken, inputPath)
+	for _, want := range []string{
+		"scheduler selection preview [forge.scheduler-selection-preview/v1]",
+		"owner=" + owner.Issuer + "/" + owner.Subject + " tenant=" + owner.TenantID,
+		"conversation=" + conversationID + " run=" + runID + " attempt=attempt-1",
+		"selected=none reason=no_eligible_candidate",
+		"preview_only=true authority: placement_selected=false reservation_created=false lease_issued=false execution_authorized=false dispatch_performed=false audit_published=false",
+	} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("authenticated scheduler selection Rust TUI output omitted %q: %q", want, output)
+		}
+	}
+}
+
+func runSchedulerSelectionPreviewTUICommand(
+	t *testing.T, ptyScript, executable, apiURL, accessToken, inputPath string,
+) string {
+	t.Helper()
 	home := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -117,18 +135,7 @@ func runForgeRuntimeSchedulerSelectionRemoteTUI(
 	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
 		t.Fatal("authenticated scheduler selection Rust TUI output exceeded the size limit")
 	}
-	output := stdoutBuffer.String()
-	for _, want := range []string{
-		"scheduler selection preview [forge.scheduler-selection-preview/v1]",
-		"owner=" + owner.Issuer + "/" + owner.Subject + " tenant=" + owner.TenantID,
-		"conversation=" + conversationID + " run=" + runID + " attempt=attempt-1",
-		"selected=none reason=no_eligible_candidate",
-		"preview_only=true authority: placement_selected=false reservation_created=false lease_issued=false execution_authorized=false dispatch_performed=false audit_published=false",
-	} {
-		if !strings.Contains(output, want) {
-			t.Fatalf("authenticated scheduler selection Rust TUI output omitted %q: %q", want, output)
-		}
-	}
+	return stdoutBuffer.String()
 }
 
 // runForgeRuntimeSchedulerSelectionRemoteCLIWithRequest proves that the
@@ -187,27 +194,7 @@ func runForgeRuntimeSchedulerSelectionRemoteTUIWithRequest(
 	if err := os.WriteFile(inputPath, input, 0o600); err != nil {
 		t.Fatalf("write scheduler selection requirements for Runtime TUI: %v", err)
 	}
-	home := t.TempDir()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, ptyScript,
-		"-q", "-e", "-f", "/dev/null", "--", executable, "remote", "tui")
-	command.Dir = home
-	command.Env = forgeRuntimeCLIEnvironment(apiURL, accessToken, home)
-	command.Stdin = strings.NewReader(
-		"scheduler-selection-preview --input " + inputPath + "\nquit\n",
-	)
-	var stdoutBuffer, stderrBuffer boundedCLIOutput
-	command.Stdout = &stdoutBuffer
-	command.Stderr = &stderrBuffer
-	if err := command.Run(); err != nil {
-		t.Fatalf("authenticated scheduler selection Rust TUI failed: stdout=%q stderr=%q err=%v",
-			stdoutBuffer.String(), stderrBuffer.String(), err)
-	}
-	if stdoutBuffer.exceeded || stderrBuffer.exceeded {
-		t.Fatal("authenticated scheduler selection Rust TUI output exceeded the size limit")
-	}
-	output := stdoutBuffer.String()
+	output := runSchedulerSelectionPreviewTUICommand(t, ptyScript, executable, apiURL, accessToken, inputPath)
 	for _, want := range []string{
 		"scheduler selection preview [forge.scheduler-selection-preview/v1]",
 		"owner=" + owner.Issuer + "/" + owner.Subject + " tenant=" + owner.TenantID,

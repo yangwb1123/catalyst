@@ -42,39 +42,7 @@ async fn tui_reads_selected_session_run_observed_with_an_authenticated_get() {
     let address = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
         serve_conversation_page(&listener, &conversation_page(1));
-        let (mut stream, request, headers, body) = accept_request(&listener);
-        assert!(
-            request.starts_with("GET /api/v1/conversations/c-1/runs/run-1/observation "),
-            "{request}"
-        );
-        assert!(headers.contains("authorization: bearer test-token"));
-        assert!(body.is_empty());
-        respond(
-            &mut stream,
-            "200 OK",
-            &json!({
-                "api_version": "forge.run.observed.v1",
-                "owner_ref": "21444e9222fa722f4b05e8a353e2e840594863c941bba4c2222b3c22bb198ba5",
-                "conversation_id": "c-1",
-                "run_id": "run-1",
-                "prompt_id": "prompt-1",
-                "created_at_ms": 20,
-                "latest_sequence": 4,
-                "status": "completed",
-                "metadata_observed": true,
-                "content_included": false,
-                "authority": {
-                    "identity_verified": false,
-                    "owner_authorized": false,
-                    "run_authoritative": false,
-                    "persistence_attested": false,
-                    "content_provenance_verified": false,
-                    "reservation_created": false,
-                    "execution_authorized": false,
-                    "dispatch_performed": false
-                }
-            }),
-        );
+        serve_observed_run(&listener, "prompt-1", 20, 4);
     });
 
     let client = test_client(address);
@@ -93,115 +61,52 @@ async fn tui_reads_selected_session_run_observed_with_an_authenticated_get() {
     assert!(!output.contains("tool_name"));
 }
 
+fn serve_observed_run(
+    listener: &TcpListener,
+    prompt_id: &str,
+    created_at_ms: u64,
+    latest_sequence: u64,
+) {
+    let (mut stream, request, headers, body) = accept_request(listener);
+    assert!(
+        request.starts_with("GET /api/v1/conversations/c-1/runs/run-1/observation "),
+        "{request}"
+    );
+    assert!(headers.contains("authorization: bearer test-token"));
+    assert!(body.is_empty());
+    respond(
+        &mut stream,
+        "200 OK",
+        &json!({
+            "api_version": "forge.run.observed.v1",
+            "owner_ref": "21444e9222fa722f4b05e8a353e2e840594863c941bba4c2222b3c22bb198ba5",
+            "conversation_id": "c-1",
+            "run_id": "run-1",
+            "prompt_id": prompt_id,
+            "created_at_ms": created_at_ms,
+            "latest_sequence": latest_sequence,
+            "status": "completed",
+            "metadata_observed": true,
+            "content_included": false,
+            "authority": {
+                "identity_verified": false,
+                "owner_authorized": false,
+                "run_authoritative": false,
+                "persistence_attested": false,
+                "content_provenance_verified": false,
+                "reservation_created": false,
+                "execution_authorized": false,
+                "dispatch_performed": false
+            }
+        }),
+    );
+}
+
 #[tokio::test]
 async fn tui_sync_refreshes_the_selected_run_timeline_incrementally() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let server = thread::spawn(move || {
-        serve_conversation_page(&listener, &conversation_page(1));
-
-        let (mut initial_history, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
-        respond(
-            &mut initial_history,
-            "200 OK",
-            &json!({"conversation_id": "c-1", "prompts": [], "has_more": false}),
-        );
-
-        let (mut runs, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-1/runs?limit=25 "));
-        respond(
-            &mut runs,
-            "200 OK",
-            &json!({
-                "conversation_id": "c-1",
-                "runs": [{"run_id": "run-1", "prompt_id": "p-1", "created_at_ms": 1,
-                    "latest_sequence": 1, "status": "nonterminal"}],
-                "has_more": false
-            }),
-        );
-
-        let (mut first_timeline, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with(
-            "GET /api/v1/conversations/c-1/runs/run-1/timeline?after_sequence=0&limit=128 "
-        ));
-        respond(
-            &mut first_timeline,
-            "200 OK",
-            &json!({
-                "conversation_id": "c-1", "run_id": "run-1", "after_sequence": 0,
-                "scanned_through_sequence": 1, "has_more": false,
-                "events": [{"seq": 1, "emitted_at_ms": 10, "type": "run_started"}]
-            }),
-        );
-
-        let (mut changes, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversation-changes?after_cursor=0&limit=128 "));
-        respond(
-            &mut changes,
-            "200 OK",
-            &json!({
-                "after_cursor": 0,
-                "scanned_through_cursor": 0,
-                "has_more": false,
-                "changes": []
-            }),
-        );
-
-        serve_conversation_page(&listener, &conversation_page(1));
-        let (mut refreshed_history, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
-        respond(
-            &mut refreshed_history,
-            "200 OK",
-            &json!({"conversation_id": "c-1", "prompts": [], "has_more": false}),
-        );
-
-        let (mut next_timeline, request, _, _) = accept_request(&listener);
-        assert!(request.starts_with(
-            "GET /api/v1/conversations/c-1/runs/run-1/timeline?after_sequence=1&limit=128 "
-        ));
-        respond(
-            &mut next_timeline,
-            "200 OK",
-            &json!({
-                "conversation_id": "c-1", "run_id": "run-1", "after_sequence": 1,
-                "scanned_through_sequence": 2, "has_more": false,
-                "events": [{"seq": 2, "emitted_at_ms": 11, "type": "run_finished"}]
-            }),
-        );
-
-        let (mut observation, request, headers, body) = accept_request(&listener);
-        assert!(request.starts_with("GET /api/v1/conversations/c-1/runs/run-1/observation "));
-        assert!(headers.contains("authorization: bearer test-token"));
-        assert!(body.is_empty());
-        respond(
-            &mut observation,
-            "200 OK",
-            &json!({
-                "api_version": "forge.run.observed.v1",
-                "owner_ref": "21444e9222fa722f4b05e8a353e2e840594863c941bba4c2222b3c22bb198ba5",
-                "conversation_id": "c-1",
-                "run_id": "run-1",
-                "prompt_id": "p-1",
-                "created_at_ms": 1,
-                "latest_sequence": 2,
-                "status": "completed",
-                "metadata_observed": true,
-                "content_included": false,
-                "authority": {
-                    "identity_verified": false,
-                    "owner_authorized": false,
-                    "run_authoritative": false,
-                    "persistence_attested": false,
-                    "content_provenance_verified": false,
-                    "reservation_created": false,
-                    "execution_authorized": false,
-                    "dispatch_performed": false
-                }
-            }),
-        );
-    });
+    let server = thread::spawn(move || serve_sync_refresh(&listener));
 
     let client = test_client(address);
     let mut reader = Cursor::new("open c-1\nruns\ntimeline run-1\nsync\nquit\n");
@@ -218,6 +123,80 @@ async fn tui_sync_refreshes_the_selected_run_timeline_incrementally() {
     assert!(output.contains("status=\"completed\""));
     assert!(output.contains("metadata_only: metadata_observed=true content_included=false"));
     assert!(output.contains("Synced 0 owner-visible changes through cursor 0"));
+}
+
+fn serve_sync_refresh(listener: &TcpListener) {
+    serve_conversation_page(listener, &conversation_page(1));
+    serve_empty_prompt_page(listener);
+    serve_synced_run_page(listener);
+    serve_timeline_batch(listener, 0, 1, 10, "run_started");
+    serve_changes_page(listener);
+    serve_conversation_page(listener, &conversation_page(1));
+    serve_empty_prompt_page(listener);
+    serve_timeline_batch(listener, 1, 2, 11, "run_finished");
+    serve_observed_run(listener, "p-1", 1, 2);
+}
+
+fn serve_empty_prompt_page(listener: &TcpListener) {
+    let (mut history, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/c-1/prompts?"));
+    respond(
+        &mut history,
+        "200 OK",
+        &json!({"conversation_id": "c-1", "prompts": [], "has_more": false}),
+    );
+}
+
+fn serve_synced_run_page(listener: &TcpListener) {
+    let (mut runs, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversations/c-1/runs?limit=25 "));
+    respond(
+        &mut runs,
+        "200 OK",
+        &json!({
+            "conversation_id": "c-1",
+            "runs": [{"run_id": "run-1", "prompt_id": "p-1", "created_at_ms": 1,
+                "latest_sequence": 1, "status": "nonterminal"}],
+            "has_more": false
+        }),
+    );
+}
+
+fn serve_timeline_batch(
+    listener: &TcpListener,
+    after_sequence: u64,
+    scanned_through_sequence: u64,
+    emitted_at_ms: u64,
+    event_type: &str,
+) {
+    let (mut stream, request, _, _) = accept_request(listener);
+    assert!(request.starts_with(&format!(
+        "GET /api/v1/conversations/c-1/runs/run-1/timeline?after_sequence={after_sequence}&limit=128 "
+    )));
+    respond(
+        &mut stream,
+        "200 OK",
+        &json!({
+            "conversation_id": "c-1", "run_id": "run-1", "after_sequence": after_sequence,
+            "scanned_through_sequence": scanned_through_sequence, "has_more": false,
+            "events": [{"seq": after_sequence + 1, "emitted_at_ms": emitted_at_ms, "type": event_type}]
+        }),
+    );
+}
+
+fn serve_changes_page(listener: &TcpListener) {
+    let (mut changes, request, _, _) = accept_request(listener);
+    assert!(request.starts_with("GET /api/v1/conversation-changes?after_cursor=0&limit=128 "));
+    respond(
+        &mut changes,
+        "200 OK",
+        &json!({
+            "after_cursor": 0,
+            "scanned_through_cursor": 0,
+            "has_more": false,
+            "changes": []
+        }),
+    );
 }
 
 fn serve_run_observation(listener: &TcpListener) {

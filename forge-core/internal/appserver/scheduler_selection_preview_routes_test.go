@@ -37,13 +37,7 @@ func TestSchedulerSelectionPreviewUsesVerifiedOwnerAndReturnsNoAuthority(t *test
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	source := &fixtureDeviceInventoryReadV2Source{value: fixtureDeviceInventoryReadV2Value(owner)}
-	backend := &fakeConversationBackend{runPage: runmodel.OwnedRunPage{
-		ConversationID: "conversation-1",
-		Runs: []runmodel.OwnedRunSummary{{
-			RunID: "run-1", PromptID: "prompt-1", CreatedAtMS: 1,
-			LatestSequence: 1, Status: "completed",
-		}},
-	}}
+	backend := schedulerSelectionPreviewTestBackend()
 	clockCalls := 0
 	handler := authenticator.Handler(newSchedulerSelectionPreviewRoutes(&schedulerSelectionPreviewConfig{
 		Enabled: true,
@@ -54,17 +48,7 @@ func TestSchedulerSelectionPreviewUsesVerifiedOwnerAndReturnsNoAuthority(t *test
 			return 300_000, nil
 		},
 	}))
-	body, err := json.Marshal(schedulerSelectionPreviewRequest{
-		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
-		Requirements: deviceplacement.Requirements{
-			OS: "linux", Architecture: "amd64", MinCPUCores: 1, MinMemoryBytes: 1, MinStorageBytes: 1,
-			Runtime: "go", GPU: deviceplacement.GPURequirement{}, DataResidencyZones: []string{"us-west"},
-			MinimumTrustZone: "untrusted", SandboxFloor: "process", ConcurrencySlots: 1,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	body := schedulerSelectionPreviewTestBody(t)
 	response := requestConversationAPI(t, handler, identity, http.MethodPost,
 		schedulerSelectionPreviewPath, schedulerSelectionPreviewScope, "application/json", "", string(body))
 	if response.Code != http.StatusOK {
@@ -120,17 +104,7 @@ func TestSchedulerSelectionPreviewUsesPolicyCompleteSourceWhenProvided(t *testin
 		Enabled: true, Source: source, PolicySource: policySource,
 		Now: func(context.Context) (int64, error) { return 300_000, nil },
 	}))
-	body, err := json.Marshal(schedulerSelectionPreviewRequest{
-		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
-		Requirements: deviceplacement.Requirements{
-			OS: "linux", Architecture: "amd64", MinCPUCores: 1, MinMemoryBytes: 1, MinStorageBytes: 1,
-			Runtime: "go", GPU: deviceplacement.GPURequirement{}, DataResidencyZones: []string{"us-west"},
-			MinimumTrustZone: "untrusted", SandboxFloor: "process", ConcurrencySlots: 1,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	body := schedulerSelectionPreviewTestBody(t)
 	response := requestConversationAPI(t, handler, identity, http.MethodPost,
 		schedulerSelectionPreviewPath, schedulerSelectionPreviewScope, "application/json", "", string(body))
 	if response.Code != http.StatusOK {
@@ -194,6 +168,32 @@ func TestSchedulerSelectionPreviewStrictBoundaryAndOwnerIsolation(t *testing.T) 
 	if foreign.Code != http.StatusForbidden || source.calls != 0 {
 		t.Fatalf("foreign scheduler preview status=%d source calls=%d body=%q", foreign.Code, source.calls, foreign.Body.String())
 	}
+}
+
+func schedulerSelectionPreviewTestBackend() *fakeConversationBackend {
+	return &fakeConversationBackend{runPage: runmodel.OwnedRunPage{
+		ConversationID: "conversation-1",
+		Runs: []runmodel.OwnedRunSummary{{
+			RunID: "run-1", PromptID: "prompt-1", CreatedAtMS: 1,
+			LatestSequence: 1, Status: "completed",
+		}},
+	}}
+}
+
+func schedulerSelectionPreviewTestBody(t *testing.T) []byte {
+	t.Helper()
+	body, err := json.Marshal(schedulerSelectionPreviewRequest{
+		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
+		Requirements: deviceplacement.Requirements{
+			OS: "linux", Architecture: "amd64", MinCPUCores: 1, MinMemoryBytes: 1, MinStorageBytes: 1,
+			Runtime: "go", GPU: deviceplacement.GPURequirement{}, DataResidencyZones: []string{"us-west"},
+			MinimumTrustZone: "untrusted", SandboxFloor: "process", ConcurrencySlots: 1,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
 }
 
 type fixtureSchedulerSelectionPolicySource struct {

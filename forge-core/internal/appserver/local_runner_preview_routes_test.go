@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -104,29 +105,7 @@ func TestLocalRunnerPreviewCandidateFailsClosedAtHTTPBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := "/api/v1/conversations/conversation-001/run-intents/intent-001/execution-readiness-preview"
-	if response := requestConversationAPI(t, routes, identity, http.MethodPost, path,
-		"forge:conversations:write", "application/json", "", string(bodyBytes)); response.Code != http.StatusForbidden {
-		t.Fatalf("missing read scope status=%d body=%q", response.Code, response.Body.String())
-	}
-	if response := requestConversationAPI(t, routes, identity, http.MethodGet, path,
-		localRunnerPreviewScope, "", "", ""); response.Code != http.StatusMethodNotAllowed || response.Header().Get("Allow") != http.MethodPost {
-		t.Fatalf("method status=%d allow=%q body=%q", response.Code, response.Header().Get("Allow"), response.Body.String())
-	}
-	if response := requestConversationAPI(t, routes, identity, http.MethodPost, path+"?debug=1",
-		localRunnerPreviewScope, "application/json", "", string(bodyBytes)); response.Code != http.StatusBadRequest {
-		t.Fatalf("query status=%d body=%q", response.Code, response.Body.String())
-	}
-	foreign := requestConversationAPIAs(t, routes, identity, http.MethodPost, path,
-		localRunnerPreviewScope, "other-account", "tenant-slate", "application/json", "", string(bodyBytes))
-	if foreign.Code != http.StatusForbidden || fake.calls != 0 {
-		t.Fatalf("foreign owner status=%d calls=%d body=%q", foreign.Code, fake.calls, foreign.Body.String())
-	}
-	wrongPath := requestConversationAPI(t, routes, identity, http.MethodPost,
-		"/api/v1/conversations/other-conversation/run-intents/intent-001/execution-readiness-preview",
-		localRunnerPreviewScope, "application/json", "", string(bodyBytes))
-	if wrongPath.Code != http.StatusBadRequest || fake.calls != 0 {
-		t.Fatalf("wrong path status=%d calls=%d body=%q", wrongPath.Code, fake.calls, wrongPath.Body.String())
-	}
+	assertLocalRunnerPreviewHTTPBoundary(t, routes, identity, path, bodyBytes, fake)
 	unknown := strings.Replace(string(bodyBytes), `"observed_at_ms":300`, `"observed_at_ms":300,"unexpected":true`, 1)
 	if response := requestConversationAPI(t, routes, identity, http.MethodPost, path,
 		localRunnerPreviewScope, "application/json", "", unknown); response.Code != http.StatusBadRequest {
@@ -189,18 +168,55 @@ func TestLocalRunnerPreviewCandidatePreservesFailureAndUncertaintyMetadata(t *te
 			if response.Code != http.StatusOK {
 				t.Fatalf("preview status=%d body=%q", response.Code, response.Body.String())
 			}
-			var observation deviceplacement.LocalRunnerPreviewObservation
-			if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
-				t.Fatal(err)
-			}
-			receipt := observation.SessionReceipt.ReceiptObservation
-			if err := observation.Validate(); err != nil || observation.DispositionKind != test.disposition || receipt.Uncertain != test.uncertain {
-				t.Fatalf("observation=%#v receipt=%#v err=%v", observation, receipt, err)
-			}
-			if strings.Contains(response.Body.String(), test.leak) {
-				t.Fatalf("private executor detail leaked: %q", response.Body.String())
-			}
+			assertLocalRunnerPreviewFailureObservation(t, response, test.disposition, test.uncertain, test.leak)
 		})
+	}
+}
+
+func assertLocalRunnerPreviewHTTPBoundary(
+	t *testing.T, routes http.Handler, identity *conversationTestIdentity,
+	path string, bodyBytes []byte, fake *localRunnerPreviewRouteFake,
+) {
+	t.Helper()
+	if response := requestConversationAPI(t, routes, identity, http.MethodPost, path,
+		"forge:conversations:write", "application/json", "", string(bodyBytes)); response.Code != http.StatusForbidden {
+		t.Fatalf("missing read scope status=%d body=%q", response.Code, response.Body.String())
+	}
+	if response := requestConversationAPI(t, routes, identity, http.MethodGet, path,
+		localRunnerPreviewScope, "", "", ""); response.Code != http.StatusMethodNotAllowed || response.Header().Get("Allow") != http.MethodPost {
+		t.Fatalf("method status=%d allow=%q body=%q", response.Code, response.Header().Get("Allow"), response.Body.String())
+	}
+	if response := requestConversationAPI(t, routes, identity, http.MethodPost, path+"?debug=1",
+		localRunnerPreviewScope, "application/json", "", string(bodyBytes)); response.Code != http.StatusBadRequest {
+		t.Fatalf("query status=%d body=%q", response.Code, response.Body.String())
+	}
+	foreign := requestConversationAPIAs(t, routes, identity, http.MethodPost, path,
+		localRunnerPreviewScope, "other-account", "tenant-slate", "application/json", "", string(bodyBytes))
+	if foreign.Code != http.StatusForbidden || fake.calls != 0 {
+		t.Fatalf("foreign owner status=%d calls=%d body=%q", foreign.Code, fake.calls, foreign.Body.String())
+	}
+	wrongPath := requestConversationAPI(t, routes, identity, http.MethodPost,
+		"/api/v1/conversations/other-conversation/run-intents/intent-001/execution-readiness-preview",
+		localRunnerPreviewScope, "application/json", "", string(bodyBytes))
+	if wrongPath.Code != http.StatusBadRequest || fake.calls != 0 {
+		t.Fatalf("wrong path status=%d calls=%d body=%q", wrongPath.Code, fake.calls, wrongPath.Body.String())
+	}
+}
+
+func assertLocalRunnerPreviewFailureObservation(
+	t *testing.T, response *httptest.ResponseRecorder, disposition string, uncertain bool, leak string,
+) {
+	t.Helper()
+	var observation deviceplacement.LocalRunnerPreviewObservation
+	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
+		t.Fatal(err)
+	}
+	receipt := observation.SessionReceipt.ReceiptObservation
+	if err := observation.Validate(); err != nil || observation.DispositionKind != disposition || receipt.Uncertain != uncertain {
+		t.Fatalf("observation=%#v receipt=%#v err=%v", observation, receipt, err)
+	}
+	if strings.Contains(response.Body.String(), leak) {
+		t.Fatalf("private executor detail leaked: %q", response.Body.String())
 	}
 }
 

@@ -38,6 +38,21 @@ async fn refresh_rotation_is_used_for_the_api_request_and_persisted() {
     assert_eq!(response, json!({"ok": true}));
 
     let requests = server.join().unwrap();
+    assert_refresh_rotation_requests(&requests, &next_token);
+
+    let selector = OwnerSelector {
+        subject: Some("user-a"),
+        tenant_id: Some("tenant-a"),
+    };
+    let persisted = store.load(&issuer, "forge-cli", selector).unwrap();
+    assert_eq!(persisted.access_token, next_token);
+    assert_eq!(
+        store.load_refresh_token(&persisted).unwrap().as_deref(),
+        Some("refresh-new")
+    );
+}
+
+fn assert_refresh_rotation_requests(requests: &[Request], next_token: &str) {
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0].path, "/token");
     assert!(requests[0].authorization.is_none());
@@ -59,17 +74,6 @@ async fn refresh_rotation_is_used_for_the_api_request_and_persisted() {
     assert_eq!(
         requests[1].authorization.as_deref(),
         Some(format!("Bearer {next_token}").as_str())
-    );
-
-    let selector = OwnerSelector {
-        subject: Some("user-a"),
-        tenant_id: Some("tenant-a"),
-    };
-    let persisted = store.load(&issuer, "forge-cli", selector).unwrap();
-    assert_eq!(persisted.access_token, next_token);
-    assert_eq!(
-        store.load_refresh_token(&persisted).unwrap().as_deref(),
-        Some("refresh-new")
     );
 }
 
@@ -168,30 +172,7 @@ fn spawn_server(
         while requests.len() < maximum_requests {
             match listener.accept() {
                 Ok((mut stream, _)) => {
-                    stream
-                        .set_read_timeout(Some(Duration::from_secs(2)))
-                        .unwrap();
-                    let request = read_request(&mut stream);
-                    let (status, body) = if request.path == "/token" {
-                        match reply {
-                            ServerReply::Refresh => (
-                                200,
-                                json!({
-                                    "access_token": jwt(&server_issuer, "forge-cli", "user-a", "tenant-a", FUTURE_EXPIRY),
-                                    "token_type": "Bearer",
-                                    "expires_in": 3600,
-                                    "refresh_token": "refresh-new",
-                                })
-                                .to_string(),
-                            ),
-                            ServerReply::InvalidGrant => {
-                                (400, json!({"error": "invalid_grant"}).to_string())
-                            }
-                        }
-                    } else {
-                        (200, r#"{"ok":true}"#.into())
-                    };
-                    write_response(&mut stream, status, &body);
+                    let request = handle_test_request(&mut stream, reply, &server_issuer);
                     requests.push(request);
                     last_request = Instant::now();
                 }
@@ -207,6 +188,33 @@ fn spawn_server(
         requests
     });
     (issuer, server)
+}
+
+#[cfg(unix)]
+fn handle_test_request(stream: &mut TcpStream, reply: ServerReply, server_issuer: &str) -> Request {
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let request = read_request(stream);
+    let (status, body) = if request.path == "/token" {
+        match reply {
+            ServerReply::Refresh => (
+                200,
+                json!({
+                    "access_token": jwt(server_issuer, "forge-cli", "user-a", "tenant-a", FUTURE_EXPIRY),
+                    "token_type": "Bearer",
+                    "expires_in": 3600,
+                    "refresh_token": "refresh-new",
+                })
+                .to_string(),
+            ),
+            ServerReply::InvalidGrant => (400, json!({"error": "invalid_grant"}).to_string()),
+        }
+    } else {
+        (200, r#"{"ok":true}"#.into())
+    };
+    write_response(stream, status, &body);
+    request
 }
 
 #[cfg(unix)]

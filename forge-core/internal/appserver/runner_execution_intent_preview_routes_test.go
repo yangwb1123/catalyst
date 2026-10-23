@@ -44,32 +44,7 @@ func TestRunnerExecutionIntentPreviewCandidateBindsOwnerAndPath(t *testing.T) {
 	}
 	assertContractHeaders(t, response.Header(), response.Body.Len(), "")
 
-	foreign := requestConversationAPIAs(t, routes, identity, http.MethodPost, path,
-		"forge:conversations:read", "account-foreign", "tenant-slate", "application/json", "", string(body))
-	if foreign.Code != http.StatusForbidden {
-		t.Fatalf("foreign owner status=%d body=%q", foreign.Code, foreign.Body.String())
-	}
-	wrongPath := requestConversationAPI(t, routes, identity, http.MethodPost,
-		"/api/v1/conversations/other/runs/run-001/runner-execution-intent/preview",
-		"forge:conversations:read", "application/json", "", string(body))
-	if wrongPath.Code != http.StatusBadRequest {
-		t.Fatalf("wrong path status=%d body=%q", wrongPath.Code, wrongPath.Body.String())
-	}
-	method := requestConversationAPI(t, routes, identity, http.MethodGet, path,
-		"forge:conversations:read", "", "", "")
-	if method.Code != http.StatusMethodNotAllowed || method.Header().Get("Allow") != http.MethodPost {
-		t.Fatalf("method status=%d allow=%q body=%q", method.Code, method.Header().Get("Allow"), method.Body.String())
-	}
-	query := requestConversationAPI(t, routes, identity, http.MethodPost, path+"?debug=1",
-		"forge:conversations:read", "application/json", "", string(body))
-	if query.Code != http.StatusBadRequest {
-		t.Fatalf("query status=%d body=%q", query.Code, query.Body.String())
-	}
-	noScope := requestConversationAPI(t, routes, identity, http.MethodPost, path,
-		"forge:conversations:write", "application/json", "", string(body))
-	if noScope.Code != http.StatusForbidden {
-		t.Fatalf("scope status=%d body=%q", noScope.Code, noScope.Body.String())
-	}
+	assertRunnerExecutionIntentPreviewHTTPBoundary(t, routes, identity, path, body)
 }
 
 func TestRunnerExecutionIntentPreviewCandidateRejectsAmbiguousBodiesAndProductionStaysClosed(t *testing.T) {
@@ -110,22 +85,7 @@ func TestRunnerExecutionIntentPreviewCandidateRejectsAmbiguousBodiesAndProductio
 
 func TestRunnerExecutionIntentPreviewBindsOwnerScopedPromptAndRunReferences(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	backend := &fakeConversationBackend{
-		promptPage: model.ConversationPromptPage{
-			ConversationID: "conversation-001",
-			Prompts: []model.ConversationPrompt{{
-				ID: "prompt-001", ConversationID: "conversation-001", Role: "user",
-				Content: "stored prompt", CreatedAtMS: 200,
-			}},
-		},
-		runPage: runmodel.OwnedRunPage{
-			ConversationID: "conversation-001",
-			Runs: []runmodel.OwnedRunSummary{{
-				RunID: "run-001", PromptID: "prompt-001", CreatedAtMS: 200,
-				LatestSequence: 1, Status: "nonterminal",
-			}},
-		},
-	}
+	backend := runnerExecutionIntentPreviewTestBackend()
 	sessions := authenticator.Handler(newAuthenticatedSessionRoutesWithObservationCandidatesBackend(backend, nil))
 	routes, err := newRoutesWithSessions(
 		BuildInfo{Version: "test"}, "127.0.0.1:7467", maxInFlightRequests, sessions,
@@ -162,6 +122,57 @@ func TestRunnerExecutionIntentPreviewBindsOwnerScopedPromptAndRunReferences(t *t
 		"forge:conversations:read", "application/json", "", string(body))
 	if backendFailure.Code != http.StatusServiceUnavailable || !strings.Contains(backendFailure.Body.String(), `"code":"conversation_service_unavailable"`) {
 		t.Fatalf("durable reference backend failure status=%d body=%q", backendFailure.Code, backendFailure.Body.String())
+	}
+}
+
+func assertRunnerExecutionIntentPreviewHTTPBoundary(
+	t *testing.T, routes http.Handler, identity *conversationTestIdentity, path string, body []byte,
+) {
+	t.Helper()
+	foreign := requestConversationAPIAs(t, routes, identity, http.MethodPost, path,
+		"forge:conversations:read", "account-foreign", "tenant-slate", "application/json", "", string(body))
+	if foreign.Code != http.StatusForbidden {
+		t.Fatalf("foreign owner status=%d body=%q", foreign.Code, foreign.Body.String())
+	}
+	wrongPath := requestConversationAPI(t, routes, identity, http.MethodPost,
+		"/api/v1/conversations/other/runs/run-001/runner-execution-intent/preview",
+		"forge:conversations:read", "application/json", "", string(body))
+	if wrongPath.Code != http.StatusBadRequest {
+		t.Fatalf("wrong path status=%d body=%q", wrongPath.Code, wrongPath.Body.String())
+	}
+	method := requestConversationAPI(t, routes, identity, http.MethodGet, path,
+		"forge:conversations:read", "", "", "")
+	if method.Code != http.StatusMethodNotAllowed || method.Header().Get("Allow") != http.MethodPost {
+		t.Fatalf("method status=%d allow=%q body=%q", method.Code, method.Header().Get("Allow"), method.Body.String())
+	}
+	query := requestConversationAPI(t, routes, identity, http.MethodPost, path+"?debug=1",
+		"forge:conversations:read", "application/json", "", string(body))
+	if query.Code != http.StatusBadRequest {
+		t.Fatalf("query status=%d body=%q", query.Code, query.Body.String())
+	}
+	noScope := requestConversationAPI(t, routes, identity, http.MethodPost, path,
+		"forge:conversations:write", "application/json", "", string(body))
+	if noScope.Code != http.StatusForbidden {
+		t.Fatalf("scope status=%d body=%q", noScope.Code, noScope.Body.String())
+	}
+}
+
+func runnerExecutionIntentPreviewTestBackend() *fakeConversationBackend {
+	return &fakeConversationBackend{
+		promptPage: model.ConversationPromptPage{
+			ConversationID: "conversation-001",
+			Prompts: []model.ConversationPrompt{{
+				ID: "prompt-001", ConversationID: "conversation-001", Role: "user",
+				Content: "stored prompt", CreatedAtMS: 200,
+			}},
+		},
+		runPage: runmodel.OwnedRunPage{
+			ConversationID: "conversation-001",
+			Runs: []runmodel.OwnedRunSummary{{
+				RunID: "run-001", PromptID: "prompt-001", CreatedAtMS: 200,
+				LatestSequence: 1, Status: "nonterminal",
+			}},
+		},
 	}
 }
 

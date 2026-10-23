@@ -208,6 +208,12 @@ fn remote_scheduler_lease_release_parses_a_regular_proof_file() {
 
 #[test]
 fn remote_scheduler_lease_lifecycle_accepts_instance_session_resource_projection() {
+    assert_scheduler_lease_claim_accepts_instance_view();
+    assert_scheduler_lease_renew_accepts_instance_view();
+    assert_scheduler_lease_release_accepts_instance();
+}
+
+fn assert_scheduler_lease_claim_accepts_instance_view() {
     assert_eq!(
         parse_remote_command(&[
             "--idempotency-key",
@@ -229,6 +235,9 @@ fn remote_scheduler_lease_lifecycle_accepts_instance_session_resource_projection
             instance_view: Some("client-instance-view.json".into()),
         }
     );
+}
+
+fn assert_scheduler_lease_renew_accepts_instance_view() {
     assert_eq!(
         parse_remote_command(&[
             "--idempotency-key",
@@ -250,6 +259,9 @@ fn remote_scheduler_lease_lifecycle_accepts_instance_session_resource_projection
             instance_view: Some("-".into()),
         }
     );
+}
+
+fn assert_scheduler_lease_release_accepts_instance() {
     assert_eq!(
         parse_remote_command(&[
             "--idempotency-key",
@@ -278,52 +290,56 @@ fn remote_scheduler_lease_lifecycle_rejects_missing_instance_and_duplicate_proje
         "scheduler-lease-renew",
         "scheduler-lease-release",
     ] {
-        assert!(
-            parse_remote_command(&[
-                "remote",
-                "placement",
-                command,
-                "--input",
-                "request.json",
-                "--instance-view",
-                "client-instance-view.json",
-            ])
-            .is_err(),
-            "{command} must reject --instance-view without --instance"
-        );
-        assert!(
-            parse_remote_command(&[
-                "remote",
-                "placement",
-                command,
-                "--input",
-                "request.json",
-                "--instance",
-                "client-web-001",
-                "--instance",
-                "client-cli-001",
-            ])
-            .is_err(),
-            "{command} must reject duplicate --instance"
-        );
-        assert!(
-            parse_remote_command(&[
-                "remote",
-                "placement",
-                command,
-                "--input",
-                "request.json",
-                "--instance",
-                "client-web-001",
-                "--instance-view",
-                "first.json",
-                "--instance-view",
-                "second.json",
-            ])
-            .is_err(),
-            "{command} must reject duplicate --instance-view"
-        );
+        assert_scheduler_lease_rejects_projection_options(command);
     }
+}
+
+fn assert_scheduler_lease_rejects_projection_options(command: &str) {
+    assert!(
+        parse_remote_command(&[
+            "remote",
+            "placement",
+            command,
+            "--input",
+            "request.json",
+            "--instance-view",
+            "client-instance-view.json",
+        ])
+        .is_err(),
+        "{command} must reject --instance-view without --instance"
+    );
+    assert!(
+        parse_remote_command(&[
+            "remote",
+            "placement",
+            command,
+            "--input",
+            "request.json",
+            "--instance",
+            "client-web-001",
+            "--instance",
+            "client-cli-001",
+        ])
+        .is_err(),
+        "{command} must reject duplicate --instance"
+    );
+    assert!(
+        parse_remote_command(&[
+            "remote",
+            "placement",
+            command,
+            "--input",
+            "request.json",
+            "--instance",
+            "client-web-001",
+            "--instance-view",
+            "first.json",
+            "--instance-view",
+            "second.json",
+        ])
+        .is_err(),
+        "{command} must reject duplicate --instance-view"
+    );
 }
 
 #[test]

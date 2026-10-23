@@ -47,34 +47,15 @@ fn client_instance_resource_view_preview_rejects_authority_unknown_duplicate_and
     let mut fixture: Value = serde_json::from_slice(&original).unwrap();
 
     fixture["authority"]["reservation_created"] = Value::Bool(true);
-    let path = tempfile::NamedTempFile::new().unwrap();
-    fs::write(path.path(), serde_json::to_vec(&fixture).unwrap()).unwrap();
-    assert!(
-        execute(&DeviceCommand::ClientInstanceResourceViewPreview {
-            input: path.path().display().to_string(),
-        })
-        .is_err()
-    );
+    assert_preview_rejects(&fixture);
 
     fixture["authority"]["reservation_created"] = Value::Bool(false);
     fixture["unexpected"] = Value::Bool(true);
-    fs::write(path.path(), serde_json::to_vec(&fixture).unwrap()).unwrap();
-    assert!(
-        execute(&DeviceCommand::ClientInstanceResourceViewPreview {
-            input: path.path().display().to_string(),
-        })
-        .is_err()
-    );
+    assert_preview_rejects(&fixture);
 
     fixture.as_object_mut().unwrap().remove("unexpected");
     fixture["devices"][0]["owner"]["subject"] = Value::String("other-user".into());
-    fs::write(path.path(), serde_json::to_vec(&fixture).unwrap()).unwrap();
-    assert!(
-        execute(&DeviceCommand::ClientInstanceResourceViewPreview {
-            input: path.path().display().to_string(),
-        })
-        .is_err()
-    );
+    assert_preview_rejects(&fixture);
 
     fixture["devices"][0]["owner"]["subject"] = Value::String("user-1".into());
     fixture["devices"] = Value::Array(
@@ -86,13 +67,7 @@ fn client_instance_resource_view_preview_rejects_authority_unknown_duplicate_and
             .cloned()
             .collect(),
     );
-    fs::write(path.path(), serde_json::to_vec(&fixture).unwrap()).unwrap();
-    assert!(
-        execute(&DeviceCommand::ClientInstanceResourceViewPreview {
-            input: path.path().display().to_string(),
-        })
-        .is_err()
-    );
+    assert_preview_rejects(&fixture);
 
     let duplicate = tempfile::NamedTempFile::new().unwrap();
     fs::write(
@@ -103,6 +78,17 @@ fn client_instance_resource_view_preview_rejects_authority_unknown_duplicate_and
     assert!(
         execute(&DeviceCommand::ClientInstanceResourceViewPreview {
             input: duplicate.path().display().to_string(),
+        })
+        .is_err()
+    );
+}
+
+fn assert_preview_rejects(fixture: &Value) {
+    let path = tempfile::NamedTempFile::new().unwrap();
+    fs::write(path.path(), serde_json::to_vec(fixture).unwrap()).unwrap();
+    assert!(
+        execute(&DeviceCommand::ClientInstanceResourceViewPreview {
+            input: path.path().display().to_string(),
         })
         .is_err()
     );

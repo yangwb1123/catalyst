@@ -34,6 +34,46 @@ func TestRunAcceptedExecuteRunExecutionEvidenceAcrossClients(t *testing.T) {
 
 	root := privateTestParent(t)
 	stateDir := filepath.Join(root, "app-state-run-execution-evidence-e2e")
+	runtimeStateDir, runtimeExecutable, configuredRuntime := initializeRunExecutionEvidenceE2ERuntime(t, root)
+
+	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+	conversationID := "conversation-run-execution-evidence-e2e"
+	promptID := "prompt-run-execution-evidence-e2e"
+	runID := "run-run-execution-evidence-e2e"
+	if configuredRuntime != "" {
+		conversationID, promptID, runID = seedRunExecutionEvidenceE2EOwnedRun(t, root, runtimeExecutable, runtimeStateDir, owner)
+	}
+
+	config := runExecutionEvidenceE2EServerConfig(t, stateDir, runtimeExecutable, runtimeStateDir, issuer, ssoClient, owner)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ready := startRunExecutionEvidenceE2EServer(t, ctx, cancel, config)
+
+	requestBody, runObserved, receipt := runExecutionEvidenceE2ERequest(t, owner, conversationID, promptID, runID)
+	status, responseBody := postRunExecutionEvidenceE2E(t, ready.Listen, token, conversationID, runID, requestBody)
+	if status != http.StatusOK {
+		t.Fatalf("Run execution evidence status=%d body=%q", status, responseBody)
+	}
+	var evidence deviceplacement.RunExecutionEvidence
+	if err := json.Unmarshal(responseBody, &evidence); err != nil {
+		t.Fatalf("decode Run execution evidence: %v body=%q", err, responseBody)
+	}
+	assertAcceptedRunExecutionEvidenceE2E(t, evidence, runObserved, receipt)
+	if strings.Contains(string(responseBody), "issuer") || strings.Contains(string(responseBody), "fencing_token") || strings.Contains(string(responseBody), "prompt_content") {
+		t.Fatalf("Run execution evidence leaked owner/proof/content: %q", responseBody)
+	}
+
+	if configuredRuntime != "" {
+		runForgeRuntimeRunExecutionEvidenceRemoteCLI(t, runtimeExecutable, ready.Listen, token, requestBody, runObserved, receipt)
+		runForgeRuntimeRunExecutionEvidenceRemoteTUI(t, runtimeExecutable, ready.Listen, token, requestBody, conversationID)
+	}
+	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
+		runForgeConsoleRunExecutionEvidenceE2EWithToken(t, ready.Listen, token, requestBody, runObserved, receipt)
+	}
+}
+
+func initializeRunExecutionEvidenceE2ERuntime(t *testing.T, root string) (string, string, string) {
+	t.Helper()
 	runtimeStateDir := filepath.Join(root, "runtime-state-run-execution-evidence-e2e")
 	if err := os.Mkdir(runtimeStateDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -46,60 +86,75 @@ func TestRunAcceptedExecuteRunExecutionEvidenceAcrossClients(t *testing.T) {
 	} else if err := os.WriteFile(runtimeExecutable, []byte("test runtime"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	return runtimeStateDir, runtimeExecutable, configuredRuntime
+}
 
-	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
-	conversationID := "conversation-run-execution-evidence-e2e"
-	promptID := "prompt-run-execution-evidence-e2e"
-	runID := "run-run-execution-evidence-e2e"
-	if configuredRuntime != "" {
-		projectPath, projectID, _ := seedRuntimeConversationScopes(t, runtimeExecutable, runtimeStateDir)
-		if err := os.WriteFile(filepath.Join(projectPath, "README.md"), []byte("deterministic Run execution evidence fixture\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		bridgeStateDir := filepath.Join(root, "bridge-state-run-execution-evidence-e2e")
-		if err := os.Mkdir(bridgeStateDir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		bridge, err := runtimebridge.New(runtimebridge.Config{
-			Executable: runtimeExecutable, AppServerStateDir: bridgeStateDir, RuntimeStateDir: runtimeStateDir,
-			Timeout: 5 * time.Second,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		conversation, err := bridge.CreateOwnedConversation(context.Background(),
-			model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			model.ConversationScope{Kind: "project", ID: projectID}, "Run execution evidence E2E", "run-execution-evidence-e2e-create")
-		if err != nil {
-			t.Fatalf("create Runtime conversation for Run evidence TUI E2E: %v", err)
-		}
-		conversationID = conversation.ID
-		prompt, _, replayed, err := bridge.AppendOwnedPrompt(context.Background(),
-			model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			conversationID, "observe this completed Run execution evidence", "run-execution-evidence-e2e-prompt", 1)
-		if err != nil || replayed || prompt.ID == "" {
-			t.Fatalf("append Runtime Prompt for Run evidence E2E: prompt=%#v replayed=%v err=%v", prompt, replayed, err)
-		}
-		promptID = prompt.ID
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		command := exec.CommandContext(ctx, runtimeExecutable,
-			"--state-dir", runtimeStateDir, "--json", "--idempotency-key", "run-execution-evidence-e2e-start",
-			"-C", projectPath, "run", "start", conversationID, promptID, "--read", "README.md")
-		command.Env = []string{}
-		output, err := command.CombinedOutput()
-		cancel()
-		if err != nil || len(output) == 0 {
-			t.Fatalf("seed deterministic Run execution evidence: %v: %s", err, output)
-		}
-		page, err := bridge.OwnedConversationRuns(context.Background(),
-			model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-			conversationID, nil, 25)
-		if err != nil || len(page.Runs) != 1 || page.Runs[0].PromptID != promptID {
-			t.Fatalf("read seeded Run execution evidence page=%#v err=%v", page, err)
-		}
-		runID = page.Runs[0].RunID
+func seedRunExecutionEvidenceE2EOwnedRun(
+	t *testing.T, root, runtimeExecutable, runtimeStateDir string, owner deviceidentity.Owner,
+) (string, string, string) {
+	t.Helper()
+	projectPath, projectID, _ := seedRuntimeConversationScopes(t, runtimeExecutable, runtimeStateDir)
+	if err := os.WriteFile(filepath.Join(projectPath, "README.md"), []byte("deterministic Run execution evidence fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	bridgeStateDir := filepath.Join(root, "bridge-state-run-execution-evidence-e2e")
+	if err := os.Mkdir(bridgeStateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bridge, err := runtimebridge.New(runtimebridge.Config{
+		Executable: runtimeExecutable, AppServerStateDir: bridgeStateDir, RuntimeStateDir: runtimeStateDir,
+		Timeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conversation, err := bridge.CreateOwnedConversation(context.Background(),
+		model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		model.ConversationScope{Kind: "project", ID: projectID}, "Run execution evidence E2E", "run-execution-evidence-e2e-create")
+	if err != nil {
+		t.Fatalf("create Runtime conversation for Run evidence TUI E2E: %v", err)
+	}
+	conversationID := conversation.ID
+	prompt, _, replayed, err := bridge.AppendOwnedPrompt(context.Background(),
+		model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		conversationID, "observe this completed Run execution evidence", "run-execution-evidence-e2e-prompt", 1)
+	if err != nil || replayed || prompt.ID == "" {
+		t.Fatalf("append Runtime Prompt for Run evidence E2E: prompt=%#v replayed=%v err=%v", prompt, replayed, err)
+	}
+	promptID := prompt.ID
+	runID := startRunExecutionEvidenceE2EFixtureRun(t, bridge, owner, runtimeExecutable, runtimeStateDir, projectPath, conversationID, promptID)
+	return conversationID, promptID, runID
+}
 
+func startRunExecutionEvidenceE2EFixtureRun(
+	t *testing.T, bridge *runtimebridge.Client, owner deviceidentity.Owner,
+	runtimeExecutable, runtimeStateDir, projectPath, conversationID, promptID string,
+) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	command := exec.CommandContext(ctx, runtimeExecutable,
+		"--state-dir", runtimeStateDir, "--json", "--idempotency-key", "run-execution-evidence-e2e-start",
+		"-C", projectPath, "run", "start", conversationID, promptID, "--read", "README.md")
+	command.Env = []string{}
+	output, err := command.CombinedOutput()
+	cancel()
+	if err != nil || len(output) == 0 {
+		t.Fatalf("seed deterministic Run execution evidence: %v: %s", err, output)
+	}
+	page, err := bridge.OwnedConversationRuns(context.Background(),
+		model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		conversationID, nil, 25)
+	if err != nil || len(page.Runs) != 1 || page.Runs[0].PromptID != promptID {
+		t.Fatalf("read seeded Run execution evidence page=%#v err=%v", page, err)
+	}
+	return page.Runs[0].RunID
+}
+
+func runExecutionEvidenceE2EServerConfig(
+	t *testing.T, stateDir, runtimeExecutable, runtimeStateDir, issuer string,
+	ssoClient *http.Client, owner deviceidentity.Owner,
+) Config {
+	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-run-execution-evidence-e2e", 1)
 	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
 	activation := acceptedInventoryActivation()
@@ -112,7 +167,7 @@ func TestRunAcceptedExecuteRunExecutionEvidenceAcrossClients(t *testing.T) {
 	activation.Evidence.CancellationAndUncertainWork = true
 	activation.Evidence.VaultArtifactAuthorization = true
 	activation.Evidence.AuditOutbox = true
-	config := Config{
+	return Config{
 		ListenAddress: "127.0.0.1:0", StateDir: stateDir, Build: BuildInfo{Version: "test"},
 		RuntimeExecutable: runtimeExecutable, RuntimeStateDir: runtimeStateDir,
 		SnaplinkIssuer: issuer, SnaplinkAudience: snaplinkForgeTestAudience, SnaplinkJWKSURL: issuer + "/.well-known/jwks.json",
@@ -120,8 +175,10 @@ func TestRunAcceptedExecuteRunExecutionEvidenceAcrossClients(t *testing.T) {
 		JWKSRefreshInterval: 24 * time.Hour, DeviceFabricActivation: ptrDeviceFabricRequest(activation),
 		DeviceInventoryLifecycleRegistryFile: registryPath,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+}
+
+func startRunExecutionEvidenceE2EServer(t *testing.T, ctx context.Context, cancel context.CancelFunc, config Config) Ready {
+	t.Helper()
 	readyChannel := make(chan Ready, 1)
 	result := make(chan error, 1)
 	go func() {
@@ -141,7 +198,13 @@ func TestRunAcceptedExecuteRunExecutionEvidenceAcrossClients(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	return ready
+}
 
+func runExecutionEvidenceE2ERequest(
+	t *testing.T, owner deviceidentity.Owner, conversationID, promptID, runID string,
+) ([]byte, auditprojection.RunObserved, deviceplacement.SessionRunnerReceiptObservation) {
+	t.Helper()
 	receiptBody := sessionRunnerReceiptObservationPreviewBody(
 		t, owner.Issuer, owner.Subject, owner.TenantID, conversationID, promptID, runID,
 	)
@@ -164,47 +227,28 @@ func TestRunAcceptedExecuteRunExecutionEvidenceAcrossClients(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return requestBody, runObserved, receipt
+}
+
+func postRunExecutionEvidenceE2E(t *testing.T, apiURL, token, conversationID, runID string, payload []byte) (int, []byte) {
+	t.Helper()
 	client := &http.Client{Timeout: 5 * time.Second}
-	post := func(payload []byte) (int, []byte) {
-		t.Helper()
-		req, err := http.NewRequest(http.MethodPost, ready.Listen+runExecutionEvidencePathURL(conversationID, runID), strings.NewReader(string(payload)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/json")
-		response, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer response.Body.Close()
-		value, err := io.ReadAll(response.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return response.StatusCode, value
+	req, err := http.NewRequest(http.MethodPost, apiURL+runExecutionEvidencePathURL(conversationID, runID), strings.NewReader(string(payload)))
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	status, responseBody := post(requestBody)
-	if status != http.StatusOK {
-		t.Fatalf("Run execution evidence status=%d body=%q", status, responseBody)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	response, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
 	}
-	var evidence deviceplacement.RunExecutionEvidence
-	if err := json.Unmarshal(responseBody, &evidence); err != nil {
-		t.Fatalf("decode Run execution evidence: %v body=%q", err, responseBody)
+	defer response.Body.Close()
+	value, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
 	}
-	assertAcceptedRunExecutionEvidenceE2E(t, evidence, runObserved, receipt)
-	if strings.Contains(string(responseBody), "issuer") || strings.Contains(string(responseBody), "fencing_token") || strings.Contains(string(responseBody), "prompt_content") {
-		t.Fatalf("Run execution evidence leaked owner/proof/content: %q", responseBody)
-	}
-
-	if configuredRuntime != "" {
-		runForgeRuntimeRunExecutionEvidenceRemoteCLI(t, runtimeExecutable, ready.Listen, token, requestBody, runObserved, receipt)
-		runForgeRuntimeRunExecutionEvidenceRemoteTUI(t, runtimeExecutable, ready.Listen, token, requestBody, conversationID)
-	}
-	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
-		runForgeConsoleRunExecutionEvidenceE2EWithToken(t, ready.Listen, token, requestBody, runObserved, receipt)
-	}
+	return response.StatusCode, value
 }
 
 func runExecutionEvidencePathURL(conversationID, runID string) string {
@@ -269,7 +313,7 @@ func runForgeRuntimeRunExecutionEvidenceRemoteTUI(t *testing.T, executable, apiU
 	}
 }
 
-func runForgeConsoleRunExecutionEvidenceE2EWithToken(t *testing.T, apiURL, token string, body []byte, run auditprojection.RunObserved, receipt deviceplacement.SessionRunnerReceiptObservation) {
+func runExecutionEvidenceE2EConsole(t *testing.T) (string, string) {
 	t.Helper()
 	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
 	if consoleRoot == "" {
@@ -290,6 +334,12 @@ func runForgeConsoleRunExecutionEvidenceE2EWithToken(t *testing.T, apiURL, token
 	if err != nil {
 		t.Fatal(err)
 	}
+	return consoleRoot, flutterExecutable
+}
+
+func runForgeConsoleRunExecutionEvidenceE2EWithToken(t *testing.T, apiURL, token string, body []byte, run auditprojection.RunObserved, receipt deviceplacement.SessionRunnerReceiptObservation) {
+	t.Helper()
+	consoleRoot, flutterExecutable := runExecutionEvidenceE2EConsole(t)
 	inputJSON, err := json.Marshal(map[string]any{
 		"api_url": apiURL, "access_token": token, "conversation_id": run.ConversationID, "run_id": run.RunID,
 		"run_observed": run, "session_receipt_observed": receipt,

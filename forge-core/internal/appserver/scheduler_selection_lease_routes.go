@@ -168,17 +168,7 @@ type schedulerSelectionLeaseReleaseHandler struct {
 }
 
 func (handler schedulerSelectionLeaseHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.EscapedPath() != schedulerSelectionLeasePath {
-		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
-		return
-	}
-	if r.URL.ForceQuery || r.URL.RawQuery != "" {
-		writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "scheduler lease does not accept query parameters")
-		return
-	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+	if !validSchedulerSelectionLeaseEndpoint(w, r, schedulerSelectionLeasePath, "scheduler lease") {
 		return
 	}
 	idempotencyKey, err := requestIdempotencyKey(r)
@@ -205,48 +195,72 @@ func (handler schedulerSelectionLeaseHandler) ServeHTTP(w http.ResponseWriter, r
 		writeOwnedRunReferenceError(w, r, err)
 		return
 	}
+	placement, evaluatedAtMS, ok := handler.evaluatePlacement(w, r, owner, request.Requirements)
+	if !ok {
+		return
+	}
+	handler.claimLease(w, r, owner, request, idempotencyKey, placement, evaluatedAtMS)
+}
+
+func (handler schedulerSelectionLeaseHandler) evaluatePlacement(
+	w http.ResponseWriter, r *http.Request, owner model.Owner, requirements deviceplacement.Requirements,
+) (deviceplacement.PersistedInventoryPlacementV2Evaluation, int64, bool) {
+	var empty deviceplacement.PersistedInventoryPlacementV2Evaluation
 	evaluatedAtMS, err := handler.now(r.Context())
 	if err != nil {
 		writeConversationBackendError(w, r, err)
-		return
+		return empty, 0, false
 	}
 	if evaluatedAtMS <= 0 || evaluatedAtMS > deviceplacement.MaxSafeIntegerMS {
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "scheduler lease clock response is invalid")
-		return
+		return empty, 0, false
 	}
 	observation, err := handler.source.ReadOwnedDeviceInventoryV2(r.Context(), owner)
 	if err != nil {
 		writeConversationBackendError(w, r, err)
-		return
+		return empty, 0, false
 	}
 	if !validDeviceInventoryReadCandidateV2(observation, owner) {
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "scheduler lease source response is invalid")
-		return
+		return empty, 0, false
 	}
+	placement, ok := handler.evaluateInventoryPlacement(w, r, owner, observation, requirements, evaluatedAtMS)
+	return placement, evaluatedAtMS, ok
+}
+
+func (handler schedulerSelectionLeaseHandler) evaluateInventoryPlacement(
+	w http.ResponseWriter, r *http.Request, owner model.Owner,
+	observation deviceplacement.SessionDeviceObservationInventoryV2, requirements deviceplacement.Requirements, evaluatedAtMS int64,
+) (deviceplacement.PersistedInventoryPlacementV2Evaluation, bool) {
 	evaluationOwner := deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
 	var placement deviceplacement.PersistedInventoryPlacementV2Evaluation
+	var err error
 	if handler.policySource == nil {
 		placement, err = deviceplacement.EvaluatePersistedInventoryObservationV2(
-			observation, evaluationOwner, request.Requirements, evaluatedAtMS,
+			observation, evaluationOwner, requirements, evaluatedAtMS,
 		)
 	} else {
 		policy, policyErr := handler.policySource.ReadOwnedDevicePlacementPolicy(r.Context(), owner)
 		if policyErr != nil {
 			writeConversationBackendError(w, r, policyErr)
-			return
+			return placement, false
 		}
 		placement, err = deviceplacement.EvaluatePolicyCompleteInventoryObservationV2(
-			observation, policy, evaluationOwner, request.Requirements, evaluatedAtMS,
+			observation, policy, evaluationOwner, requirements, evaluatedAtMS,
 		)
 	}
 	if err != nil {
 		if errors.Is(err, deviceplacement.ErrPlacementPolicyRegistryBinding) {
 			writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "scheduler policy source does not match the inventory observation")
-			return
+			return placement, false
 		}
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "scheduler lease request is invalid")
-		return
+		return placement, false
 	}
+	return placement, true
+}
+
+func schedulerSelectionLeaseCandidates(placement deviceplacement.PersistedInventoryPlacementV2Evaluation) []executionlease.ClaimCandidate {
 	candidates := make([]executionlease.ClaimCandidate, 0, placement.EligibleCandidateCount)
 	for _, decision := range placement.Decisions {
 		if !decision.MatchesRequirements {
@@ -258,6 +272,14 @@ func (handler schedulerSelectionLeaseHandler) ServeHTTP(w http.ResponseWriter, r
 			HeartbeatSequence: decision.HeartbeatSequence,
 		})
 	}
+	return candidates
+}
+
+func (handler schedulerSelectionLeaseHandler) claimLease(
+	w http.ResponseWriter, r *http.Request, owner model.Owner, request schedulerSelectionLeaseRequest,
+	idempotencyKey string, placement deviceplacement.PersistedInventoryPlacementV2Evaluation, evaluatedAtMS int64,
+) {
+	candidates := schedulerSelectionLeaseCandidates(placement)
 	registry, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapter(
 		handler.registryPath,
 		deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
@@ -288,38 +310,11 @@ func (handler schedulerSelectionLeaseHandler) ServeHTTP(w http.ResponseWriter, r
 		schedulerSelectionLeaseError(w, r, err)
 		return
 	}
-	response := schedulerSelectionLeaseResponse{
-		SchemaVersion:  executionlease.RegistrySchemaVersion,
-		EvaluationMode: executionlease.RegistryEvaluationMode,
-		Owner:          deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
-		ConversationID: claim.ConversationID, RunID: claim.RunID, AttemptID: claim.AttemptID,
-		DeviceID: claim.DeviceID, InstanceID: claim.InstanceID,
-		InventoryRevision: claim.Revision, Generation: claim.Generation,
-		HeartbeatSequence: claim.HeartbeatSequence, Grant: claim.Grant, Replayed: replayed,
-		Authority: schedulerSelectionLeaseAuthority{
-			PlacementSelected: true, ReservationCreated: true, LeaseIssued: true,
-		},
-	}
-	encoded, err := json.Marshal(response)
-	if err != nil {
-		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "scheduler lease response is invalid")
-		return
-	}
-	writeJSON(w, r, http.StatusOK, append(encoded, '\n'))
+	writeSchedulerSelectionLeaseResponse(w, r, owner, claim, replayed, "scheduler lease response is invalid")
 }
 
 func (handler schedulerSelectionLeaseRenewalHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.EscapedPath() != schedulerSelectionLeaseRenewalPath {
-		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
-		return
-	}
-	if r.URL.ForceQuery || r.URL.RawQuery != "" {
-		writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "scheduler lease renewal does not accept query parameters")
-		return
-	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+	if !validSchedulerSelectionLeaseEndpoint(w, r, schedulerSelectionLeaseRenewalPath, "scheduler lease renewal") {
 		return
 	}
 	idempotencyKey, err := requestIdempotencyKey(r)
@@ -354,6 +349,12 @@ func (handler schedulerSelectionLeaseRenewalHandler) ServeHTTP(w http.ResponseWr
 		writeOwnedRunReferenceError(w, r, err)
 		return
 	}
+	handler.renewLease(w, r, owner, request, idempotencyKey)
+}
+
+func (handler schedulerSelectionLeaseRenewalHandler) renewLease(
+	w http.ResponseWriter, r *http.Request, owner model.Owner, request schedulerSelectionLeaseRenewalRequest, idempotencyKey string,
+) {
 	evaluatedAtMS, err := handler.now(r.Context())
 	if err != nil {
 		writeConversationBackendError(w, r, err)
@@ -390,6 +391,12 @@ func (handler schedulerSelectionLeaseRenewalHandler) ServeHTTP(w http.ResponseWr
 		schedulerSelectionLeaseError(w, r, err)
 		return
 	}
+	writeSchedulerSelectionLeaseResponse(w, r, owner, entry, replayed, "scheduler lease renewal response is invalid")
+}
+
+func writeSchedulerSelectionLeaseResponse(
+	w http.ResponseWriter, r *http.Request, owner model.Owner, entry executionlease.RegistryEntry, replayed bool, invalidMessage string,
+) {
 	response := schedulerSelectionLeaseResponse{
 		SchemaVersion: executionlease.RegistrySchemaVersion, EvaluationMode: executionlease.RegistryEvaluationMode,
 		Owner:          deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
@@ -401,8 +408,25 @@ func (handler schedulerSelectionLeaseRenewalHandler) ServeHTTP(w http.ResponseWr
 	}
 	encoded, err := json.Marshal(response)
 	if err != nil {
-		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "scheduler lease renewal response is invalid")
+		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", invalidMessage)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, append(encoded, '\n'))
+}
+
+func validSchedulerSelectionLeaseEndpoint(w http.ResponseWriter, r *http.Request, path, operation string) bool {
+	if r.URL.EscapedPath() != path {
+		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
+		return false
+	}
+	if r.URL.ForceQuery || r.URL.RawQuery != "" {
+		writeConversationError(w, r, http.StatusBadRequest, "invalid_query", operation+" does not accept query parameters")
+		return false
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return false
+	}
+	return true
 }

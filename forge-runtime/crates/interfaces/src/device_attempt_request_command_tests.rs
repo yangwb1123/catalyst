@@ -19,6 +19,12 @@ fn attempt_request_preview_evaluates_and_normalizes_the_shared_fixture() {
     .expect("Attempt request preview");
     let value = serde_json::to_value(output).expect("JSON output");
     let object = value.as_object().expect("object output");
+    assert_attempt_request_envelope(object);
+    assert_attempt_request_cases(object);
+    assert_attempt_request_authority(object);
+}
+
+fn assert_attempt_request_envelope(object: &serde_json::Map<String, Value>) {
     assert_eq!(
         object.get("schema_version").and_then(Value::as_str),
         Some("forge.attempt-request/v1")
@@ -27,15 +33,15 @@ fn attempt_request_preview_evaluates_and_normalizes_the_shared_fixture() {
         object.get("evaluation_mode").and_then(Value::as_str),
         Some("pure_attempt_request_only")
     );
+}
+
+fn assert_attempt_request_cases(object: &serde_json::Map<String, Value>) {
     let cases = object
         .get("cases")
         .and_then(Value::as_array)
         .expect("case output");
     assert_eq!(cases.len(), 18);
-    let valid = cases
-        .iter()
-        .find(|case| case.get("name").and_then(Value::as_str) == Some("valid_normalizes_order"))
-        .expect("valid case");
+    let valid = attempt_case(cases, "valid_normalizes_order", "valid case");
     assert_eq!(valid.get("accepted").and_then(Value::as_bool), Some(true));
     assert_eq!(
         valid.get("requested_effects"),
@@ -45,10 +51,7 @@ fn attempt_request_preview_evaluates_and_normalizes_the_shared_fixture() {
         valid.get("approval_record_ids"),
         Some(&serde_json::json!(["approval.a", "approval.b"]))
     );
-    let rejected = cases
-        .iter()
-        .find(|case| case.get("name").and_then(Value::as_str) == Some("effects_require_grant"))
-        .expect("rejected case");
+    let rejected = attempt_case(cases, "effects_require_grant", "rejected case");
     assert_eq!(
         rejected.get("accepted").and_then(Value::as_bool),
         Some(false)
@@ -57,6 +60,16 @@ fn attempt_request_preview_evaluates_and_normalizes_the_shared_fixture() {
         rejected.get("error").and_then(Value::as_str),
         Some("reference_mismatch")
     );
+}
+
+fn attempt_case<'a>(cases: &'a [Value], name: &str, message: &str) -> &'a Value {
+    cases
+        .iter()
+        .find(|case| case.get("name").and_then(Value::as_str) == Some(name))
+        .expect(message)
+}
+
+fn assert_attempt_request_authority(object: &serde_json::Map<String, Value>) {
     assert_eq!(
         object
             .get("authority")

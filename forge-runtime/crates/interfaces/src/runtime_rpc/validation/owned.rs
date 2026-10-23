@@ -15,6 +15,8 @@ use write::validate_owned_write_request;
 
 const MAX_SAFE_JSON_INTEGER: u64 = 9_007_199_254_740_991;
 
+type Validated = Result<(String, Operation), (String, &'static str)>;
+
 pub(super) fn default_owned_change_limit() -> usize {
     50
 }
@@ -52,9 +54,7 @@ fn validate_owned_read_request(
     }
 }
 
-fn validate_owned_run_read_request(
-    request: RpcRequest,
-) -> Result<(String, Operation), (String, &'static str)> {
+fn validate_owned_run_read_request(request: RpcRequest) -> Validated {
     match request {
         RpcRequest::OwnedRunPage {
             api_version,
@@ -79,13 +79,7 @@ fn validate_owned_run_read_request(
             owner,
             conversation_id,
             run_id,
-        } => validate_owned_run_observation_request(
-            &api_version,
-            request_id,
-            owner,
-            conversation_id,
-            run_id,
-        ),
+        } => validate_run_observation(&api_version, request_id, owner, conversation_id, run_id),
         RpcRequest::OwnedRunTimelinePage {
             api_version,
             request_id,
@@ -147,9 +141,7 @@ fn validate_owned_pending_intent_read_request(
     }
 }
 
-fn validate_owned_conversation_read_request(
-    request: RpcRequest,
-) -> Result<(String, Operation), (String, &'static str)> {
+fn validate_owned_conversation_read_request(request: RpcRequest) -> Validated {
     match request {
         RpcRequest::ListOwnedConversations {
             api_version,
@@ -184,12 +176,7 @@ fn validate_owned_conversation_read_request(
             request_id,
             owner,
             conversation_id,
-        } => validate_owned_project_identity_request(
-            &api_version,
-            request_id,
-            owner,
-            conversation_id,
-        ),
+        } => validate_project_identity(&api_version, request_id, owner, conversation_id),
         RpcRequest::OwnedConversationChangesAfter {
             api_version,
             request_id,
@@ -278,7 +265,7 @@ fn validate_owned_prompt_page_request(
     ))
 }
 
-fn validate_owned_project_identity_request(
+fn validate_project_identity(
     api_version: &str,
     request_id: String,
     owner: ConversationOwner,
@@ -336,7 +323,7 @@ fn validate_owned_run_page_request(
     ))
 }
 
-fn validate_owned_run_observation_request(
+fn validate_run_observation(
     api_version: &str,
     request_id: String,
     owner: ConversationOwner,

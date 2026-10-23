@@ -32,12 +32,27 @@ fn execution_lease_checkpoint_preview_evaluates_restart_and_terminal_cases() {
         Some(4)
     );
     let cases = object.get("cases").and_then(Value::as_array).unwrap();
-    let uncertain = cases
-        .iter()
-        .find(|case| {
-            case.get("name").and_then(Value::as_str) == Some("uncertain_receipt_remains_terminal")
-        })
-        .expect("uncertain case");
+    assert_uncertain_checkpoint_case(cases);
+    assert_foreign_proof_case(cases);
+    let encoded = serde_json::to_string(&value).unwrap();
+    assert!(!encoded.contains("fence-1"));
+    assert!(!encoded.contains("transport ended after effect boundary"));
+    assert!(!encoded.contains("receipt_sha256"));
+    assert_eq!(
+        object
+            .get("authority")
+            .and_then(|authority| authority.get("execution_authorized"))
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+}
+
+fn assert_uncertain_checkpoint_case(cases: &[Value]) {
+    let uncertain = checkpoint_case(
+        cases,
+        "uncertain_receipt_remains_terminal",
+        "uncertain case",
+    );
     assert_eq!(
         uncertain.get("accepted").and_then(Value::as_bool),
         Some(true)
@@ -50,10 +65,10 @@ fn execution_lease_checkpoint_preview_evaluates_restart_and_terminal_cases() {
         uncertain.get("uncertain").and_then(Value::as_bool),
         Some(true)
     );
-    let foreign = cases
-        .iter()
-        .find(|case| case.get("name").and_then(Value::as_str) == Some("foreign_proof_rejected"))
-        .expect("foreign proof case");
+}
+
+fn assert_foreign_proof_case(cases: &[Value]) {
+    let foreign = checkpoint_case(cases, "foreign_proof_rejected", "foreign proof case");
     assert_eq!(
         foreign.get("accepted").and_then(Value::as_bool),
         Some(false)
@@ -62,17 +77,13 @@ fn execution_lease_checkpoint_preview_evaluates_restart_and_terminal_cases() {
         foreign.get("error").and_then(Value::as_str),
         Some("invalid_checkpoint")
     );
-    let encoded = serde_json::to_string(&value).unwrap();
-    assert!(!encoded.contains("fence-1"));
-    assert!(!encoded.contains("transport ended after effect boundary"));
-    assert!(!encoded.contains("receipt_sha256"));
-    assert_eq!(
-        object
-            .get("authority")
-            .and_then(|authority| authority.get("execution_authorized"))
-            .and_then(Value::as_bool),
-        Some(false)
-    );
+}
+
+fn checkpoint_case<'a>(cases: &'a [Value], name: &str, message: &str) -> &'a Value {
+    cases
+        .iter()
+        .find(|case| case.get("name").and_then(Value::as_str) == Some(name))
+        .expect(message)
 }
 
 #[test]

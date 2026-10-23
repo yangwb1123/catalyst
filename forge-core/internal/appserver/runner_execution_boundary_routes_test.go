@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,15 +22,7 @@ import (
 func TestRunnerExecutionBoundaryRequiresServerOwnedAuthorityAndRechecksLease(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
-	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	leaseAdapter, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
-		leasePath, owner, func() (string, error) { return "token-a", nil },
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	registryPath, leasePath, leaseAdapter := runnerExecutionBoundaryTestLeaseRegistry(t, owner)
 	now := uint64(time.Now().UnixMilli())
 	entry, replayed, err := leaseAdapter.Claim(context.Background(), executionlease.ClaimRequest{
 		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
@@ -39,14 +32,7 @@ func TestRunnerExecutionBoundaryRequiresServerOwnedAuthorityAndRechecksLease(t *
 	if err != nil || replayed {
 		t.Fatalf("claim entry=%#v replayed=%v err=%v", entry, replayed, err)
 	}
-	activation := acceptedInventoryActivation()
-	activation.Mode = devicefabricgate.ModeExecute
-	activation.P4 = devicefabricgate.Decision{Status: "accepted", AcceptanceID: "p4-001", AcceptedAtUnixMS: 1}
-	activation.Evidence.RunnerIsolation = true
-	activation.Evidence.LeaseFencing = true
-	activation.Evidence.CancellationAndUncertainWork = true
-	activation.Evidence.VaultArtifactAuthorization = true
-	activation.Evidence.AuditOutbox = true
+	activation := runnerExecutionBoundaryTestActivation("p4-001")
 	authority := devicefabricgate.RunnerAuthorityConfig{
 		Enabled: true, AuthorityID: "runner-authority-1",
 		Decision: devicefabricgate.Decision{Status: "accepted", AcceptanceID: "runner-authority-001", AcceptedAtUnixMS: 1},
@@ -75,6 +61,42 @@ func TestRunnerExecutionBoundaryRequiresServerOwnedAuthorityAndRechecksLease(t *
 	if response.Code != http.StatusOK {
 		t.Fatalf("execution boundary status=%d body=%q", response.Code, response.Body.String())
 	}
+	observation := assertRunnerExecutionBoundaryReady(t, response, entry)
+	assertRunnerExecutionBoundaryReleaseRechecked(t, authenticator.Handler(sessions), identity, path, body, entry, observation)
+}
+
+func runnerExecutionBoundaryTestLeaseRegistry(
+	t *testing.T, owner deviceidentity.Owner,
+) (string, string, deviceinventory.PersistedExecutionLeaseRegistryFileSetWriteAdapter) {
+	t.Helper()
+	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
+	leaseAdapter, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
+		leasePath, owner, func() (string, error) { return "token-a", nil },
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registryPath, leasePath, leaseAdapter
+}
+
+func runnerExecutionBoundaryTestActivation(acceptanceID string) devicefabricgate.Request {
+	activation := acceptedInventoryActivation()
+	activation.Mode = devicefabricgate.ModeExecute
+	activation.P4 = devicefabricgate.Decision{Status: "accepted", AcceptanceID: acceptanceID, AcceptedAtUnixMS: 1}
+	activation.Evidence.RunnerIsolation = true
+	activation.Evidence.LeaseFencing = true
+	activation.Evidence.CancellationAndUncertainWork = true
+	activation.Evidence.VaultArtifactAuthorization = true
+	activation.Evidence.AuditOutbox = true
+	return activation
+}
+
+func assertRunnerExecutionBoundaryReady(
+	t *testing.T, response *httptest.ResponseRecorder, entry executionlease.RegistryEntry,
+) deviceplacement.RunnerExecutionBoundaryObservation {
+	t.Helper()
 	var observation deviceplacement.RunnerExecutionBoundaryObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatal(err)
@@ -91,7 +113,14 @@ func TestRunnerExecutionBoundaryRequiresServerOwnedAuthorityAndRechecksLease(t *
 		strings.Contains(response.Body.String(), "workspace_ref") || strings.Contains(response.Body.String(), "payload_body") {
 		t.Fatalf("execution boundary response leaked proof material: %q", response.Body.String())
 	}
+	return observation
+}
 
+func assertRunnerExecutionBoundaryReleaseRechecked(
+	t *testing.T, routes http.Handler, identity *conversationTestIdentity, path string, body []byte,
+	entry executionlease.RegistryEntry, observation deviceplacement.RunnerExecutionBoundaryObservation,
+) {
+	t.Helper()
 	releaseBody, err := json.Marshal(schedulerSelectionLeaseReleaseRequest{
 		ConversationID: entry.ConversationID, RunID: entry.RunID, AttemptID: entry.AttemptID,
 		TargetID: entry.Grant.TargetID, Epoch: entry.Grant.Epoch, FencingToken: entry.Grant.FencingToken,
@@ -99,12 +128,12 @@ func TestRunnerExecutionBoundaryRequiresServerOwnedAuthorityAndRechecksLease(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	release := requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
+	release := requestConversationAPI(t, routes, identity, http.MethodPost,
 		schedulerSelectionLeaseReleasePath, schedulerSelectionLeaseScope, "application/json", "release-key-00000001", string(releaseBody))
 	if release.Code != http.StatusOK {
 		t.Fatalf("release status=%d body=%q", release.Code, release.Body.String())
 	}
-	response = requestConversationAPI(t, authenticator.Handler(sessions), identity, http.MethodPost,
+	response := requestConversationAPI(t, routes, identity, http.MethodPost,
 		path, schedulerSelectionLeaseScope, "application/json", "", string(body))
 	if response.Code != http.StatusOK {
 		t.Fatalf("released execution boundary status=%d body=%q", response.Code, response.Body.String())
@@ -145,18 +174,17 @@ func TestRunnerExecutionBoundaryRouteRemainsClosedWithoutAuthorityConfig(t *test
 	}
 }
 
+func runnerExecutionBoundaryTestBackend() *fakeConversationBackend {
+	return &fakeConversationBackend{runPage: runmodel.OwnedRunPage{
+		ConversationID: "conversation-1",
+		Runs:           []runmodel.OwnedRunSummary{{RunID: "run-1", PromptID: "prompt-1", CreatedAtMS: 1, LatestSequence: 1, Status: "completed"}},
+	}}
+}
+
 func TestRunnerExecutionBoundaryPreviewRequiresDurableOwnerRunWhenBackendBound(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
-	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	leaseAdapter, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
-		leasePath, owner, func() (string, error) { return "token-a", nil },
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, leasePath, leaseAdapter := runnerExecutionBoundaryTestLeaseRegistry(t, owner)
 	now := uint64(time.Now().UnixMilli())
 	if _, replayed, err := leaseAdapter.Claim(context.Background(), executionlease.ClaimRequest{
 		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
@@ -165,22 +193,12 @@ func TestRunnerExecutionBoundaryPreviewRequiresDurableOwnerRunWhenBackendBound(t
 	}, []executionlease.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}}); err != nil || replayed {
 		t.Fatalf("claim replayed=%v err=%v", replayed, err)
 	}
-	activation := acceptedInventoryActivation()
-	activation.Mode = devicefabricgate.ModeExecute
-	activation.P4 = devicefabricgate.Decision{Status: "accepted", AcceptanceID: "p4-durable-run-boundary-001", AcceptedAtUnixMS: 1}
-	activation.Evidence.RunnerIsolation = true
-	activation.Evidence.LeaseFencing = true
-	activation.Evidence.CancellationAndUncertainWork = true
-	activation.Evidence.VaultArtifactAuthorization = true
-	activation.Evidence.AuditOutbox = true
+	activation := runnerExecutionBoundaryTestActivation("p4-durable-run-boundary-001")
 	authority := devicefabricgate.RunnerAuthorityConfig{
 		Enabled: true, AuthorityID: "runner-authority-durable-run-boundary",
 		Decision: devicefabricgate.Decision{Status: "accepted", AcceptanceID: "runner-authority-durable-run-boundary-001", AcceptedAtUnixMS: 1},
 	}
-	backend := &fakeConversationBackend{runPage: runmodel.OwnedRunPage{
-		ConversationID: "conversation-1",
-		Runs:           []runmodel.OwnedRunSummary{{RunID: "run-1", PromptID: "prompt-1", CreatedAtMS: 1, LatestSequence: 1, Status: "completed"}},
-	}}
+	backend := runnerExecutionBoundaryTestBackend()
 	route := newRunnerExecutionBoundaryRoutes(&runnerExecutionBoundaryConfig{
 		Enabled: true, RegistryPath: leasePath,
 		Now:        func(context.Context) (int64, error) { return int64(now), nil },

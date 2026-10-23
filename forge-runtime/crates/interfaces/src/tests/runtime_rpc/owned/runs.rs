@@ -170,7 +170,10 @@ fn assert_owned_run_observation(fixture: &OwnedRunFixture) {
             .is_some_and(|value| value.len() == 64)
     );
     assert!(!observed.to_string().contains("private"));
+    assert_foreign_owner_denied(fixture);
+}
 
+fn assert_foreign_owner_denied(fixture: &OwnedRunFixture) {
     let foreign_owner = test_owner("tenant-slate-foreign");
     let denied = process_owned_request(
         &fixture.database,
@@ -208,7 +211,23 @@ fn owner_run_rpc_rejects_unknown_fields_mismatched_cursors_and_unbounded_inputs_
     let directory = tempdir().expect("temp directory");
     let database = directory.path().join("missing.sqlite3");
     let owner = test_owner("tenant-slate");
-    for (operation, fields, expected_code) in [
+    assert_run_requests_rejected(&database, &owner);
+    assert!(!database.exists());
+}
+
+fn assert_run_requests_rejected(database: &std::path::Path, owner: &Value) {
+    let cases = invalid_run_page_requests(owner)
+        .into_iter()
+        .chain(invalid_run_observation_requests(owner))
+        .chain(invalid_run_timeline_requests(owner));
+    for (operation, fields, expected_code) in cases {
+        let response = process_owned_request_unchecked(database, operation, &fields);
+        assert_eq!(response["error"]["code"], expected_code, "{response}");
+    }
+}
+
+fn invalid_run_page_requests(owner: &Value) -> Vec<(&'static str, Value, &'static str)> {
+    vec![
         (
             "owned_run_page",
             json!({"owner":owner, "conversation_id":"c1", "limit":0}),
@@ -234,6 +253,11 @@ fn owner_run_rpc_rejects_unknown_fields_mismatched_cursors_and_unbounded_inputs_
             json!({"owner":owner, "conversation_id":"c1", "limit":1, "unknown":true}),
             "invalid_request",
         ),
+    ]
+}
+
+fn invalid_run_observation_requests(owner: &Value) -> Vec<(&'static str, Value, &'static str)> {
+    vec![
         (
             "owned_run_observation",
             json!({"owner":owner, "conversation_id":"c1"}),
@@ -249,6 +273,11 @@ fn owner_run_rpc_rejects_unknown_fields_mismatched_cursors_and_unbounded_inputs_
             json!({"owner":owner, "conversation_id":"c1", "run_id":"r1"}),
             "query_failed",
         ),
+    ]
+}
+
+fn invalid_run_timeline_requests(owner: &Value) -> Vec<(&'static str, Value, &'static str)> {
+    vec![
         (
             "owned_run_timeline_page",
             json!({"owner":owner, "conversation_id":"c1", "run_id":"r1", "after_sequence":u64::MAX, "limit":1}),
@@ -269,9 +298,5 @@ fn owner_run_rpc_rejects_unknown_fields_mismatched_cursors_and_unbounded_inputs_
             json!({"owner":owner, "conversation_id":"c1", "run_id":"r1", "after_sequence":0, "limit":1, "unknown":true}),
             "invalid_request",
         ),
-    ] {
-        let response = process_owned_request_unchecked(&database, operation, &fields);
-        assert_eq!(response["error"]["code"], expected_code, "{response}");
-    }
-    assert!(!database.exists());
+    ]
 }

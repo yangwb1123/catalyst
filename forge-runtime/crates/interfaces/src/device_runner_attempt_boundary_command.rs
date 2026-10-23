@@ -46,6 +46,13 @@ pub(crate) fn write_output(
         serde_json::to_writer_pretty(&mut *writer, output)?;
         return writeln!(writer);
     }
+    write_human_output(output, writer)
+}
+
+fn write_human_output(
+    output: &RunnerAttemptBoundaryObservation,
+    writer: &mut impl Write,
+) -> io::Result<()> {
     writeln!(
         writer,
         "offline Runner Attempt boundary preview [{}]",

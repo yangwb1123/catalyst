@@ -18,6 +18,18 @@ fn client_instance_session_view_preview_consumes_the_canonical_fixture() {
     .expect("client-instance/session-view preview");
     let value = serde_json::to_value(output).expect("JSON output");
     let object = value.as_object().expect("object output");
+    assert_session_view_metadata(object);
+    assert_session_view_instances(object);
+    assert_eq!(
+        object
+            .get("authority")
+            .and_then(|authority| authority.get("prompt_write_authorized"))
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+}
+
+fn assert_session_view_metadata(object: &serde_json::Map<String, Value>) {
     assert_eq!(
         object.get("schema_version").and_then(Value::as_str),
         Some("forge.client-instance-session-view/v1")
@@ -33,6 +45,9 @@ fn client_instance_session_view_preview_consumes_the_canonical_fixture() {
         Some(true)
     );
     assert_eq!(object.get("read_only").and_then(Value::as_bool), Some(true));
+}
+
+fn assert_session_view_instances(object: &serde_json::Map<String, Value>) {
     let instances = object
         .get("instances")
         .and_then(Value::as_array)
@@ -58,13 +73,6 @@ fn client_instance_session_view_preview_consumes_the_canonical_fixture() {
         instances[4].get("client_kind").and_then(Value::as_str),
         Some("web")
     );
-    assert_eq!(
-        object
-            .get("authority")
-            .and_then(|authority| authority.get("prompt_write_authorized"))
-            .and_then(Value::as_bool),
-        Some(false)
-    );
 }
 
 #[test]
@@ -73,40 +81,15 @@ fn client_instance_session_view_preview_rejects_authority_unknown_and_duplicate_
     let mut fixture: Value = serde_json::from_slice(&original).unwrap();
 
     fixture["authority"]["session_read_authorized"] = Value::Bool(true);
-    let authority_path = tempfile::NamedTempFile::new().unwrap();
-    fs::write(authority_path.path(), serde_json::to_vec(&fixture).unwrap()).unwrap();
-    assert!(
-        execute(&DeviceCommand::ClientSessionViewPreview {
-            input: authority_path.path().display().to_string(),
-        })
-        .is_err()
-    );
+    assert_session_view_rejects(&fixture);
 
     fixture["authority"]["session_read_authorized"] = Value::Bool(false);
     fixture["instances"][0]["instance_id"] = Value::String("client-cli-001".into());
-    let duplicate_instance_path = tempfile::NamedTempFile::new().unwrap();
-    fs::write(
-        duplicate_instance_path.path(),
-        serde_json::to_vec(&fixture).unwrap(),
-    )
-    .unwrap();
-    assert!(
-        execute(&DeviceCommand::ClientSessionViewPreview {
-            input: duplicate_instance_path.path().display().to_string(),
-        })
-        .is_err()
-    );
+    assert_session_view_rejects(&fixture);
 
     fixture["instances"][0]["instance_id"] = Value::String("client-app-001".into());
     fixture["unexpected"] = Value::Bool(true);
-    let unknown_path = tempfile::NamedTempFile::new().unwrap();
-    fs::write(unknown_path.path(), serde_json::to_vec(&fixture).unwrap()).unwrap();
-    assert!(
-        execute(&DeviceCommand::ClientSessionViewPreview {
-            input: unknown_path.path().display().to_string(),
-        })
-        .is_err()
-    );
+    assert_session_view_rejects(&fixture);
 
     let duplicate_path = tempfile::NamedTempFile::new().unwrap();
     fs::write(
@@ -117,6 +100,17 @@ fn client_instance_session_view_preview_rejects_authority_unknown_and_duplicate_
     assert!(
         execute(&DeviceCommand::ClientSessionViewPreview {
             input: duplicate_path.path().display().to_string(),
+        })
+        .is_err()
+    );
+}
+
+fn assert_session_view_rejects(fixture: &Value) {
+    let path = tempfile::NamedTempFile::new().unwrap();
+    fs::write(path.path(), serde_json::to_vec(fixture).unwrap()).unwrap();
+    assert!(
+        execute(&DeviceCommand::ClientSessionViewPreview {
+            input: path.path().display().to_string(),
         })
         .is_err()
     );

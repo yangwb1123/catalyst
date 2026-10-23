@@ -52,17 +52,7 @@ func TestSessionRunnerReceiptObservationPreviewBindsOwnerAndRun(t *testing.T) {
 		t.Fatalf("unexpected Runner receipt observation: %#v", observation)
 	}
 
-	foreign := requestConversationAPIAs(t, routes, identity, http.MethodPost, path,
-		"forge:conversations:read", "account-foreign", "tenant-slate", "application/json", "", body)
-	if foreign.Code != http.StatusForbidden {
-		t.Fatalf("foreign owner status=%d body=%q", foreign.Code, foreign.Body.String())
-	}
-	wrongPath := requestConversationAPI(t, routes, identity, http.MethodPost,
-		"/api/v1/conversations/other/runs/"+runID+"/runner-receipt-observation/preview",
-		"forge:conversations:read", "application/json", "", body)
-	if wrongPath.Code != http.StatusBadRequest {
-		t.Fatalf("foreign path status=%d body=%q", wrongPath.Code, wrongPath.Body.String())
-	}
+	assertSessionRunnerReceiptObservationOwnerBoundary(t, routes, identity, path, runID, body)
 }
 
 func TestSessionRunnerReceiptObservationPreviewKeepsReadOnlyBoundary(t *testing.T) {
@@ -109,7 +99,41 @@ func TestSessionRunnerReceiptObservationPreviewRejectsNonCanonicalValues(t *test
 	}
 	path := "/api/v1/conversations/conversation-1/runs/run-1/runner-receipt-observation/preview"
 	base := sessionRunnerReceiptObservationPreviewBody(t, identity.issuer, "account-42", "tenant-slate", "conversation-1", "prompt-1", "run-1")
-	tests := []struct {
+	tests := nonCanonicalSessionRunnerReceiptObservationBodies(t, base)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response := requestConversationAPI(t, routes, identity, http.MethodPost, path,
+				"forge:conversations:read", "application/json", "", test.body)
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("non-canonical status=%d body=%q", response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
+func assertSessionRunnerReceiptObservationOwnerBoundary(
+	t *testing.T, routes http.Handler, identity *conversationTestIdentity, path, runID, body string,
+) {
+	t.Helper()
+	foreign := requestConversationAPIAs(t, routes, identity, http.MethodPost, path,
+		"forge:conversations:read", "account-foreign", "tenant-slate", "application/json", "", body)
+	if foreign.Code != http.StatusForbidden {
+		t.Fatalf("foreign owner status=%d body=%q", foreign.Code, foreign.Body.String())
+	}
+	wrongPath := requestConversationAPI(t, routes, identity, http.MethodPost,
+		"/api/v1/conversations/other/runs/"+runID+"/runner-receipt-observation/preview",
+		"forge:conversations:read", "application/json", "", body)
+	if wrongPath.Code != http.StatusBadRequest {
+		t.Fatalf("foreign path status=%d body=%q", wrongPath.Code, wrongPath.Body.String())
+	}
+}
+
+func nonCanonicalSessionRunnerReceiptObservationBodies(t *testing.T, base string) []struct {
+	name string
+	body string
+} {
+	t.Helper()
+	return []struct {
 		name string
 		body string
 	}{
@@ -145,15 +169,6 @@ func TestSessionRunnerReceiptObservationPreviewRejectsNonCanonicalValues(t *test
 				receipt["authority"] = nil
 			}),
 		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			response := requestConversationAPI(t, routes, identity, http.MethodPost, path,
-				"forge:conversations:read", "application/json", "", test.body)
-			if response.Code != http.StatusBadRequest {
-				t.Fatalf("non-canonical status=%d body=%q", response.Code, response.Body.String())
-			}
-		})
 	}
 }
 
