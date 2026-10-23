@@ -9,14 +9,7 @@ fn fixture_path() -> PathBuf {
         .join("../../../docs/contracts/fixtures/forge-runner-dispatch-plan-preview-v1.json")
 }
 
-#[test]
-fn runner_dispatch_plan_preview_consumes_the_go_observation_fixture() {
-    let output = execute(&DeviceCommand::RunnerDispatchPlanPreview {
-        input: fixture_path().display().to_string(),
-    })
-    .expect("Runner dispatch-plan preview");
-    let value = serde_json::to_value(output).expect("JSON output");
-    let object = value.as_object().expect("object output");
+fn assert_preview_metadata(object: &serde_json::Map<String, Value>) {
     assert_eq!(
         object.get("schema_version").and_then(Value::as_str),
         Some("forge.runner-dispatch-plan-preview/v1")
@@ -43,6 +36,9 @@ fn runner_dispatch_plan_preview_consumes_the_go_observation_fixture() {
             .and_then(Value::as_bool),
         Some(false)
     );
+}
+
+fn assert_preview_candidates(object: &serde_json::Map<String, Value>) {
     let candidates = object
         .get("candidates")
         .and_then(Value::as_array)
@@ -61,6 +57,18 @@ fn runner_dispatch_plan_preview_consumes_the_go_observation_fixture() {
         candidates[1].get("reasons").and_then(Value::as_array),
         Some(&vec![Value::String("lease_target_mismatch".into())])
     );
+}
+
+#[test]
+fn runner_dispatch_plan_preview_consumes_the_go_observation_fixture() {
+    let output = execute(&DeviceCommand::RunnerDispatchPlanPreview {
+        input: fixture_path().display().to_string(),
+    })
+    .expect("Runner dispatch-plan preview");
+    let value = serde_json::to_value(output).expect("JSON output");
+    let object = value.as_object().expect("object output");
+    assert_preview_metadata(object);
+    assert_preview_candidates(object);
 }
 
 #[test]

@@ -25,66 +25,53 @@ fn runner_attempt_boundary_preview_consumes_the_canonical_observation() {
     assert!(!output.authority.dispatch_performed);
 }
 
+// Writes `value` as JSON to a temp file and asserts the preview rejects it.
+fn assert_preview_rejects_value(value: &Value) {
+    let path = tempfile::NamedTempFile::new().unwrap();
+    fs::write(path.path(), serde_json::to_vec(value).unwrap()).unwrap();
+    assert!(
+        execute(&DeviceCommand::RunnerAttemptBoundaryPreview {
+            input: path.path().display().to_string(),
+        })
+        .is_err()
+    );
+}
+
+// Writes raw bytes to a temp file and asserts the preview rejects them.
+fn assert_preview_rejects_raw(raw: &[u8]) {
+    let path = tempfile::NamedTempFile::new().unwrap();
+    fs::write(path.path(), raw).unwrap();
+    assert!(
+        execute(&DeviceCommand::RunnerAttemptBoundaryPreview {
+            input: path.path().display().to_string(),
+        })
+        .is_err()
+    );
+}
+
 #[test]
 fn runner_attempt_boundary_preview_rejects_drift_duplicate_and_unknown_fields() {
     let original = fs::read(fixture_path()).unwrap();
     let mut value: Value = serde_json::from_slice(&original).unwrap();
 
     value["authority"]["dispatch_performed"] = Value::Bool(true);
-    let authority_path = tempfile::NamedTempFile::new().unwrap();
-    fs::write(authority_path.path(), serde_json::to_vec(&value).unwrap()).unwrap();
-    assert!(
-        execute(&DeviceCommand::RunnerAttemptBoundaryPreview {
-            input: authority_path.path().display().to_string(),
-        })
-        .is_err()
-    );
+    assert_preview_rejects_value(&value);
 
     value["authority"]["dispatch_performed"] = Value::Bool(false);
     value["attempt_boundary_ready"] = Value::Bool(false);
-    let drift_path = tempfile::NamedTempFile::new().unwrap();
-    fs::write(drift_path.path(), serde_json::to_vec(&value).unwrap()).unwrap();
-    assert!(
-        execute(&DeviceCommand::RunnerAttemptBoundaryPreview {
-            input: drift_path.path().display().to_string(),
-        })
-        .is_err()
-    );
+    assert_preview_rejects_value(&value);
 
     value["attempt_boundary_ready"] = Value::Bool(true);
     value["unexpected"] = Value::Bool(true);
-    let unknown_path = tempfile::NamedTempFile::new().unwrap();
-    fs::write(unknown_path.path(), serde_json::to_vec(&value).unwrap()).unwrap();
-    assert!(
-        execute(&DeviceCommand::RunnerAttemptBoundaryPreview {
-            input: unknown_path.path().display().to_string(),
-        })
-        .is_err()
-    );
+    assert_preview_rejects_value(&value);
 
-    let duplicate_path = tempfile::NamedTempFile::new().unwrap();
-    fs::write(
-        duplicate_path.path(),
+    assert_preview_rejects_raw(
         br#"{"schema_version":"forge.runner-attempt-boundary/v1","schema_version":"forge.runner-attempt-boundary/v1"}"#,
-    )
-    .unwrap();
-    assert!(
-        execute(&DeviceCommand::RunnerAttemptBoundaryPreview {
-            input: duplicate_path.path().display().to_string(),
-        })
-        .is_err()
     );
 
-    let trailing_path = tempfile::NamedTempFile::new().unwrap();
     let mut trailing = original;
     trailing.extend_from_slice(b" {}\n");
-    fs::write(trailing_path.path(), trailing).unwrap();
-    assert!(
-        execute(&DeviceCommand::RunnerAttemptBoundaryPreview {
-            input: trailing_path.path().display().to_string(),
-        })
-        .is_err()
-    );
+    assert_preview_rejects_raw(&trailing);
 }
 
 #[test]

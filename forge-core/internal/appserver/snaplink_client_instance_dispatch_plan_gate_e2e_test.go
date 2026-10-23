@@ -24,6 +24,14 @@ import (
 	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
+type dispatchPlanGateCase struct {
+	name       string
+	mode       string
+	instanceID string
+	expectCard bool
+	expectPost bool
+}
+
 func TestSnaplinkAuthenticatedClientInstanceDispatchPlanGateE2EWhenConfigured(t *testing.T) {
 	if os.Getenv("FORGE_CLIENT_INSTANCE_DISPATCH_PLAN_GATE_E2E") != "1" {
 		t.Skip("set FORGE_CLIENT_INSTANCE_DISPATCH_PLAN_GATE_E2E=1 for Flutter Sessions Gate dispatch-plan E2E")
@@ -45,13 +53,7 @@ func TestSnaplinkAuthenticatedClientInstanceDispatchPlanGateE2EWhenConfigured(t 
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	preflight := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-001", "run-001")
-	for _, testCase := range []struct {
-		name       string
-		mode       string
-		instanceID string
-		expectCard bool
-		expectPost bool
-	}{
+	for _, testCase := range []dispatchPlanGateCase{
 		{name: "visible", mode: "visible", instanceID: "client-cli-001", expectCard: true, expectPost: true},
 		{name: "hidden", mode: "hidden", instanceID: "client-web-001", expectCard: false, expectPost: false},
 		{name: "drift", mode: "drift", instanceID: "client-cli-001", expectCard: false, expectPost: false},
@@ -59,69 +61,95 @@ func TestSnaplinkAuthenticatedClientInstanceDispatchPlanGateE2EWhenConfigured(t 
 	} {
 		testCase := testCase
 		t.Run(testCase.name, func(t *testing.T) {
-			sessionView := gateDispatchPlanSessionView(owner, testCase.mode)
-			resourceView := gateDispatchPlanResourceView(owner, testCase.mode)
-			sessionSource := &fixtureClientInstanceSessionViewSource{value: sessionView}
-			resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}
-			backend := gateDispatchPlanConversationBackend()
-			baseRoutes := newAuthenticatedSessionRoutesWithObservationCandidatesBackend(backend, nil)
-			dispatchCandidate := newRunnerDispatchPlanPreviewRoutes()
-			testRoutes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch {
-				case r.URL.EscapedPath() == clientInstanceSessionViewCandidatePath:
-					newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
-						Enabled: true, Source: sessionSource,
-					}).ServeHTTP(w, r)
-				case r.URL.EscapedPath() == clientInstanceResourceViewCandidatePath:
-					newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
-						Enabled: true, Source: resourceSource,
-					}).ServeHTTP(w, r)
-				case strings.HasSuffix(r.URL.EscapedPath(), "/runner-dispatch-plan-preview"):
-					dispatchCandidate.ServeHTTP(w, r)
-				default:
-					baseRoutes.ServeHTTP(w, r)
-				}
-			})
-			requestRecorder := &conversationHTTPRecorder{}
-			server := httptest.NewServer(authenticator.Handler(requestRecorder.wrap(testRoutes)))
-			t.Cleanup(server.Close)
-
-			runForgeConsoleClientInstanceDispatchPlanGateE2E(
-				t, server.URL, token, owner, testCase.instanceID, testCase.expectCard, preflight,
-			)
-			requests := requestRecorder.snapshot()
-			var sessionReads, resourceReads, dispatchPosts []recordedConversationRequest
-			for _, request := range requests {
-				switch {
-				case request.method == http.MethodGet && request.path == clientInstanceSessionViewCandidatePath:
-					sessionReads = append(sessionReads, request)
-				case request.method == http.MethodGet && request.path == clientInstanceResourceViewCandidatePath:
-					resourceReads = append(resourceReads, request)
-				case request.method == http.MethodPost && strings.HasSuffix(request.path, "/runner-dispatch-plan-preview"):
-					dispatchPosts = append(dispatchPosts, request)
-				}
-			}
-			if len(sessionReads) == 0 || len(resourceReads) == 0 {
-				t.Fatalf("Sessions Gate did not read both client-instance projections: %#v", requests)
-			}
-			if testCase.expectPost {
-				if len(dispatchPosts) != 1 {
-					t.Fatalf("visible Sessions Gate dispatch POST count=%d requests=%#v", len(dispatchPosts), requests)
-				}
-				lastSession, lastResource := lastRequestIndex(requests, clientInstanceSessionViewCandidatePath), lastRequestIndex(requests, clientInstanceResourceViewCandidatePath)
-				postIndex := lastRequestIndex(requests, dispatchPosts[0].path)
-				if lastSession < 0 || lastResource < 0 || postIndex < 0 || lastSession > postIndex || lastResource > postIndex {
-					t.Fatalf("dispatch POST did not follow the latest converged pair: %#v", requests)
-				}
-			} else if len(dispatchPosts) != 0 {
-				t.Fatalf("%s declaration escaped the Sessions Gate pair guard: %#v", testCase.mode, requests)
-			}
-			if testCase.expectCard && len(dispatchPosts) != 1 {
-				t.Fatalf("visible Sessions Gate dispatch card had no candidate POST: %#v", requests)
-			}
+			runDispatchPlanGateCase(t, authenticator, token, owner, preflight, testCase)
 		})
 	}
 
+	assertDispatchPlanGateProductionClosed(t, authenticator, token)
+}
+
+func runDispatchPlanGateCase(
+	t *testing.T,
+	authenticator *authn.Authenticator,
+	token string,
+	owner deviceplacement.Owner,
+	preflight deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	testCase dispatchPlanGateCase,
+) {
+	t.Helper()
+	testRoutes := newDispatchPlanGateRoutes(owner, testCase.mode)
+	requestRecorder := &conversationHTTPRecorder{}
+	server := httptest.NewServer(authenticator.Handler(requestRecorder.wrap(testRoutes)))
+	t.Cleanup(server.Close)
+
+	runForgeConsoleClientInstanceDispatchPlanGateE2E(
+		t, server.URL, token, owner, testCase.instanceID, testCase.expectCard, preflight,
+	)
+	requests := requestRecorder.snapshot()
+	assertDispatchPlanGateRequests(t, requests, testCase)
+}
+
+func newDispatchPlanGateRoutes(owner deviceplacement.Owner, mode string) http.Handler {
+	sessionView := gateDispatchPlanSessionView(owner, mode)
+	resourceView := gateDispatchPlanResourceView(owner, mode)
+	sessionSource := &fixtureClientInstanceSessionViewSource{value: sessionView}
+	resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}
+	backend := gateDispatchPlanConversationBackend()
+	baseRoutes := newAuthenticatedSessionRoutesWithObservationCandidatesBackend(backend, nil)
+	dispatchCandidate := newRunnerDispatchPlanPreviewRoutes()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.EscapedPath() == clientInstanceSessionViewCandidatePath:
+			newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
+				Enabled: true, Source: sessionSource,
+			}).ServeHTTP(w, r)
+		case r.URL.EscapedPath() == clientInstanceResourceViewCandidatePath:
+			newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
+				Enabled: true, Source: resourceSource,
+			}).ServeHTTP(w, r)
+		case strings.HasSuffix(r.URL.EscapedPath(), "/runner-dispatch-plan-preview"):
+			dispatchCandidate.ServeHTTP(w, r)
+		default:
+			baseRoutes.ServeHTTP(w, r)
+		}
+	})
+}
+
+func assertDispatchPlanGateRequests(t *testing.T, requests []recordedConversationRequest, testCase dispatchPlanGateCase) {
+	t.Helper()
+	var sessionReads, resourceReads, dispatchPosts []recordedConversationRequest
+	for _, request := range requests {
+		switch {
+		case request.method == http.MethodGet && request.path == clientInstanceSessionViewCandidatePath:
+			sessionReads = append(sessionReads, request)
+		case request.method == http.MethodGet && request.path == clientInstanceResourceViewCandidatePath:
+			resourceReads = append(resourceReads, request)
+		case request.method == http.MethodPost && strings.HasSuffix(request.path, "/runner-dispatch-plan-preview"):
+			dispatchPosts = append(dispatchPosts, request)
+		}
+	}
+	if len(sessionReads) == 0 || len(resourceReads) == 0 {
+		t.Fatalf("Sessions Gate did not read both client-instance projections: %#v", requests)
+	}
+	if testCase.expectPost {
+		if len(dispatchPosts) != 1 {
+			t.Fatalf("visible Sessions Gate dispatch POST count=%d requests=%#v", len(dispatchPosts), requests)
+		}
+		lastSession, lastResource := lastRequestIndex(requests, clientInstanceSessionViewCandidatePath), lastRequestIndex(requests, clientInstanceResourceViewCandidatePath)
+		postIndex := lastRequestIndex(requests, dispatchPosts[0].path)
+		if lastSession < 0 || lastResource < 0 || postIndex < 0 || lastSession > postIndex || lastResource > postIndex {
+			t.Fatalf("dispatch POST did not follow the latest converged pair: %#v", requests)
+		}
+	} else if len(dispatchPosts) != 0 {
+		t.Fatalf("%s declaration escaped the Sessions Gate pair guard: %#v", testCase.mode, requests)
+	}
+	if testCase.expectCard && len(dispatchPosts) != 1 {
+		t.Fatalf("visible Sessions Gate dispatch card had no candidate POST: %#v", requests)
+	}
+}
+
+func assertDispatchPlanGateProductionClosed(t *testing.T, authenticator *authn.Authenticator, token string) {
+	t.Helper()
 	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
 	for _, request := range []struct {
 		method string
@@ -238,26 +266,7 @@ func runForgeConsoleClientInstanceDispatchPlanGateE2E(
 	request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
 ) {
 	t.Helper()
-	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
-	if consoleRoot == "" {
-		workingDirectory, err := os.Getwd()
-		if err != nil {
-			t.Fatal(err)
-		}
-		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
-		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
-	}
-	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
-		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
-	}
-	flutterBinary := os.Getenv("FLUTTER_BIN")
-	if flutterBinary == "" {
-		flutterBinary = "flutter"
-	}
-	flutterExecutable, err := exec.LookPath(flutterBinary)
-	if err != nil {
-		t.Fatalf("Flutter is required for Sessions Gate dispatch-plan E2E: %v", err)
-	}
+	consoleRoot, flutterExecutable := dispatchPlanGateFlutterPaths(t)
 	inputJSON, err := json.Marshal(struct {
 		APIURL      string                                                  `json:"api_url"`
 		AccessToken string                                                  `json:"access_token"`
@@ -281,6 +290,36 @@ func runForgeConsoleClientInstanceDispatchPlanGateE2E(
 	if err := os.Mkdir(flutterHome, 0o700); err != nil {
 		t.Fatalf("create isolated Flutter home: %v", err)
 	}
+	runDispatchPlanGateFlutterTest(t, consoleRoot, flutterExecutable, apiURL, inputPath, flutterHome)
+}
+
+func dispatchPlanGateFlutterPaths(t *testing.T) (string, string) {
+	t.Helper()
+	consoleRoot := os.Getenv("SNAPLINK_CONSOLE_ROOT")
+	if consoleRoot == "" {
+		workingDirectory, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		repoRoot := filepath.Clean(filepath.Join(workingDirectory, "..", "..", ".."))
+		consoleRoot = filepath.Join(filepath.Dir(repoRoot), "workspace", "demo", "snaplink-console")
+	}
+	if _, err := os.Stat(filepath.Join(consoleRoot, "pubspec.yaml")); err != nil {
+		t.Fatalf("SNAPLINK_CONSOLE_ROOT must name the Flutter Console repository: %v", err)
+	}
+	flutterBinary := os.Getenv("FLUTTER_BIN")
+	if flutterBinary == "" {
+		flutterBinary = "flutter"
+	}
+	flutterExecutable, err := exec.LookPath(flutterBinary)
+	if err != nil {
+		t.Fatalf("Flutter is required for Sessions Gate dispatch-plan E2E: %v", err)
+	}
+	return consoleRoot, flutterExecutable
+}
+
+func runDispatchPlanGateFlutterTest(t *testing.T, consoleRoot, flutterExecutable, apiURL, inputPath, flutterHome string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, flutterExecutable,
