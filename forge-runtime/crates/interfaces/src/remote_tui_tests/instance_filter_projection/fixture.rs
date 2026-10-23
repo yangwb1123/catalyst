@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use serde_json::json;
 
 use super::super::super::{

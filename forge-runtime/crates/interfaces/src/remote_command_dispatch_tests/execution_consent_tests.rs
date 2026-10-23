@@ -80,7 +80,7 @@ async fn hidden_instance_execution_consent_preview_is_rejected_before_candidate_
 #[tokio::test]
 async fn drifted_instance_execution_consent_preview_is_rejected_before_candidate_get() {
     let mut drifted_resource = resource_view();
-    drifted_resource["instances"][4]["observed_at_ms"] = json!(200501);
+    drifted_resource["instances"][4]["observed_at_ms"] = json!(200_501);
     let (client, server) = spawn_mock_server(vec![
         ExpectedRequest {
             request_prefix: "GET /api/v1/client-instances/session-view ",

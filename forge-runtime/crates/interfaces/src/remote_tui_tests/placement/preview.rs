@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 #[tokio::test]
@@ -19,7 +20,7 @@ async fn remote_tui_placement_preview_posts_file_and_renders_unverified_authorit
             &json!({
                 "schema_version": "forge.device-placement-dry-run-result/v1",
                 "evaluation_mode": "offline_static_only",
-                "evaluated_at_ms": 1800000000000_i64,
+                "evaluated_at_ms": 1_800_000_000_000_i64,
                 "owner_declaration": {"issuer": "https://id.example", "subject": "user-a", "tenant_id": "tenant-a"},
                 "owner_declaration_unverified": true,
                 "device_attributes_unverified": true,
@@ -91,7 +92,7 @@ fn serve_registry_preview(listener: TcpListener) {
             "evaluation_mode": "offline_static_only",
             "source_schema_version": "forge.device-inventory-observation/v2",
             "evaluation_owner": {"issuer":"https://id.example","subject":"user-a","tenant_id":"tenant-a"},
-            "evaluated_at_ms": 1800000000000_i64,
+            "evaluated_at_ms": 1_800_000_000_000_i64,
             "notice": "Every owner, state, timestamp, resource, GPU, reservation, residency, trust, sandbox, and concurrency value is an unverified caller declaration. This read-only comparison selects no target and grants no execution authority.",
             "decisions": [], "eligible_candidate_count": 0,
             "selected_device_id": null, "selected_instance_id": null,
@@ -125,7 +126,7 @@ async fn remote_tui_scheduler_selection_preview_posts_bound_request_and_renders_
                 "evaluation_mode": "pure_scheduler_selection_preview",
                 "owner": {"issuer":"https://id.example","subject":"user-a","tenant_id":"tenant-a"},
                 "conversation_id": "conversation-1", "run_id": "run-1", "attempt_id": "attempt-1",
-                "evaluated_at_ms": 1800000000000_i64,
+                "evaluated_at_ms": 1_800_000_000_000_i64,
                 "candidate_count": 1, "eligible_candidate_count": 0,
                 "selection_available": false, "selection_reason": "no_eligible_candidate",
                 "selected_device_id": null, "selected_instance_id": null, "preview_only": true,

@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 #[tokio::test]
@@ -96,7 +97,7 @@ async fn remote_tui_inventory_convergence_reconciles_revoked_instance_selection(
         "has_more": false
     });
     let server = thread::spawn(move || {
-        serve_revoked_selection(listener, inventory, resource, revoked_resource, page)
+        serve_revoked_selection(listener, inventory, resource, revoked_resource, page);
     });
 
     let client = test_client(address);

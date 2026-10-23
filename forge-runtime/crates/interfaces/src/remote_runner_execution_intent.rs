@@ -156,6 +156,43 @@ fn invalid_response() -> RemoteError {
     RemoteError("Forge API returned an invalid Runner execution-intent preview".into())
 }
 
+fn render_identity(
+    object: &serde_json::Map<String, Value>,
+    writer: &mut impl Write,
+) -> io::Result<()> {
+    writeln!(
+        writer,
+        "owner={} conversation={} prompt={} run={} attempt={} command={} target={}",
+        object
+            .get("owner")
+            .and_then(|owner| owner.get("subject"))
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        object
+            .get("conversation_id")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        object
+            .get("prompt_id")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        object.get("run_id").and_then(Value::as_str).unwrap_or(""),
+        object
+            .get("attempt_id")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        object
+            .get("command_id")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        object
+            .get("target_id")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
@@ -203,41 +240,4 @@ mod tests {
         assert!(!output.contains("fence-001"));
         assert!(!output.contains("forge-task"));
     }
-}
-
-fn render_identity(
-    object: &serde_json::Map<String, Value>,
-    writer: &mut impl Write,
-) -> io::Result<()> {
-    writeln!(
-        writer,
-        "owner={} conversation={} prompt={} run={} attempt={} command={} target={}",
-        object
-            .get("owner")
-            .and_then(|owner| owner.get("subject"))
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-        object
-            .get("conversation_id")
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-        object
-            .get("prompt_id")
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-        object.get("run_id").and_then(Value::as_str).unwrap_or(""),
-        object
-            .get("attempt_id")
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-        object
-            .get("command_id")
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-        object
-            .get("target_id")
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-    )?;
-    Ok(())
 }

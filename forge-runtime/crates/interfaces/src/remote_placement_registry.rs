@@ -332,84 +332,6 @@ fn read_bounded_input(input: &str) -> Result<Vec<u8>, RemoteError> {
     Ok(bytes)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn request() -> Value {
-        json!({
-            "requirements": {
-                "os": "linux", "architecture": "amd64", "min_cpu_cores": 1,
-                "min_memory_bytes": 1, "min_storage_bytes": 1, "runtime": "oci",
-                "gpu": {"required": false, "min_memory_bytes": 0, "runtime": ""},
-                "data_residency_zones": ["us-west"], "minimum_trust_zone": "standard",
-                "sandbox_floor": "container", "concurrency_slots": 1
-            }
-        })
-    }
-
-    fn response() -> Value {
-        json!({
-            "schema_version": SCHEMA_VERSION,
-            "evaluation_mode": EVALUATION_MODE,
-            "source_schema_version": SOURCE_SCHEMA_VERSION,
-            "evaluation_owner": {"issuer":"https://id.example","subject":"user-a","tenant_id":"tenant-a"},
-            "evaluated_at_ms": 1800000000000_u64,
-            "notice": NOTICE,
-            "decisions": [{
-                "revision": 1, "generation": 1, "heartbeat_sequence": 1,
-                "device_id": "device-a", "instance_id": "runner-a", "reservation_state": "none",
-                "gpu_count": 0, "available_gpu_memory_bytes": 0,
-                "matches_requirements": true, "exclusion_reasons": [],
-                "owner_declaration_unverified": true, "device_attributes_unverified": true
-            }],
-            "eligible_candidate_count": 1,
-            "selected_device_id": null, "selected_instance_id": null,
-            "authority": Authority::default()
-        })
-    }
-
-    #[test]
-    fn request_requires_exact_requirements_shape() {
-        validate_request(&request()).unwrap();
-        let mut unknown = request();
-        unknown["unexpected"] = json!(true);
-        assert!(validate_request(&unknown).is_err());
-        let mut owner = request();
-        owner["owner"] = json!({"issuer":"https://id.example"});
-        assert!(validate_request(&owner).is_err());
-    }
-
-    #[test]
-    fn response_binds_v2_owner_time_decisions_and_authority() {
-        let result = validate_response(&response()).unwrap();
-        assert_eq!(result.evaluated_at_ms, 1800000000000);
-        let mut foreign = response();
-        foreign["evaluation_owner"]["subject"] = json!("other-user");
-        assert!(validate_response(&foreign).is_ok());
-
-        let mut authority = response();
-        authority["authority"]["placement_selected"] = json!(true);
-        assert!(validate_response(&authority).is_err());
-
-        let mut order = response();
-        order["decisions"][0]["exclusion_reasons"] = json!(["z", "a"]);
-        order["decisions"][0]["matches_requirements"] = json!(false);
-        assert!(validate_response(&order).is_err());
-    }
-
-    #[test]
-    fn response_rejects_selected_target_or_count_drift() {
-        let mut selected = response();
-        selected["selected_device_id"] = json!("device-a");
-        assert!(validate_response(&selected).is_err());
-        let mut count = response();
-        count["eligible_candidate_count"] = json!(0);
-        assert!(validate_response(&count).is_err());
-    }
-}
-
 fn validate_decisions(result: &PreviewResult) -> Result<(), RemoteError> {
     let mut previous: Option<(&str, &str)> = None;
     let mut devices = HashSet::with_capacity(result.decisions.len());
@@ -452,4 +374,82 @@ fn validate_decisions(result: &PreviewResult) -> Result<(), RemoteError> {
         return Err(invalid_response());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn request() -> Value {
+        json!({
+            "requirements": {
+                "os": "linux", "architecture": "amd64", "min_cpu_cores": 1,
+                "min_memory_bytes": 1, "min_storage_bytes": 1, "runtime": "oci",
+                "gpu": {"required": false, "min_memory_bytes": 0, "runtime": ""},
+                "data_residency_zones": ["us-west"], "minimum_trust_zone": "standard",
+                "sandbox_floor": "container", "concurrency_slots": 1
+            }
+        })
+    }
+
+    fn response() -> Value {
+        json!({
+            "schema_version": SCHEMA_VERSION,
+            "evaluation_mode": EVALUATION_MODE,
+            "source_schema_version": SOURCE_SCHEMA_VERSION,
+            "evaluation_owner": {"issuer":"https://id.example","subject":"user-a","tenant_id":"tenant-a"},
+            "evaluated_at_ms": 1_800_000_000_000_u64,
+            "notice": NOTICE,
+            "decisions": [{
+                "revision": 1, "generation": 1, "heartbeat_sequence": 1,
+                "device_id": "device-a", "instance_id": "runner-a", "reservation_state": "none",
+                "gpu_count": 0, "available_gpu_memory_bytes": 0,
+                "matches_requirements": true, "exclusion_reasons": [],
+                "owner_declaration_unverified": true, "device_attributes_unverified": true
+            }],
+            "eligible_candidate_count": 1,
+            "selected_device_id": null, "selected_instance_id": null,
+            "authority": Authority::default()
+        })
+    }
+
+    #[test]
+    fn request_requires_exact_requirements_shape() {
+        validate_request(&request()).unwrap();
+        let mut unknown = request();
+        unknown["unexpected"] = json!(true);
+        assert!(validate_request(&unknown).is_err());
+        let mut owner = request();
+        owner["owner"] = json!({"issuer":"https://id.example"});
+        assert!(validate_request(&owner).is_err());
+    }
+
+    #[test]
+    fn response_binds_v2_owner_time_decisions_and_authority() {
+        let result = validate_response(&response()).unwrap();
+        assert_eq!(result.evaluated_at_ms, 1_800_000_000_000);
+        let mut foreign = response();
+        foreign["evaluation_owner"]["subject"] = json!("other-user");
+        assert!(validate_response(&foreign).is_ok());
+
+        let mut authority = response();
+        authority["authority"]["placement_selected"] = json!(true);
+        assert!(validate_response(&authority).is_err());
+
+        let mut order = response();
+        order["decisions"][0]["exclusion_reasons"] = json!(["z", "a"]);
+        order["decisions"][0]["matches_requirements"] = json!(false);
+        assert!(validate_response(&order).is_err());
+    }
+
+    #[test]
+    fn response_rejects_selected_target_or_count_drift() {
+        let mut selected = response();
+        selected["selected_device_id"] = json!("device-a");
+        assert!(validate_response(&selected).is_err());
+        let mut count = response();
+        count["eligible_candidate_count"] = json!(0);
+        assert!(validate_response(&count).is_err());
+    }
 }

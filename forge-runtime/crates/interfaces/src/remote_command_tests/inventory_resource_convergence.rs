@@ -75,7 +75,7 @@ async fn converged_inventory_resource_read_rejects_canonical_counter_drift() {
 async fn converged_inventory_resource_read_rejects_observation_time_drift() {
     let fixture = inventory_resource_convergence();
     let mut resource = fixture["resource_view"].clone();
-    resource["devices"][0]["observed_at_ms"] = Value::from(150001_u64);
+    resource["devices"][0]["observed_at_ms"] = Value::from(150_001_u64);
     let (client, server) = spawn_mock_server(vec![
         ExpectedRequest {
             request_prefix: "GET /api/v1/devices/observations/v2 ",

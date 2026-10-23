@@ -109,7 +109,7 @@ async fn drifted_instance_scheduler_selection_preview_is_rejected_before_candida
     serde_json::to_writer(input.as_file(), &scheduler_selection_request())
         .expect("write scheduler input");
     let mut drifted_resource = resource_view();
-    drifted_resource["instances"][4]["observed_at_ms"] = json!(200501);
+    drifted_resource["instances"][4]["observed_at_ms"] = json!(200_501);
     let (client, server) = spawn_mock_server(vec![
         ExpectedRequest {
             request_prefix: "GET /api/v1/client-instances/session-view ",

@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 #[tokio::test]
@@ -55,7 +56,7 @@ fn serve_declared_conversation(listener: TcpListener, session_response: Value) {
             "evaluation_mode": "pure_scheduler_selection_preview",
             "owner": {"issuer":"https://id.example","subject":"user-a","tenant_id":"tenant-a"},
             "conversation_id": "conversation-1", "run_id": "run-1", "attempt_id": "attempt-1",
-            "evaluated_at_ms": 1800000000000_i64,
+            "evaluated_at_ms": 1_800_000_000_000_i64,
             "candidate_count": 1, "eligible_candidate_count": 0,
             "selection_available": false, "selection_reason": "no_eligible_candidate",
             "selected_device_id": null, "selected_instance_id": null, "preview_only": true,
@@ -88,7 +89,7 @@ async fn remote_tui_scheduler_selection_preview_rechecks_visibility_after_refres
     revoked_resource["instances"][0]["session_ids"] = json!(["conversation-002"]);
 
     let server = thread::spawn(move || {
-        serve_refreshed_visibility(listener, session, inventory, resource, revoked_resource)
+        serve_refreshed_visibility(listener, session, inventory, resource, revoked_resource);
     });
     let input = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(

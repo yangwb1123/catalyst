@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 #[tokio::test]
@@ -86,7 +87,7 @@ async fn remote_tui_show_converged_rejects_drift_without_committing_a_partial_pa
         "../../../../../../docs/contracts/fixtures/forge-client-instance-resource-view-v1.json"
     ))
     .unwrap();
-    resource_response["instances"][0]["observed_at_ms"] = json!(200501);
+    resource_response["instances"][0]["observed_at_ms"] = json!(200_501);
     let server =
         thread::spawn(move || serve_drifted_pair(listener, session_response, resource_response));
 
@@ -152,7 +153,7 @@ async fn remote_tui_show_converged_clears_the_pair_after_authorization_failure()
     ))
     .unwrap();
     let server = thread::spawn(move || {
-        serve_unauthorized_pair(listener, session_response, resource_response)
+        serve_unauthorized_pair(listener, session_response, resource_response);
     });
 
     let client = test_client(address);

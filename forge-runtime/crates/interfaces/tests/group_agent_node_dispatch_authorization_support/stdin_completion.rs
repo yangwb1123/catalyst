@@ -38,8 +38,12 @@ mod tests {
 
     #[test]
     fn successful_exit_cannot_hide_incomplete_input() {
+        // A non-reading child can never accept a buffer larger than the pipe
+        // capacity, so this write MUST fail regardless of scheduling: relying on
+        // a short write racing the fixture's close made the test load-flaky.
         let child = closed_stdin_child("0");
-        assert!(catch_unwind(AssertUnwindSafe(|| finish(child, b"unread input"))).is_err());
+        let unread = vec![b'x'; 1 << 20];
+        assert!(catch_unwind(AssertUnwindSafe(|| finish(child, &unread))).is_err());
     }
 
     fn closed_stdin_child(status: &str) -> Child {

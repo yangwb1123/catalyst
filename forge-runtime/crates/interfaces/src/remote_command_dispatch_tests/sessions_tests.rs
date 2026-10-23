@@ -61,7 +61,7 @@ async fn hidden_instance_session_detail_is_rejected_before_conversation_request(
 #[tokio::test]
 async fn online_instance_session_detail_rejects_resource_drift_before_private_read() {
     let mut drifted_resource = resource_view();
-    drifted_resource["instances"][4]["observed_at_ms"] = json!(200501);
+    drifted_resource["instances"][4]["observed_at_ms"] = json!(200_501);
     let (client, server) = spawn_mock_server(vec![
         ExpectedRequest {
             request_prefix: "GET /api/v1/client-instances/session-view ",
@@ -193,7 +193,7 @@ async fn visible_instance_session_create_reads_converged_pair_before_owner_post(
 #[tokio::test]
 async fn drifted_instance_session_create_is_rejected_before_owner_post() {
     let mut drifted_resource = resource_view();
-    drifted_resource["instances"][4]["observed_at_ms"] = json!(200501);
+    drifted_resource["instances"][4]["observed_at_ms"] = json!(200_501);
     let (client, server) = spawn_mock_server(vec![
         ExpectedRequest {
             request_prefix: "GET /api/v1/client-instances/session-view ",

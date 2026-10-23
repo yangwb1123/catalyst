@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 #[test]
@@ -225,7 +226,7 @@ fn owner_run_rpc_rejects_unknown_fields_mismatched_cursors_and_unbounded_inputs_
         ),
         (
             "owned_run_page",
-            json!({"owner":owner, "conversation_id":"c1", "limit":1, "before_created_at_ms":9007199254740992u64, "before_run_id":"r1"}),
+            json!({"owner":owner, "conversation_id":"c1", "limit":1, "before_created_at_ms":9_007_199_254_740_992_u64, "before_run_id":"r1"}),
             "invalid_owned_run_request",
         ),
         (
@@ -255,7 +256,7 @@ fn owner_run_rpc_rejects_unknown_fields_mismatched_cursors_and_unbounded_inputs_
         ),
         (
             "owned_run_timeline_page",
-            json!({"owner":owner, "conversation_id":"c1", "run_id":"r1", "after_sequence":9007199254740992u64, "limit":1}),
+            json!({"owner":owner, "conversation_id":"c1", "run_id":"r1", "after_sequence":9_007_199_254_740_992_u64, "limit":1}),
             "invalid_owned_run_request",
         ),
         (

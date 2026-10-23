@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 fn placement_request() -> Value {
@@ -17,7 +18,7 @@ fn placement_request() -> Value {
             "device_id": "device-1",
             "owner": {"issuer": "https://id.example", "subject": "user-a", "tenant_id": "tenant-a"},
             "approval_state": "approved", "cordon_state": "clear", "liveness": "online",
-            "snapshot_observed_at_ms": 1799999999000_i64, "lease_expires_at_ms": 1800000060000_i64,
+            "snapshot_observed_at_ms": 1_799_999_999_000_i64, "lease_expires_at_ms": 1_800_000_060_000_i64,
             "os": "linux", "architecture": "amd64", "available_cpu_cores": 2,
             "available_memory_bytes": 4096, "available_storage_bytes": 4096,
             "runtimes": ["oci"], "gpu": {"present": false, "memory_bytes": 0, "runtime": ""},
@@ -66,7 +67,7 @@ fn registry_placement_response() -> Value {
         "evaluation_mode": "offline_static_only",
         "source_schema_version": "forge.device-inventory-observation/v2",
         "evaluation_owner": {"issuer":"https://id.example","subject":"user-a","tenant_id":"tenant-a"},
-        "evaluated_at_ms": 1800000000000_i64,
+        "evaluated_at_ms": 1_800_000_000_000_i64,
         "notice": "Every owner, state, timestamp, resource, GPU, reservation, residency, trust, sandbox, and concurrency value is an unverified caller declaration. This read-only comparison selects no target and grants no execution authority.",
         "decisions": [{
             "revision": 1, "generation": 1, "heartbeat_sequence": 1,
@@ -113,8 +114,8 @@ fn scheduler_selection_lease_response() -> Value {
         "inventory_revision": 7, "generation": 3, "heartbeat_sequence": 12,
         "grant": {
             "v": 1, "attempt_id": "attempt-1", "target_id": "runner-a", "epoch": 1,
-            "fencing_token": "fence-token-a", "issued_at_ms": 1800000000000_i64,
-            "expires_at_ms": 1800000030000_i64
+            "fencing_token": "fence-token-a", "issued_at_ms": 1_800_000_000_000_i64,
+            "expires_at_ms": 1_800_000_030_000_i64
         },
         "replayed": false,
         "authority": {
@@ -154,7 +155,7 @@ fn scheduler_selection_lease_release_response() -> Value {
         "owner": {"issuer":"https://id.example","subject":"user-a","tenant_id":"tenant-a"},
         "conversation_id": "conversation-1", "run_id": "run-1", "attempt_id": "attempt-1",
         "device_id": "device-a", "instance_id": "runner-a", "epoch": 2,
-        "released_at_ms": 1800000000100_i64, "replayed": false,
+        "released_at_ms": 1_800_000_000_100_i64, "replayed": false,
         "authority": {
             "placement_selected": false, "reservation_created": false, "lease_issued": false,
             "execution_authorized": false, "dispatch_performed": false, "audit_published": false

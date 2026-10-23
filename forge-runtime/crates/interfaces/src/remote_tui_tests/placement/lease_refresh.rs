@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 #[tokio::test]
@@ -71,7 +72,7 @@ async fn remote_tui_scheduler_selection_lease_renewal_drift_blocks_post() {
     let server_inventory = inventory.clone();
     let server_drifted_resource = drifted_resource;
     let server = thread::spawn(move || {
-        serve_renewal_drift(listener, server_inventory, server_drifted_resource)
+        serve_renewal_drift(listener, server_inventory, server_drifted_resource);
     });
 
     let input = tempfile::NamedTempFile::new().unwrap();

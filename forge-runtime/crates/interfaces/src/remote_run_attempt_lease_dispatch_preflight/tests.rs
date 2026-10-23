@@ -14,9 +14,9 @@ pub(super) fn request() -> Value {
     let intent = request_intent(&owner);
     let placement = json!({
         "schema_version":"forge.device-placement-dry-run/v1",
-        "evaluated_at_ms":200500,
+        "evaluated_at_ms":200_500,
         "owner":owner,
-        "max_snapshot_age_ms":86400000,
+        "max_snapshot_age_ms":86_400_000,
         "requirements": {
             "os":"linux","architecture":"x86_64","min_cpu_cores":1,
             "min_memory_bytes":1024,"min_storage_bytes":1024,"runtime":"forge",
@@ -27,14 +27,14 @@ pub(super) fn request() -> Value {
         "devices":[
             {
                 "device_id":"runner-1","owner":owner,"approval_state":"approved","cordon_state":"clear","liveness":"online",
-                "snapshot_observed_at_ms":200000,"lease_expires_at_ms":201000,"os":"linux","architecture":"x86_64",
+                "snapshot_observed_at_ms":200_000,"lease_expires_at_ms":201_000,"os":"linux","architecture":"x86_64",
                 "available_cpu_cores":4,"available_memory_bytes":4096,"available_storage_bytes":4096,"runtimes":["forge"],
                 "gpu":{"present":false,"memory_bytes":0,"runtime":""},"data_residency_zones":["us"],"trust_zone":"standard",
                 "sandbox_levels":["process"],"concurrency_limit":2,"active_concurrency":0
             },
             {
                 "device_id":"runner-2","owner":owner,"approval_state":"approved","cordon_state":"clear","liveness":"online",
-                "snapshot_observed_at_ms":200000,"lease_expires_at_ms":201000,"os":"linux","architecture":"x86_64",
+                "snapshot_observed_at_ms":200_000,"lease_expires_at_ms":201_000,"os":"linux","architecture":"x86_64",
                 "available_cpu_cores":4,"available_memory_bytes":4096,"available_storage_bytes":4096,"runtimes":["forge"],
                 "gpu":{"present":false,"memory_bytes":0,"runtime":""},"data_residency_zones":["us"],"trust_zone":"standard",
                 "sandbox_levels":["process"],"concurrency_limit":2,"active_concurrency":0
@@ -45,7 +45,7 @@ pub(super) fn request() -> Value {
         "owner":owner,"conversation_id":"conversation-001","run_id":"run-001","run_status":"nonterminal",
         "dispatch_plan":{
             "attempt_state":"accepted","placement_request":placement,"runner_execution_intent":intent,
-            "lease":{"v":1,"attempt_id":"attempt-001","target_id":"runner-1","epoch":1,"fencing_token":"fence-001","issued_at_ms":199500,"expires_at_ms":205500}
+            "lease":{"v":1,"attempt_id":"attempt-001","target_id":"runner-1","epoch":1,"fencing_token":"fence-001","issued_at_ms":199_500,"expires_at_ms":205_500}
         }
     })
 }

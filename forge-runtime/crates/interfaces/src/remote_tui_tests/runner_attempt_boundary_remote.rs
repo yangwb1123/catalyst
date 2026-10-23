@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default)] // test fixtures: ergonomics lints are noise here
 use std::{
     fs,
     io::{Cursor, ErrorKind},

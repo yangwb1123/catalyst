@@ -47,14 +47,14 @@ mod tests {
 
     #[test]
     fn matching_instance_images_converge() {
-        let (session, resource) = pair(200500);
+        let (session, resource) = pair(200_500);
         assert!(observations_converged(&session, &resource));
     }
 
     #[test]
     fn different_observation_times_fail_closed() {
-        let (session, mut resource) = pair(200500);
-        resource["instances"][0]["observed_at_ms"] = json!(200501);
+        let (session, mut resource) = pair(200_500);
+        resource["instances"][0]["observed_at_ms"] = json!(200_501);
         assert!(!observations_converged(&session, &resource));
     }
 }

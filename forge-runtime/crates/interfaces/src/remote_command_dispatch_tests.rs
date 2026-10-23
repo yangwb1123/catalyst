@@ -176,7 +176,7 @@ fn scheduler_selection_response() -> Value {
         "conversation_id": "conversation-001",
         "run_id": "run-001",
         "attempt_id": "attempt-001",
-        "evaluated_at_ms": 1800000000000_i64,
+        "evaluated_at_ms": 1_800_000_000_000_i64,
         "candidate_count": 1,
         "eligible_candidate_count": 0,
         "selection_available": false,
@@ -267,7 +267,7 @@ fn scheduler_lease_release_response() -> Value {
         "device_id": "device-a",
         "instance_id": "runner-a",
         "epoch": 2,
-        "released_at_ms": 1800000040000_u64,
+        "released_at_ms": 1_800_000_040_000_u64,
         "replayed": false,
         "authority": {
             "placement_selected": false,

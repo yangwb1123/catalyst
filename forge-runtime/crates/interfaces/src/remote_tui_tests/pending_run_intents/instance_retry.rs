@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 #[tokio::test]
@@ -127,7 +128,7 @@ async fn explicit_instance_pending_run_intent_retry_keeps_pending_on_inventory_r
     let server_inventory = inventory_observation.clone();
     let server_drifted_resource = drifted_resource.clone();
     let server = thread::spawn(move || {
-        serve_retry_drift(listener, server_inventory, server_drifted_resource)
+        serve_retry_drift(listener, server_inventory, server_drifted_resource);
     });
 
     let client = test_client(address);

@@ -119,8 +119,8 @@ fn scheduler_lease_response(conversation_id: &str, epoch: u64, fencing_token: &s
         "inventory_revision": 3, "generation": 2, "heartbeat_sequence": 4,
         "grant": {
             "v": 1, "attempt_id": "attempt-1", "target_id": "runner-a", "epoch": epoch,
-            "fencing_token": fencing_token, "issued_at_ms": 1800000000000_i64,
-            "expires_at_ms": 1800000030000_i64
+            "fencing_token": fencing_token, "issued_at_ms": 1_800_000_000_000_i64,
+            "expires_at_ms": 1_800_000_030_000_i64
         },
         "replayed": false,
         "authority": {

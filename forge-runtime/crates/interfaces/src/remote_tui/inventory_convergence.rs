@@ -138,8 +138,8 @@ mod tests {
                     "cordon_state": "clear",
                     "reservation_state": "none",
                     "liveness": "online",
-                    "snapshot_observed_at_ms": 150000,
-                    "lease_expires_at_ms": 210000,
+                    "snapshot_observed_at_ms": 150_000,
+                    "lease_expires_at_ms": 210_000,
                     "os": "linux",
                     "architecture": "amd64",
                     "available_cpu_cores": 8,
@@ -166,7 +166,7 @@ mod tests {
                 "revision": revision,
                 "generation": generation,
                 "heartbeat_sequence": heartbeat,
-                "observed_at_ms": 150000,
+                "observed_at_ms": 150_000,
                 "owner": {
                     "issuer": "https://id.example",
                     "subject": "user-1",
@@ -210,7 +210,7 @@ mod tests {
     #[test]
     fn mismatched_observation_time_fails_closed() {
         let (v2, mut resource) = pair(2, 1, 2);
-        resource["devices"][0]["observed_at_ms"] = json!(150001);
+        resource["devices"][0]["observed_at_ms"] = json!(150_001);
         assert!(!observations_converged(&v2, &resource));
     }
 

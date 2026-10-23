@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 #[tokio::test]
@@ -118,7 +119,7 @@ async fn remote_tui_retains_previous_pair_until_inventory_resource_refresh_conve
             inventory_revision_two,
             resource_revision_three,
             inventory_revision_three,
-        )
+        );
     });
 
     let client = test_client(address);

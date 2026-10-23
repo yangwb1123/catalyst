@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 #[tokio::test]
@@ -44,8 +45,8 @@ fn serve_lease_claim(listener: TcpListener) {
             "inventory_revision": 7, "generation": 3, "heartbeat_sequence": 12,
             "grant": {
                 "v": 1, "attempt_id": "attempt-1", "target_id": "runner-a", "epoch": 1,
-                "fencing_token": "fence-token-a", "issued_at_ms": 1800000000000_i64,
-                "expires_at_ms": 1800000030000_i64
+                "fencing_token": "fence-token-a", "issued_at_ms": 1_800_000_000_000_i64,
+                "expires_at_ms": 1_800_000_030_000_i64
             },
             "replayed": false,
             "authority": {
@@ -100,8 +101,8 @@ fn serve_lease_renewal(listener: TcpListener) {
             "inventory_revision": 7, "generation": 3, "heartbeat_sequence": 12,
             "grant": {
                 "v": 1, "attempt_id": "attempt-1", "target_id": "runner-a", "epoch": 2,
-                "fencing_token": "fence-token-b", "issued_at_ms": 1800000000000_i64,
-                "expires_at_ms": 1800000030000_i64
+                "fencing_token": "fence-token-b", "issued_at_ms": 1_800_000_000_000_i64,
+                "expires_at_ms": 1_800_000_030_000_i64
             },
             "replayed": false,
             "authority": {
@@ -133,7 +134,7 @@ async fn remote_tui_scheduler_selection_lease_release_posts_once_and_withholds_f
                 "owner": {"issuer":"https://id.example","subject":"user-a","tenant_id":"tenant-a"},
                 "conversation_id": "conversation-1", "run_id": "run-1", "attempt_id": "attempt-1",
                 "device_id": "device-a", "instance_id": "runner-a", "epoch": 2,
-                "released_at_ms": 1800000000100_i64, "replayed": false,
+                "released_at_ms": 1_800_000_000_100_i64, "replayed": false,
                 "authority": {
                     "placement_selected": false, "reservation_created": false, "lease_issued": false,
                     "execution_authorized": false, "dispatch_performed": false, "audit_published": false

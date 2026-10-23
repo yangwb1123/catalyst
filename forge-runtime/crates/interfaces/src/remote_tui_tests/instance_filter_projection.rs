@@ -321,7 +321,7 @@ async fn remote_tui_create_blocks_owner_post_when_pair_drifted() {
             "../../../../../docs/contracts/fixtures/forge-client-instance-resource-view-v1.json"
         ))
         .unwrap();
-        resource_view["instances"][0]["observed_at_ms"] = json!(200501);
+        resource_view["instances"][0]["observed_at_ms"] = json!(200_501);
 
         let (mut session, request, _, body) = accept_request(&listener);
         assert!(request.starts_with("GET /api/v1/client-instances/session-view "));

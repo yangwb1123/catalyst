@@ -276,7 +276,7 @@ fn invalid_prompt_pages_fail_before_database_open_and_missing_conversations_are_
             "invalid_request",
         ),
         (
-            json!({"conversation_id":"c1","limit":1,"before":{"created_at_ms":9007199254740992u64,"prompt_id":"p1"}}),
+            json!({"conversation_id":"c1","limit":1,"before":{"created_at_ms":9_007_199_254_740_992_u64,"prompt_id":"p1"}}),
             "invalid_prompt_request",
         ),
     ] {

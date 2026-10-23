@@ -79,7 +79,7 @@ async fn scheduler_selection_lease_release_posts_once_with_explicit_idempotency(
         .await
         .unwrap();
     scheduler_lease_release_contract::validate_response(&returned).unwrap();
-    assert_eq!(returned["released_at_ms"], 1800000000100_i64);
+    assert_eq!(returned["released_at_ms"], 1_800_000_000_100_i64);
     assert!(!returned.to_string().contains("fence-token-b"));
     server.join().unwrap();
 

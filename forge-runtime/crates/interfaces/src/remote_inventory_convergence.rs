@@ -47,46 +47,6 @@ pub(crate) fn validate(inventory: &Value, resource_view: &Value) -> Result<(), R
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use serde_json::Value;
-
-    use super::validate;
-
-    fn inventory() -> Value {
-        serde_json::from_str::<Value>(include_str!(
-            "../../../../docs/contracts/fixtures/forge-device-inventory-resource-convergence-v1.json"
-        ))
-        .expect("inventory/resource convergence fixture")
-        .get("inventory")
-        .cloned()
-        .expect("inventory fixture member")
-    }
-
-    fn resource_view() -> Value {
-        serde_json::from_str::<Value>(include_str!(
-            "../../../../docs/contracts/fixtures/forge-device-inventory-resource-convergence-v1.json"
-        ))
-        .expect("inventory/resource convergence fixture")
-        .get("resource_view")
-        .cloned()
-        .expect("resource view fixture member")
-    }
-
-    #[test]
-    fn join_rejects_nested_authority_even_when_resource_fields_match() {
-        let mut observation = inventory();
-        observation["execution_authorized"] = Value::Bool(true);
-
-        let error =
-            validate(&observation, &resource_view()).expect_err("authority must fail closed");
-        assert_eq!(
-            error.to_string(),
-            "Forge API returned an invalid v2 device inventory"
-        );
-    }
-}
-
 fn gpu_summary_converged(device: &Value, resource_device: &Value) -> bool {
     let Some(gpus) = device.get("gpus").and_then(Value::as_array) else {
         return false;
@@ -186,4 +146,44 @@ fn validate_declarations(inventory: &Value, resource_view: &Value) -> Result<(),
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::validate;
+
+    fn inventory() -> Value {
+        serde_json::from_str::<Value>(include_str!(
+            "../../../../docs/contracts/fixtures/forge-device-inventory-resource-convergence-v1.json"
+        ))
+        .expect("inventory/resource convergence fixture")
+        .get("inventory")
+        .cloned()
+        .expect("inventory fixture member")
+    }
+
+    fn resource_view() -> Value {
+        serde_json::from_str::<Value>(include_str!(
+            "../../../../docs/contracts/fixtures/forge-device-inventory-resource-convergence-v1.json"
+        ))
+        .expect("inventory/resource convergence fixture")
+        .get("resource_view")
+        .cloned()
+        .expect("resource view fixture member")
+    }
+
+    #[test]
+    fn join_rejects_nested_authority_even_when_resource_fields_match() {
+        let mut observation = inventory();
+        observation["execution_authorized"] = Value::Bool(true);
+
+        let error =
+            validate(&observation, &resource_view()).expect_err("authority must fail closed");
+        assert_eq!(
+            error.to_string(),
+            "Forge API returned an invalid v2 device inventory"
+        );
+    }
 }

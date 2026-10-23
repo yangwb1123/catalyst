@@ -178,39 +178,6 @@ fn parse_stream_id(value: &str) -> Result<u64, RemoteError> {
     Ok(parsed)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::parse_stream_page;
-
-    #[test]
-    fn stream_parser_rejects_duplicate_fields_and_cursor_drift() {
-        let data = r#"{"after_cursor":4,"scanned_through_cursor":5,"has_more":false,"changes":[{"cursor":5,"schema_version":1,"conversation_id":"c-1","entity_id":"p-1","aggregate_version":1,"kind":"prompt_appended","created_at_ms":1}]}"#;
-        let valid = format!("event: conversation_changes\nid: 5\ndata: {data}\n\n");
-        assert!(parse_stream_page(valid.as_bytes(), 4).is_ok());
-        assert!(parse_stream_page(
-            format!("event: conversation_changes\nevent: conversation_changes\nid: 5\ndata: {data}\n\n").as_bytes(),
-            4
-        )
-        .is_err());
-        assert!(
-            parse_stream_page(
-                format!("event: conversation_changes\nid: 4\ndata: {data}\n\n").as_bytes(),
-                4
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn stream_parser_rejects_unsafe_and_noncanonical_ids() {
-        let data = r#"{"after_cursor":0,"scanned_through_cursor":0,"has_more":false,"changes":[]}"#;
-        for id in ["01", "9007199254740992", "x"] {
-            let frame = format!("event: conversation_changes\nid: {id}\ndata: {data}\n\n");
-            assert!(parse_stream_page(frame.as_bytes(), 0).is_err(), "{id}");
-        }
-    }
-}
-
 struct StreamFields<'a> {
     event: Option<&'a str>,
     id: Option<&'a str>,
@@ -276,4 +243,37 @@ fn stream_content_type(response: &Response) -> Option<String> {
                 .trim()
                 .to_ascii_lowercase()
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_stream_page;
+
+    #[test]
+    fn stream_parser_rejects_duplicate_fields_and_cursor_drift() {
+        let data = r#"{"after_cursor":4,"scanned_through_cursor":5,"has_more":false,"changes":[{"cursor":5,"schema_version":1,"conversation_id":"c-1","entity_id":"p-1","aggregate_version":1,"kind":"prompt_appended","created_at_ms":1}]}"#;
+        let valid = format!("event: conversation_changes\nid: 5\ndata: {data}\n\n");
+        assert!(parse_stream_page(valid.as_bytes(), 4).is_ok());
+        assert!(parse_stream_page(
+            format!("event: conversation_changes\nevent: conversation_changes\nid: 5\ndata: {data}\n\n").as_bytes(),
+            4
+        )
+        .is_err());
+        assert!(
+            parse_stream_page(
+                format!("event: conversation_changes\nid: 4\ndata: {data}\n\n").as_bytes(),
+                4
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn stream_parser_rejects_unsafe_and_noncanonical_ids() {
+        let data = r#"{"after_cursor":0,"scanned_through_cursor":0,"has_more":false,"changes":[]}"#;
+        for id in ["01", "9007199254740992", "x"] {
+            let frame = format!("event: conversation_changes\nid: {id}\ndata: {data}\n\n");
+            assert!(parse_stream_page(frame.as_bytes(), 0).is_err(), "{id}");
+        }
+    }
 }

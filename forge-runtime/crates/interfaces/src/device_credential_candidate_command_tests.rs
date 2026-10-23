@@ -51,6 +51,7 @@ fn credential_candidate_preview_reads_the_canonical_file_without_network() {
 
 #[test]
 fn credential_candidate_decoder_rejects_unknown_secret_owner_and_authority_drift() {
+    #[allow(clippy::type_complexity)] // deliberate fixture pattern
     let mutations: [(&str, fn(&mut Value)); 5] = [
         ("unknown", |value: &mut Value| {
             value["unexpected"] = Value::Bool(true);

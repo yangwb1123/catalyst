@@ -50,7 +50,7 @@ fn placement_evaluation_v2_fixture_is_compared_without_selecting() {
     assert_eq!(value["decisions"][0]["gpu_count"], 2);
     assert_eq!(
         value["decisions"][0]["available_gpu_memory_bytes"],
-        17179869184_u64
+        17_179_869_184_u64
     );
     assert_eq!(value["decisions"][0]["matches_requirements"], false);
     assert_eq!(value["authority"]["placement_selected"], false);

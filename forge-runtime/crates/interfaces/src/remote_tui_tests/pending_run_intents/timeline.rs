@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default, clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 #[tokio::test]

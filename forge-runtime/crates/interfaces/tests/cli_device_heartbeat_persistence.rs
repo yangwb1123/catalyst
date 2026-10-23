@@ -96,7 +96,8 @@ fn heartbeat_persistence_preview_supports_bounded_stdin() {
 
 #[test]
 fn heartbeat_persistence_preview_rejects_authority_and_unknown_fields() {
-    for (field, value) in [("dispatch_performed", Value::Bool(true))] {
+    {
+        let (field, value) = ("dispatch_performed", Value::Bool(true));
         let mut mutated: Value = serde_json::from_str(FIXTURE).expect("fixture JSON");
         mutated["authority"][field] = value;
         let file = NamedTempFile::new().expect("temporary authority input");

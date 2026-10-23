@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 #[tokio::test]
@@ -155,7 +156,7 @@ async fn remote_tui_refreshes_selected_instance_before_private_session_reads() {
         }
     }
     let server = thread::spawn(move || {
-        serve_selected_visibility(listener, session_response, revoked_session_response)
+        serve_selected_visibility(listener, session_response, revoked_session_response);
     });
 
     let client = test_client(address);

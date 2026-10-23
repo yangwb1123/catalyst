@@ -299,7 +299,7 @@ mod tests {
             "owner": {"issuer": "https://id.example", "subject": "user-a", "tenant_id": "tenant-a"},
             "conversation_id": "conversation-1", "run_id": "run-1", "attempt_id": "attempt-1",
             "evaluated_at_ms": 1_800_000_000_000_i64,
-            "candidate_count": 1, "eligible_candidate_count": if available {1} else {0},
+            "candidate_count": 1, "eligible_candidate_count": i32::from(available),
             "selection_available": available,
             "selection_reason": if available {"first_sorted_eligible_candidate"} else {"no_eligible_candidate"},
             "selected_device_id": if available {json!("device-a")} else {Value::Null},

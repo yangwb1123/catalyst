@@ -298,7 +298,7 @@ mod tests {
             "owner": {"issuer":"https://id.example","subject":"user-a","tenant_id":"tenant-a"},
             "conversation_id": "conversation-1", "run_id": "run-1", "attempt_id": "attempt-1",
             "device_id": "device-a", "instance_id": "runner-a", "epoch": 1,
-            "released_at_ms": 1800000000100_i64, "replayed": false,
+            "released_at_ms": 1_800_000_000_100_i64, "replayed": false,
             "authority": {
                 "placement_selected": false, "reservation_created": false, "lease_issued": false,
                 "execution_authorized": false, "dispatch_performed": false, "audit_published": false

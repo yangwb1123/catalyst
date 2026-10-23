@@ -17,7 +17,7 @@ async fn placement_preview_posts_the_caller_declaration_once_and_rejects_authori
 
     let request_with_device = json!({
         "schema_version": "forge.device-placement-dry-run/v1",
-        "evaluated_at_ms": 1800000000000_i64,
+        "evaluated_at_ms": 1_800_000_000_000_i64,
         "owner": {"issuer": "https://id.example", "subject": "user-a", "tenant_id": "tenant-a"},
         "max_snapshot_age_ms": 60000,
         "requirements": {
@@ -31,7 +31,7 @@ async fn placement_preview_posts_the_caller_declaration_once_and_rejects_authori
             "device_id": "device-1",
             "owner": {"issuer": "https://id.example", "subject": "user-a", "tenant_id": "tenant-a"},
             "approval_state": "approved", "cordon_state": "clear", "liveness": "online",
-            "snapshot_observed_at_ms": 1799999999000_i64, "lease_expires_at_ms": 1800000060000_i64,
+            "snapshot_observed_at_ms": 1_799_999_999_000_i64, "lease_expires_at_ms": 1_800_000_060_000_i64,
             "os": "linux", "architecture": "amd64", "available_cpu_cores": 2,
             "available_memory_bytes": 4096, "available_storage_bytes": 4096,
             "runtimes": ["oci"], "gpu": {"present": false, "memory_bytes": 0, "runtime": ""},
@@ -56,7 +56,7 @@ async fn placement_preview_rejects_response_binding_drift_at_client_boundary() {
         required_headers: &[],
         body_fields: json!({
             "schema_version": "forge.device-placement-dry-run/v1",
-            "evaluated_at_ms": 1800000000000_i64,
+            "evaluated_at_ms": 1_800_000_000_000_i64,
         }),
         response_status: "200 OK",
         response,
@@ -82,7 +82,7 @@ async fn placement_preview_rejects_authority_drift_at_client_boundary() {
         required_headers: &[],
         body_fields: json!({
             "schema_version": "forge.device-placement-dry-run/v1",
-            "evaluated_at_ms": 1800000000000_i64,
+            "evaluated_at_ms": 1_800_000_000_000_i64,
         }),
         response_status: "200 OK",
         response,
@@ -196,7 +196,7 @@ async fn remote_placement_response_rejects_duplicate_json_keys_before_decode() {
 fn empty_placement_declaration() -> (Value, Value) {
     let request = json!({
         "schema_version": "forge.device-placement-dry-run/v1",
-        "evaluated_at_ms": 1800000000000_i64,
+        "evaluated_at_ms": 1_800_000_000_000_i64,
         "owner": {"issuer": "https://id.example", "subject": "user-a", "tenant_id": "tenant-a"},
         "max_snapshot_age_ms": 60000,
         "requirements": {
@@ -211,7 +211,7 @@ fn empty_placement_declaration() -> (Value, Value) {
     let response = json!({
         "schema_version": "forge.device-placement-dry-run-result/v1",
         "evaluation_mode": "offline_static_only",
-        "evaluated_at_ms": 1800000000000_i64,
+        "evaluated_at_ms": 1_800_000_000_000_i64,
         "owner_declaration": {"issuer": "https://id.example", "subject": "user-a", "tenant_id": "tenant-a"},
         "owner_declaration_unverified": true,
         "device_attributes_unverified": true,

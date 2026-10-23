@@ -38,6 +38,30 @@ pub(crate) fn validate(session_view: &Value, resource_view: &Value) -> Result<()
     Ok(())
 }
 
+pub(crate) fn envelope(session_view: Value, resource_view: Value) -> Value {
+    let mut value = json!({
+        "schema_version": SCHEMA_VERSION,
+        "evaluation_mode": EVALUATION_MODE,
+        "session_view": null,
+        "resource_view": null,
+        "converged": true,
+        "read_only": true,
+        "authority": {
+            "owner_authenticated": false,
+            "session_read_authorized": false,
+            "prompt_write_authorized": false,
+            "device_identity_verified": false,
+            "reservation_created": false,
+            "execution_authorized": false,
+            "dispatch_performed": false,
+            "audit_published": false
+        }
+    });
+    value["session_view"] = session_view;
+    value["resource_view"] = resource_view;
+    value
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::Value;
@@ -70,28 +94,4 @@ mod tests {
             "Forge API returned an invalid client-instance resource view"
         );
     }
-}
-
-pub(crate) fn envelope(session_view: Value, resource_view: Value) -> Value {
-    let mut value = json!({
-        "schema_version": SCHEMA_VERSION,
-        "evaluation_mode": EVALUATION_MODE,
-        "session_view": null,
-        "resource_view": null,
-        "converged": true,
-        "read_only": true,
-        "authority": {
-            "owner_authenticated": false,
-            "session_read_authorized": false,
-            "prompt_write_authorized": false,
-            "device_identity_verified": false,
-            "reservation_created": false,
-            "execution_authorized": false,
-            "dispatch_performed": false,
-            "audit_published": false
-        }
-    });
-    value["session_view"] = session_view;
-    value["resource_view"] = resource_view;
-    value
 }

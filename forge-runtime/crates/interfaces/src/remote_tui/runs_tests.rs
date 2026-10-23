@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use std::{io::Cursor, net::TcpListener, thread};
 
 use serde_json::json;

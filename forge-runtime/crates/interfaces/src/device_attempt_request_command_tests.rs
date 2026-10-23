@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use std::{fs, path::PathBuf};
 
 use serde_json::Value;

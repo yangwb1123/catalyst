@@ -26,7 +26,7 @@ async fn remote_tui_execution_consent_preview_uses_selected_session_and_gets_met
                 "project_id": "project-1",
                 "profile_id": "profile-reviewed-v1",
                 "profile_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-                "maximum_ttl_ms": 2592000000_u64
+                "maximum_ttl_ms": 2_592_000_000_u64
             }),
         );
     });

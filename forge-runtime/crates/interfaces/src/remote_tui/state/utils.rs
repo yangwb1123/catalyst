@@ -32,18 +32,19 @@ fn pending_write_metadata(state: &TuiState) -> Option<PendingWriteMetadata> {
             attempted_at_ms: None,
             last_observed_at_ms: None,
         })
-    } else if let Some(pending) = &state.pending_create {
-        Some(PendingWriteMetadata {
-            operation: "create_conversation".into(),
-            conversation_id: None,
-            expected_version: None,
-            idempotency_key: pending.idempotency_key.clone(),
-            state: "unconfirmed".into(),
-            attempted_at_ms: None,
-            last_observed_at_ms: None,
-        })
     } else {
-        None
+        state
+            .pending_create
+            .as_ref()
+            .map(|pending| PendingWriteMetadata {
+                operation: "create_conversation".into(),
+                conversation_id: None,
+                expected_version: None,
+                idempotency_key: pending.idempotency_key.clone(),
+                state: "unconfirmed".into(),
+                attempted_at_ms: None,
+                last_observed_at_ms: None,
+            })
     }
 }
 

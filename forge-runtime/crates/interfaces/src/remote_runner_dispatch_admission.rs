@@ -237,29 +237,6 @@ fn read_bounded_input(input: &str) -> Result<Vec<u8>, RemoteError> {
     Ok(bytes)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn request() -> Value {
-        json!({
-            "owner": {"issuer":"https://id.example","subject":"user-1","tenant_id":"tenant-1"},
-            "conversation_id":"conversation-1","run_id":"run-1","attempt_id":"attempt-1","attempt_state":"accepted","evaluated_at_ms":300,
-            "command": {"v":1,"command_id":"command-1","lease_proof":{"attempt_id":"attempt-1","target_id":"runner-a","epoch":1,"fencing_token":"token-a"},"idempotency_key":"run-1:attempt-1:command-1","workspace_ref":"workspace-1","argv":["forge-task","--prompt-ref","prompt-1"],"timeout_ms":5000,"max_output_bytes":65536}
-        })
-    }
-
-    #[test]
-    fn request_is_strict_and_response_is_metadata_only() {
-        validate_request(&request()).expect("request");
-        let mut unknown = request();
-        unknown["extra"] = Value::Bool(true);
-        assert!(validate_request(&unknown).is_err());
-        assert!(valid_digest(&"a".repeat(64)));
-    }
-}
-
 pub(super) fn validate_response(
     value: &Value,
     request: &Value,
@@ -418,4 +395,27 @@ fn request_field<T: serde::de::DeserializeOwned>(
 ) -> Result<T, RemoteError> {
     serde_json::from_value(request.get(key).cloned().ok_or_else(invalid_request)?)
         .map_err(|_| invalid_request())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn request() -> Value {
+        json!({
+            "owner": {"issuer":"https://id.example","subject":"user-1","tenant_id":"tenant-1"},
+            "conversation_id":"conversation-1","run_id":"run-1","attempt_id":"attempt-1","attempt_state":"accepted","evaluated_at_ms":300,
+            "command": {"v":1,"command_id":"command-1","lease_proof":{"attempt_id":"attempt-1","target_id":"runner-a","epoch":1,"fencing_token":"token-a"},"idempotency_key":"run-1:attempt-1:command-1","workspace_ref":"workspace-1","argv":["forge-task","--prompt-ref","prompt-1"],"timeout_ms":5000,"max_output_bytes":65536}
+        })
+    }
+
+    #[test]
+    fn request_is_strict_and_response_is_metadata_only() {
+        validate_request(&request()).expect("request");
+        let mut unknown = request();
+        unknown["extra"] = Value::Bool(true);
+        assert!(validate_request(&unknown).is_err());
+        assert!(valid_digest(&"a".repeat(64)));
+    }
 }

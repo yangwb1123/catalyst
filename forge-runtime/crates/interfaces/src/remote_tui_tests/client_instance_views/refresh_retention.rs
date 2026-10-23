@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // test fixtures: ergonomics lints are noise here
 use super::*;
 
 #[tokio::test]
@@ -13,9 +14,9 @@ async fn remote_tui_keeps_the_previous_client_instance_pair_when_the_second_refr
     ))
     .unwrap();
     let mut newer_session = session_response.clone();
-    newer_session["instances"][0]["observed_at_ms"] = json!(200501);
+    newer_session["instances"][0]["observed_at_ms"] = json!(200_501);
     let server = thread::spawn(move || {
-        serve_failed_pair_refresh(listener, session_response, resource_response, newer_session)
+        serve_failed_pair_refresh(listener, session_response, resource_response, newer_session);
     });
 
     let client = test_client(address);
@@ -128,16 +129,16 @@ async fn remote_tui_retains_previous_client_instance_pair_until_refresh_converge
     .unwrap();
     let mut session_refresh = session_response.clone();
     for instance in session_refresh["instances"].as_array_mut().unwrap() {
-        instance["observed_at_ms"] = json!(200501);
+        instance["observed_at_ms"] = json!(200_501);
     }
     let mut resource_refresh = resource_response.clone();
     for instance in resource_refresh["instances"].as_array_mut().unwrap() {
-        instance["observed_at_ms"] = json!(200502);
+        instance["observed_at_ms"] = json!(200_502);
     }
     let converged_session = session_refresh.clone();
     let mut converged_resource = resource_refresh.clone();
     for instance in converged_resource["instances"].as_array_mut().unwrap() {
-        instance["observed_at_ms"] = json!(200501);
+        instance["observed_at_ms"] = json!(200_501);
     }
 
     let server = thread::spawn(move || {
@@ -149,7 +150,7 @@ async fn remote_tui_retains_previous_client_instance_pair_until_refresh_converge
             resource_refresh,
             converged_session,
             converged_resource,
-        )
+        );
     });
 
     let client = test_client(address);

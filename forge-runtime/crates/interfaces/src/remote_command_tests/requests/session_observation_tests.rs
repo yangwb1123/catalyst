@@ -110,7 +110,7 @@ fn remote_session_observation_requires_complete_nested_shape_before_request() {
         "run_id": "run-001",
         "placement": {
             "schema_version": "forge.device-placement-dry-run/v1",
-            "evaluated_at_ms": 1800000000000_i64,
+            "evaluated_at_ms": 1_800_000_000_000_i64,
             "owner": {"issuer": "https://id.example", "subject": "user-a", "tenant_id": "tenant-a"},
             "max_snapshot_age_ms": 60000,
             "requirements": {
