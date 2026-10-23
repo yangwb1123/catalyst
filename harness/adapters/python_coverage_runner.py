@@ -27,8 +27,8 @@ PYTEST_ARGUMENTS = (
     "-q",
 )
 PYTEST_BOOTSTRAP = (
-    "import sys; sys.path[:0] = sys.argv[1:3]; import pytest; "
-    "raise SystemExit(pytest.main(sys.argv[3:]))"
+    "import sys; sys.path[:0] = sys.argv[1:4]; import pytest; "
+    "raise SystemExit(pytest.main(sys.argv[4:]))"
 )
 MAX_ITEMS_PER_SHARD = 16
 SUBPROCESS_TIMEOUT_SECONDS = 30 * 60
@@ -194,7 +194,7 @@ def _validated_arguments(arguments: Sequence[str]) -> tuple[str, ...]:
 def _pytest_command(root: Path, harness: Path, arguments: Sequence[str]) -> list[str]:
     return [
         sys.executable, "-I", "-B", "-c", PYTEST_BOOTSTRAP,
-        str(harness), str(root), *arguments,
+        str(harness), str(root), str(root / "scripts"), *arguments,
     ]
 
 
@@ -379,7 +379,7 @@ def run(
     except (OSError, ValueError) as error:
         sys.stderr.write(f"python coverage rejected: {error}\n")
         return 2
-    sys.path[:0] = [str(harness), str(root)]
+    sys.path[:0] = [str(harness), str(root), str(root / "scripts")]
     if pytest_main is not None:
         return int(pytest_main(list(pytest_arguments)))
     try:

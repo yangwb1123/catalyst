@@ -301,6 +301,8 @@ test('coverageUnrunnable matches can-not-run signals but NOT a real coverage run
   assert.equal(coverageUnrunnable('error: unrecognized arguments: --cov'), true);
   assert.equal(coverageUnrunnable("python coverage unavailable: No module named pytest"), true);
   assert.equal(coverageUnrunnable('could not find config'), true);
+  // vitest without its coverage plugin is a missing TOOL, not a code verdict:
+  assert.equal(coverageUnrunnable('MISSING DEPENDENCY  Cannot find dependency \'@vitest/coverage-v8\''), true);
   // A REAL coverage run that merely fell below threshold must NOT match (-> stays FAIL):
   assert.equal(coverageUnrunnable('coverage: 42.0% of statements'), false, 'a real low-coverage run is not "unrunnable"');
   assert.equal(coverageUnrunnable('TOTAL    120    30    75%'), false);

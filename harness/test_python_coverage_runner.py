@@ -104,7 +104,8 @@ class PythonCoverageRunnerTests(unittest.TestCase):
             self.assertEqual(calls, [list(runner.PYTEST_ARGUMENTS)])
             self.assertIn("no:cacheprovider", calls[0])
             root = Path(runner.__file__).resolve().parents[2]
-            self.assertEqual(sys.path[:2], [str(root / "harness"), str(root)])
+            self.assertEqual(
+                sys.path[:3], [str(root / "harness"), str(root), str(root / "scripts")])
         finally:
             sys.path[:] = original
 

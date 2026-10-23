@@ -410,7 +410,7 @@ export function resolveMaxFileLines(root, fallback) {
 // that merely fell below the threshold does NOT match here (it stays a FAIL).
 export function coverageUnrunnable(out) {
   const t = out ?? '';
-  return /does\s+not\s+contain\s+main\s+module|no\s+required\s+module|build\s+constraints\s+exclude|setup\s+failed|no\s+(?:go|test)\s+files|no\s+tests?\s+(?:ran|found|to\s+run)|file\s+or\s+directory\s+not\s+found|no\s+test\s+files\s+found|unrecognized\s+arguments|could\s+not\s+find\s+(?:a\s+)?config|no\s+configuration|no\s+module\s+named\s+['"]?pytest/i.test(t);
+  return /does\s+not\s+contain\s+main\s+module|no\s+required\s+module|build\s+constraints\s+exclude|setup\s+failed|no\s+(?:go|test)\s+files|no\s+tests?\s+(?:ran|found|to\s+run)|file\s+or\s+directory\s+not\s+found|no\s+test\s+files\s+found|unrecognized\s+arguments|could\s+not\s+find\s+(?:a\s+)?config|no\s+configuration|cannot\s+find\s+dependency|missing\s+dependency|no\s+module\s+named\s+['"]?pytest/i.test(t);
 }
 
 // parseCoveragePercent extracts an overall line-coverage percentage. It trusts
