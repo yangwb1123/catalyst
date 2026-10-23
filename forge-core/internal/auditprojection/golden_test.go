@@ -9,6 +9,15 @@ import (
 	"testing"
 )
 
+type schemaNode struct {
+	AdditionalProperties *bool                 `json:"additionalProperties"`
+	Required             []string              `json:"required"`
+	Properties           map[string]schemaNode `json:"properties"`
+	MaxLength            int                   `json:"maxLength"`
+	Pattern              string                `json:"pattern"`
+	Const                any                   `json:"const"`
+}
+
 func TestPromptAcceptedProjectionMatchesGoldenContract(t *testing.T) {
 	event, err := Project(projectionOwner(), projectionChange())
 	if err != nil {
@@ -35,39 +44,11 @@ func TestPromptAcceptedSchemaIsClosedAndMatchesTheProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	type schemaNode struct {
-		AdditionalProperties *bool                 `json:"additionalProperties"`
-		Required             []string              `json:"required"`
-		Properties           map[string]schemaNode `json:"properties"`
-		MaxLength            int                   `json:"maxLength"`
-		Pattern              string                `json:"pattern"`
-		Const                any                   `json:"const"`
-	}
 	var schema schemaNode
 	if err := json.Unmarshal(encoded, &schema); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{
-		"action", "actor", "aggregate_id", "aggregate_type", "aggregate_version", "data_classification",
-		"event_id", "event_type", "idempotency_key", "occurred_at", "operation_id", "outcome", "payload",
-		"retention_class", "schema_id", "schema_version", "source_system", "tenant_id",
-	}
-	if schema.AdditionalProperties == nil || *schema.AdditionalProperties || len(schema.Properties) != len(want) {
-		t.Fatalf("schema is not closed or field count changed: %#v", schema)
-	}
-	for name := range schema.Properties {
-		if !slices.Contains(want, name) {
-			t.Errorf("schema unexpectedly permits field %q", name)
-		}
-	}
-	if len(schema.Required) != len(want) {
-		t.Fatalf("required fields = %v", schema.Required)
-	}
-	for _, name := range want {
-		if !slices.Contains(schema.Required, name) {
-			t.Errorf("schema field %q is not required", name)
-		}
-	}
+	assertPromptAcceptedSchemaFields(t, schema)
 	for _, name := range []string{"event_id", "idempotency_key"} {
 		if schema.Properties[name].Pattern != "^[0-9a-f]{64}$" {
 			t.Errorf("schema field %q does not require a deterministic SHA-256 identifier", name)
@@ -98,5 +79,30 @@ func TestPromptAcceptedSchemaIsClosedAndMatchesTheProjection(t *testing.T) {
 		len(payload.Properties) != 1 || len(payload.Required) != 1 || payload.Required[0] != "content_included" ||
 		payload.Properties["content_included"].Const != false {
 		t.Errorf("payload schema permits content beyond its exclusion marker: %#v", payload)
+	}
+}
+
+func assertPromptAcceptedSchemaFields(t *testing.T, schema schemaNode) {
+	t.Helper()
+	want := []string{
+		"action", "actor", "aggregate_id", "aggregate_type", "aggregate_version", "data_classification",
+		"event_id", "event_type", "idempotency_key", "occurred_at", "operation_id", "outcome", "payload",
+		"retention_class", "schema_id", "schema_version", "source_system", "tenant_id",
+	}
+	if schema.AdditionalProperties == nil || *schema.AdditionalProperties || len(schema.Properties) != len(want) {
+		t.Fatalf("schema is not closed or field count changed: %#v", schema)
+	}
+	for name := range schema.Properties {
+		if !slices.Contains(want, name) {
+			t.Errorf("schema unexpectedly permits field %q", name)
+		}
+	}
+	if len(schema.Required) != len(want) {
+		t.Fatalf("required fields = %v", schema.Required)
+	}
+	for _, name := range want {
+		if !slices.Contains(schema.Required, name) {
+			t.Errorf("schema field %q is not required", name)
+		}
 	}
 }

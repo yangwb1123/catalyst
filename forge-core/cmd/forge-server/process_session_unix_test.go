@@ -35,6 +35,27 @@ const (
 // authenticated multi-client session boundary while keeping device authority
 // disabled: a prompt is persisted, but no Run is started or dispatched.
 func TestForgeServerProcessAuthenticatedSharedSessionBoundary(t *testing.T) {
+	runtimeExecutable := processSessionRuntimeExecutable(t)
+	baseURL, client, issuer := startProcessSessionServer(t, runtimeExecutable)
+	assertProcessSessionHostRejection(t, client, baseURL)
+
+	tokenA := issuer.token(processSessionSubject, processSessionTenant, "forge:conversations:read forge:conversations:write", "client-a")
+	tokenB := issuer.token(processSessionSubject, processSessionTenant, "forge:conversations:read forge:conversations:write", "client-b")
+	created := createProcessConversation(t, client, baseURL, tokenA)
+	assertProcessConversationListed(t, client, baseURL, tokenB, created.ID)
+
+	promptPath := "/api/v1/conversations/" + created.ID + "/prompts"
+	assertProcessPromptAppend(t, client, baseURL, tokenB, promptPath)
+	assertProcessPromptHistory(t, client, baseURL, tokenA, promptPath)
+	assertProcessPromptReplayAndStale(t, client, baseURL, tokenA, promptPath)
+	assertProcessScopeAndOwnerRejection(t, client, baseURL, issuer)
+	assertProcessDisabledRoutes(t, client, baseURL, tokenA, created.ID)
+}
+
+// processSessionRuntimeExecutable resolves FORGE_RUNTIME_BIN to a real regular
+// executable, skipping the process boundary test when it is unavailable.
+func processSessionRuntimeExecutable(t *testing.T) string {
+	t.Helper()
 	runtimeExecutable := os.Getenv("FORGE_RUNTIME_BIN")
 	if runtimeExecutable == "" {
 		t.Skip("set FORGE_RUNTIME_BIN for forge-server process shared-session integration")
@@ -49,7 +70,14 @@ func TestForgeServerProcessAuthenticatedSharedSessionBoundary(t *testing.T) {
 	if info, statErr := os.Stat(runtimeExecutable); statErr != nil || !info.Mode().IsRegular() {
 		t.Skipf("FORGE_RUNTIME_BIN is not a regular executable: %s", runtimeExecutable)
 	}
+	return runtimeExecutable
+}
 
+// startProcessSessionServer initializes Runtime state, builds and starts the
+// real forge-server binary with device authority still disabled, then returns the
+// listener address, an unproxied client and the JWT issuer used to mint tokens.
+func startProcessSessionServer(t *testing.T, runtimeExecutable string) (string, *http.Client, *processSessionIssuer) {
+	t.Helper()
 	issuer := newProcessSessionIssuer(t)
 	runtimeState := filepath.Join(t.TempDir(), "runtime-state")
 	if err := os.Mkdir(runtimeState, 0o700); err != nil {
@@ -68,18 +96,25 @@ func TestForgeServerProcessAuthenticatedSharedSessionBoundary(t *testing.T) {
 	ready := readProcessReady(t, stdout, stderr.String)
 	client := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: 5 * time.Second}
 	assertProcessHealth(t, ready.Listen)
+	return ready.Listen, client, issuer
+}
 
-	// The actual route authority is the listener address. A different Host is
-	// rejected before authentication and before any Runtime call.
-	wrongHost := doProcessSessionRequest(t, client, ready.Listen, "", http.MethodGet, appserver.HealthPath, "", "", "forge.invalid")
+// assertProcessSessionHostRejection proves the actual route authority is the
+// listener address. A different Host is rejected before authentication and
+// before any Runtime call.
+func assertProcessSessionHostRejection(t *testing.T, client *http.Client, baseURL string) {
+	t.Helper()
+	wrongHost := doProcessSessionRequest(t, client, baseURL, "", http.MethodGet, appserver.HealthPath, "", "", "forge.invalid")
 	if wrongHost.StatusCode != http.StatusMisdirectedRequest {
 		fatalProcessResponse(t, wrongHost, "wrong Host", http.StatusMisdirectedRequest)
 	}
 	closeProcessResponse(t, wrongHost)
+}
 
-	tokenA := issuer.token(processSessionSubject, processSessionTenant, "forge:conversations:read forge:conversations:write", "client-a")
-	tokenB := issuer.token(processSessionSubject, processSessionTenant, "forge:conversations:read forge:conversations:write", "client-b")
-	createdResponse := processSessionRequest(t, client, ready.Listen, tokenA, http.MethodPost,
+// createProcessConversation creates the shared Conversation owned by client A.
+func createProcessConversation(t *testing.T, client *http.Client, baseURL, token string) model.Conversation {
+	t.Helper()
+	createdResponse := processSessionRequest(t, client, baseURL, token, http.MethodPost,
 		"/api/v1/conversations", `{"scope":{"kind":"global"},"title":"process shared session"}`, "process-create")
 	if createdResponse.StatusCode != http.StatusCreated {
 		fatalProcessResponse(t, createdResponse, "create Conversation", http.StatusCreated)
@@ -90,22 +125,32 @@ func TestForgeServerProcessAuthenticatedSharedSessionBoundary(t *testing.T) {
 		t.Fatalf("created Conversation=%#v decode=%v", created, err)
 	}
 	closeProcessResponse(t, createdResponse)
+	return created
+}
 
-	listResponse := processSessionRequest(t, client, ready.Listen, tokenB, http.MethodGet,
+// assertProcessConversationListed proves client B sees the same owner-scoped
+// Conversation created by client A across the process boundary.
+func assertProcessConversationListed(t *testing.T, client *http.Client, baseURL, token, createdID string) {
+	t.Helper()
+	listResponse := processSessionRequest(t, client, baseURL, token, http.MethodGet,
 		"/api/v1/conversations?limit=50", "", "")
 	if listResponse.StatusCode != http.StatusOK {
 		fatalProcessResponse(t, listResponse, "client B list", http.StatusOK)
 	}
 	var page model.OwnedConversationPage
 	if err := json.NewDecoder(listResponse.Body).Decode(&page); err != nil || len(page.Conversations) != 1 ||
-		page.Conversations[0].Conversation.ID != created.ID {
+		page.Conversations[0].Conversation.ID != createdID {
 		closeProcessResponse(t, listResponse)
 		t.Fatalf("client B list=%#v decode=%v", page, err)
 	}
 	closeProcessResponse(t, listResponse)
+}
 
-	promptPath := "/api/v1/conversations/" + created.ID + "/prompts"
-	appendResponse := processSessionRequest(t, client, ready.Listen, tokenB, http.MethodPost, promptPath,
+// assertProcessPromptAppend appends a prompt as client B and checks the durable
+// aggregate version advanced to 2 without a replay.
+func assertProcessPromptAppend(t *testing.T, client *http.Client, baseURL, token, promptPath string) {
+	t.Helper()
+	appendResponse := processSessionRequest(t, client, baseURL, token, http.MethodPost, promptPath,
 		`{"content":"prompt from process client B","expected_version":1}`, "process-prompt")
 	if appendResponse.StatusCode != http.StatusCreated {
 		fatalProcessResponse(t, appendResponse, "client B prompt", http.StatusCreated)
@@ -121,8 +166,12 @@ func TestForgeServerProcessAuthenticatedSharedSessionBoundary(t *testing.T) {
 		t.Fatalf("prompt append=%#v decode=%v", appendResult, err)
 	}
 	closeProcessResponse(t, appendResponse)
+}
 
-	historyResponse := processSessionRequest(t, client, ready.Listen, tokenA, http.MethodGet, promptPath+"?limit=50", "", "")
+// assertProcessPromptHistory proves client A reads the prompt client B appended.
+func assertProcessPromptHistory(t *testing.T, client *http.Client, baseURL, token, promptPath string) {
+	t.Helper()
+	historyResponse := processSessionRequest(t, client, baseURL, token, http.MethodGet, promptPath+"?limit=50", "", "")
 	if historyResponse.StatusCode != http.StatusOK {
 		fatalProcessResponse(t, historyResponse, "client A prompt history", http.StatusOK)
 	}
@@ -133,49 +182,61 @@ func TestForgeServerProcessAuthenticatedSharedSessionBoundary(t *testing.T) {
 		t.Fatalf("client A history=%#v decode=%v", history, err)
 	}
 	closeProcessResponse(t, historyResponse)
+}
 
-	// Idempotent replay is accepted, while a stale aggregate version is a
-	// conflict. Both checks exercise the process boundary and durable state.
-	replay := processSessionRequest(t, client, ready.Listen, tokenA, http.MethodPost, promptPath,
+// assertProcessPromptReplayAndStale checks that an idempotent replay is accepted
+// while a stale aggregate version is a conflict. Both checks exercise the process
+// boundary and durable state.
+func assertProcessPromptReplayAndStale(t *testing.T, client *http.Client, baseURL, token, promptPath string) {
+	t.Helper()
+	replay := processSessionRequest(t, client, baseURL, token, http.MethodPost, promptPath,
 		`{"content":"prompt from process client B","expected_version":1}`, "process-prompt")
 	if replay.StatusCode != http.StatusOK {
 		fatalProcessResponse(t, replay, "prompt replay", http.StatusOK)
 	}
 	closeProcessResponse(t, replay)
-	stale := processSessionRequest(t, client, ready.Listen, tokenA, http.MethodPost, promptPath,
+	stale := processSessionRequest(t, client, baseURL, token, http.MethodPost, promptPath,
 		`{"content":"stale prompt","expected_version":1}`, "process-stale")
 	if stale.StatusCode != http.StatusConflict {
 		fatalProcessResponse(t, stale, "stale prompt", http.StatusConflict)
 	}
 	closeProcessResponse(t, stale)
+}
 
+// assertProcessScopeAndOwnerRejection proves a read-only token cannot write and
+// a different subject cannot list the owner's Conversations.
+func assertProcessScopeAndOwnerRejection(t *testing.T, client *http.Client, baseURL string, issuer *processSessionIssuer) {
+	t.Helper()
 	readOnlyToken := issuer.token(processSessionSubject, processSessionTenant, "forge:conversations:read", "read-only")
-	forbiddenCreate := processSessionRequest(t, client, ready.Listen, readOnlyToken, http.MethodPost,
+	forbiddenCreate := processSessionRequest(t, client, baseURL, readOnlyToken, http.MethodPost,
 		"/api/v1/conversations", `{"scope":{"kind":"global"},"title":"forbidden"}`, "")
 	if forbiddenCreate.StatusCode != http.StatusForbidden {
 		fatalProcessResponse(t, forbiddenCreate, "missing write scope", http.StatusForbidden)
 	}
 	closeProcessResponse(t, forbiddenCreate)
 	wrongOwner := issuer.token("other-account", processSessionTenant, "forge:conversations:read", "wrong-owner")
-	wrongOwnerResponse := processSessionRequest(t, client, ready.Listen, wrongOwner, http.MethodGet,
+	wrongOwnerResponse := processSessionRequest(t, client, baseURL, wrongOwner, http.MethodGet,
 		"/api/v1/conversations?limit=50", "", "")
 	if wrongOwnerResponse.StatusCode != http.StatusForbidden {
 		fatalProcessResponse(t, wrongOwnerResponse, "wrong owner", http.StatusForbidden)
 	}
 	closeProcessResponse(t, wrongOwnerResponse)
+}
 
-	// Device registration/heartbeat and all observation/execution candidates
-	// remain absent from the production router. Their 404s are part of this
-	// boundary; candidate constructors are exercised by focused inert tests.
+// assertProcessDisabledRoutes proves the device and execution candidates stay
+// absent from the production router. Their 404s are part of this boundary;
+// candidate constructors are exercised by focused inert tests.
+func assertProcessDisabledRoutes(t *testing.T, client *http.Client, baseURL, token, conversationID string) {
+	t.Helper()
 	for _, path := range []string{
 		"/api/v1/device-placement/preview",
 		"/api/v1/devices",
 		"/api/v1/devices/enrollments",
 		"/api/v1/devices/device-1/heartbeats",
-		"/api/v1/conversations/" + created.ID + "/execution-consents",
-		"/api/v1/conversations/" + created.ID + "/run-intents",
+		"/api/v1/conversations/" + conversationID + "/execution-consents",
+		"/api/v1/conversations/" + conversationID + "/run-intents",
 	} {
-		response := processSessionRequest(t, client, ready.Listen, tokenA, http.MethodGet, path, "", "")
+		response := processSessionRequest(t, client, baseURL, token, http.MethodGet, path, "", "")
 		if response.StatusCode != http.StatusNotFound {
 			fatalProcessResponse(t, response, "disabled route "+path, http.StatusNotFound)
 		}
