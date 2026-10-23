@@ -33,42 +33,61 @@ def main(input_path: str) -> None:
             launch_options["executable_path"] = executable_path
         browser = playwright.chromium.launch(**launch_options)
         try:
-            context = browser.new_context(viewport={"width": 1440, "height": 1400})
-            token_key = json.dumps("sso_access_token:forge-console")
-            token_value = json.dumps(access_token)
-            context.add_init_script(
-                f"window.sessionStorage.setItem({token_key}, {token_value});"
+            page = _open_inventory_page(
+                browser, page_url, access_token, page_errors, api_responses
             )
-            page = context.new_page()
-            page.on("pageerror", lambda error: page_errors.append(str(error)))
-            page.on(
-                "response",
-                lambda response: api_responses.append(
-                    f"{response.request.method} {urlsplit(response.url).path} {response.status}"
-                )
-                if urlsplit(response.url).path.startswith("/api/v1/")
-                else None,
+            _assert_inventory_fetch(
+                page, access_token, expected_inventory, expected_owner
             )
-            response = page.goto(
-                page_url, wait_until="domcontentloaded", timeout=90_000
+            _assert_browser_observations(
+                page, access_token, api_responses, page_errors
             )
-            if response is None or response.status != 200:
-                raise AssertionError(
-                    f"Forge Web inventory route response was {None if response is None else response.status}"
-                )
+        finally:
+            browser.close()
 
-            accessibility_button = page.locator("flt-semantics-placeholder")
-            accessibility_button.wait_for(state="attached", timeout=30_000)
-            accessibility_button.evaluate("element => element.click()")
-            page.wait_for_timeout(500)
 
-            with page.expect_response(
-                lambda candidate: candidate.request.method == "GET"
-                and urlsplit(candidate.url).path == INVENTORY_PATH,
-                timeout=90_000,
-            ) as inventory_response:
-                actual_response = page.evaluate(
-                    """
+def _open_inventory_page(browser, page_url, access_token, page_errors, api_responses):
+    context = browser.new_context(viewport={"width": 1440, "height": 1400})
+    token_key = json.dumps("sso_access_token:forge-console")
+    token_value = json.dumps(access_token)
+    context.add_init_script(
+        f"window.sessionStorage.setItem({token_key}, {token_value});"
+    )
+    page = context.new_page()
+    page.on("pageerror", lambda error: page_errors.append(str(error)))
+    page.on(
+        "response",
+        lambda response: api_responses.append(
+            f"{response.request.method} {urlsplit(response.url).path} {response.status}"
+        )
+        if urlsplit(response.url).path.startswith("/api/v1/")
+        else None,
+    )
+    response = page.goto(
+        page_url, wait_until="domcontentloaded", timeout=90_000
+    )
+    if response is None or response.status != 200:
+        raise AssertionError(
+            f"Forge Web inventory route response was {None if response is None else response.status}"
+        )
+
+    accessibility_button = page.locator("flt-semantics-placeholder")
+    accessibility_button.wait_for(state="attached", timeout=30_000)
+    accessibility_button.evaluate("element => element.click()")
+    page.wait_for_timeout(500)
+    return page
+
+
+def _assert_inventory_fetch(
+    page, access_token, expected_inventory, expected_owner
+) -> None:
+    with page.expect_response(
+        lambda candidate: candidate.request.method == "GET"
+        and urlsplit(candidate.url).path == INVENTORY_PATH,
+        timeout=90_000,
+    ) as inventory_response:
+        actual_response = page.evaluate(
+            """
                     async ({accessToken, path}) => {
                       const response = await fetch(path, {
                         method: "GET",
@@ -78,53 +97,56 @@ def main(input_path: str) -> None:
                       return {status: response.status, body: await response.text()};
                     }
                     """,
-                    {"accessToken": access_token, "path": INVENTORY_PATH},
-                )
+            {"accessToken": access_token, "path": INVENTORY_PATH},
+        )
 
-            if actual_response.get("status") != 200:
-                raise AssertionError(
-                    "Forge Web v2 inventory returned "
-                    f"{actual_response.get('status')}: {actual_response.get('body')!r}"
-                )
-            try:
-                actual_inventory = json.loads(actual_response["body"])
-            except (KeyError, TypeError, json.JSONDecodeError) as error:
-                raise AssertionError(
-                    f"Forge Web v2 inventory was not valid JSON: {actual_response!r}"
-                ) from error
-            if actual_inventory != expected_inventory:
-                raise AssertionError(
-                    "Forge Web v2 inventory drifted from the canonical projection: "
-                    f"expected {expected_inventory!r}, got {actual_inventory!r}"
-                )
-            _assert_inventory_display_only(actual_inventory, expected_owner)
+    if actual_response.get("status") != 200:
+        raise AssertionError(
+            "Forge Web v2 inventory returned "
+            f"{actual_response.get('status')}: {actual_response.get('body')!r}"
+        )
+    try:
+        actual_inventory = json.loads(actual_response["body"])
+    except (KeyError, TypeError, json.JSONDecodeError) as error:
+        raise AssertionError(
+            f"Forge Web v2 inventory was not valid JSON: {actual_response!r}"
+        ) from error
+    if actual_inventory != expected_inventory:
+        raise AssertionError(
+            "Forge Web v2 inventory drifted from the canonical projection: "
+            f"expected {expected_inventory!r}, got {actual_inventory!r}"
+        )
+    _assert_inventory_display_only(actual_inventory, expected_owner)
 
-            if inventory_response.value.status != 200:
-                raise AssertionError(
-                    "Forge Web v2 inventory response event disagreed with fetch: "
-                    f"{inventory_response.value.status}"
-                )
-            candidate_responses = [
-                response
-                for response in api_responses
-                if response.endswith(f"{INVENTORY_PATH} 200")
-            ]
-            if len(candidate_responses) != 1:
-                raise AssertionError(
-                    "Forge Web v2 inventory candidate request count drifted: "
-                    f"{api_responses!r}"
-                )
-            stored_token = page.evaluate(
-                "window.sessionStorage.getItem('sso_access_token:forge-console')"
-            )
-            if stored_token != access_token:
-                raise AssertionError(
-                    "Forge token was not retained in browser tab sessionStorage"
-                )
-            if page_errors:
-                raise AssertionError(f"Forge Web inventory page errors: {page_errors!r}")
-        finally:
-            browser.close()
+    if inventory_response.value.status != 200:
+        raise AssertionError(
+            "Forge Web v2 inventory response event disagreed with fetch: "
+            f"{inventory_response.value.status}"
+        )
+
+
+def _assert_browser_observations(
+    page, access_token, api_responses, page_errors
+) -> None:
+    candidate_responses = [
+        response
+        for response in api_responses
+        if response.endswith(f"{INVENTORY_PATH} 200")
+    ]
+    if len(candidate_responses) != 1:
+        raise AssertionError(
+            "Forge Web v2 inventory candidate request count drifted: "
+            f"{api_responses!r}"
+        )
+    stored_token = page.evaluate(
+        "window.sessionStorage.getItem('sso_access_token:forge-console')"
+    )
+    if stored_token != access_token:
+        raise AssertionError(
+            "Forge token was not retained in browser tab sessionStorage"
+        )
+    if page_errors:
+        raise AssertionError(f"Forge Web inventory page errors: {page_errors!r}")
 
 
 def _assert_inventory_display_only(inventory: dict, owner: dict) -> None:
