@@ -4,7 +4,7 @@ use std::{io::Cursor, net::TcpListener, thread};
 use serde_json::json;
 
 use super::super::run_with_io;
-use super::helpers::conversation_page;
+use super::fixtures::conversation_page;
 use super::{
     accept_request, conversation_projection, respond, serve_conversation_page, test_client,
 };

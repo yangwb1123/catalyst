@@ -4,7 +4,7 @@ use serde_json::Value;
 use tempfile::NamedTempFile;
 
 use super::super::{commands::dispatch_command, state::TuiState};
-use super::helpers::test_client;
+use super::fixtures::test_client;
 
 fn fixture() -> Vec<u8> {
     fs::read(

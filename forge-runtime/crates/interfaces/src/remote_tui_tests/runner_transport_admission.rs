@@ -11,7 +11,7 @@ use tempfile::NamedTempFile;
 
 use super::{
     accept_request,
-    helpers::{serve_conversation_page, test_client},
+    fixtures::{serve_conversation_page, test_client},
     respond, run_with_io,
 };
 

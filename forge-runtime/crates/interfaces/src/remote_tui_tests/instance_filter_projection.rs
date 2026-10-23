@@ -3,7 +3,7 @@ use std::{net::TcpListener, thread};
 use serde_json::{Value, json};
 
 use super::super::state::TuiState;
-use super::helpers::{accept_request, respond, test_client};
+use super::fixtures::{accept_request, respond, test_client};
 
 #[path = "instance_filter_projection/fixture.rs"]
 mod fixture;

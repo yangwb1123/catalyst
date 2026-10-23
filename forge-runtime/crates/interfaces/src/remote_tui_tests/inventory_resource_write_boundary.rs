@@ -7,7 +7,7 @@ use super::super::{
     state::{PendingPrompt, TuiState},
     writes::ensure_inventory_resource_converged,
 };
-use super::helpers::{accept_request, prompt_append_response, respond};
+use super::fixtures::{accept_request, prompt_append_response, respond};
 
 fn owner() -> Value {
     json!({
@@ -214,7 +214,7 @@ async fn explicit_instance_prompt_retry_refreshes_inventory_resource_before_post
         serve_refreshed_prompt_retry(&listener, &inventory, &resource);
     });
 
-    let client = super::helpers::receipt_test_client(address);
+    let client = super::fixtures::receipt_test_client(address);
     let (inventory, resource) = canonical_pair();
     let mut state = visible_prompt_state(inventory, resource);
     let mut writer = Vec::new();
@@ -249,7 +249,7 @@ async fn explicit_instance_prompt_retry_blocks_on_inventory_resource_drift() {
         respond(&mut resource_response, "200 OK", &resource);
     });
 
-    let client = super::helpers::receipt_test_client(address);
+    let client = super::fixtures::receipt_test_client(address);
     let (inventory, resource) = canonical_pair();
     let mut state = visible_prompt_state(inventory, resource);
     let mut output = Vec::new();

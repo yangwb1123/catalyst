@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
 use super::{
-    helpers::{accept_request, respond, serve_conversation_page, test_client},
+    fixtures::{accept_request, respond, serve_conversation_page, test_client},
     run_with_io,
 };
 

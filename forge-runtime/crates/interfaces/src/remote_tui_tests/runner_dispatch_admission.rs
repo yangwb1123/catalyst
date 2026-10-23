@@ -10,7 +10,7 @@ use tempfile::NamedTempFile;
 
 use super::{
     accept_request,
-    helpers::{serve_conversation_page, test_client},
+    fixtures::{serve_conversation_page, test_client},
     respond, run_with_io,
 };
 
@@ -107,7 +107,7 @@ fn converged_inventory_resource() -> (Value, Value) {
 }
 
 fn serve_selected_resource(listener: &TcpListener, resource: &Value) {
-    super::helpers::serve_conversation_page(
+    super::fixtures::serve_conversation_page(
         listener,
         &json!({
             "conversations": [{

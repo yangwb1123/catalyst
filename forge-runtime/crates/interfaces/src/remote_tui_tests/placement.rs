@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::super::{commands::dispatch_command, state::TuiState};
 use super::{
-    helpers::{accept_request, conversation_page, respond, serve_conversation_page, test_client},
+    fixtures::{accept_request, conversation_page, respond, serve_conversation_page, test_client},
     run_with_io,
 };
 const PLACEMENT_INPUT: &str = r#"{

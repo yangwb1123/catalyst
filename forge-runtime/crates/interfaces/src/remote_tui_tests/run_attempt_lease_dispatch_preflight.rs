@@ -5,7 +5,7 @@ use tempfile::NamedTempFile;
 
 use super::super::state::TuiState;
 use super::{
-    helpers::{accept_request, conversation_page, respond, serve_conversation_page, test_client},
+    fixtures::{accept_request, conversation_page, respond, serve_conversation_page, test_client},
     run_with_io,
 };
 

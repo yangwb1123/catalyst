@@ -232,8 +232,8 @@ fn full_global_conversation_page() -> Value {
     })
 }
 
-#[path = "remote_tui_tests/helpers.rs"]
-mod helpers;
-use helpers::{
+#[path = "remote_tui_tests/fixtures.rs"]
+mod fixtures;
+use fixtures::{
     accept_request, conversation_projection, respond, serve_conversation_page, test_client,
 };

@@ -9,7 +9,7 @@ use forge_runtime_domain::execution::runner_command::RunnerCommand;
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
-use super::{accept_request, helpers::test_client, respond, run_with_io};
+use super::{accept_request, fixtures::test_client, respond, run_with_io};
 
 fn request() -> Value {
     json!({

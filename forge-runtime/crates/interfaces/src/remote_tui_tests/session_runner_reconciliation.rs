@@ -133,9 +133,9 @@ fn serve_canonical_history_reconciliation(
     canonical_response: &Value,
     response_for_server: &Value,
 ) {
-    super::helpers::serve_conversation_page(listener, &reconciliation_conversation_page());
+    super::fixtures::serve_conversation_page(listener, &reconciliation_conversation_page());
     let (mut history_stream, history_request_line, history_headers, history_body) =
-        super::helpers::accept_request(listener);
+        super::fixtures::accept_request(listener);
     assert!(history_request_line.starts_with(
         "POST /api/v1/conversations/conversation-001/runs/run-001/runner-receipt-history/preview "
     ));
@@ -144,9 +144,9 @@ fn serve_canonical_history_reconciliation(
         serde_json::from_slice::<Value>(&history_body).unwrap(),
         *expected_request
     );
-    super::helpers::respond(&mut history_stream, "200 OK", canonical_response);
+    super::fixtures::respond(&mut history_stream, "200 OK", canonical_response);
 
-    let (mut stream, request_line, headers, body) = super::helpers::accept_request(listener);
+    let (mut stream, request_line, headers, body) = super::fixtures::accept_request(listener);
     assert!(request_line.starts_with(
         "POST /api/v1/conversations/conversation-001/runs/run-001/runner-reconciliation/preview "
     ));
@@ -155,7 +155,7 @@ fn serve_canonical_history_reconciliation(
         serde_json::from_slice::<Value>(&body).unwrap(),
         *expected_request
     );
-    super::helpers::respond(&mut stream, "200 OK", response_for_server);
+    super::fixtures::respond(&mut stream, "200 OK", response_for_server);
 }
 
 #[tokio::test]

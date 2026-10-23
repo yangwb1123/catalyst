@@ -10,7 +10,7 @@ use tempfile::NamedTempFile;
 
 use super::{
     accept_request,
-    helpers::{serve_conversation_page, test_client},
+    fixtures::{serve_conversation_page, test_client},
     respond, run_with_io,
 };
 
@@ -101,7 +101,7 @@ fn dispatch_plan_resource_view() -> Value {
 }
 
 fn dispatch_plan_conversation_page() -> Value {
-    let mut page = super::helpers::conversation_page(1);
+    let mut page = super::fixtures::conversation_page(1);
     page["conversations"][0]["conversation"]["id"] = json!("conversation-001");
     page
 }

@@ -125,7 +125,7 @@ fn serve_renewal_drift(
     loop {
         match listener.accept() {
             Ok((mut stream, _)) => {
-                let (request, _, _) = super::super::helpers::read_request(&mut stream);
+                let (request, _, _) = super::super::fixtures::read_request(&mut stream);
                 panic!("scheduler lease renewal POST escaped inventory/resource drift: {request}");
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {

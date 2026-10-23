@@ -15,6 +15,6 @@ use serde_json::{Value, json};
 use super::super::super::credentials::{CredentialStore, StoredCredential};
 use super::{RemoteClient, run_with_io};
 
-include!("helpers/sync.rs");
-include!("helpers/prompt.rs");
-include!("helpers/http.rs");
+include!("fixtures/sync.rs");
+include!("fixtures/prompt.rs");
+include!("fixtures/http.rs");

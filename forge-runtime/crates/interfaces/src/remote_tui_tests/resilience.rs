@@ -3,7 +3,7 @@ use std::{io::Cursor, net::TcpListener, thread};
 use serde_json::{Value, json};
 
 use super::{
-    helpers::{
+    fixtures::{
         accept_request, accept_stream, conversation_page, conversation_projection,
         prompt_append_response, read_request, receipt_test_client, respond,
         serve_ambiguous_create_retry, serve_ambiguous_prompt_retry, serve_conversation_page,

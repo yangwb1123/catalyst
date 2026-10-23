@@ -4,7 +4,7 @@ use serde_json::json;
 
 use super::super::state::TuiState;
 use super::{
-    helpers::{
+    fixtures::{
         accept_request, conversation_projection, respond, serve_conversation_page, test_client,
     },
     run_with_io,

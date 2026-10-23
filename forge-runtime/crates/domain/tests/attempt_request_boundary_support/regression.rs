@@ -84,15 +84,15 @@ fn reviewed_execution_siblings_do_not_gain_consumer_exemptions() {
 
 #[test]
 fn reviewed_include_host_requires_exact_path_and_literal_targets() {
-    let source = include_str!("../../../interfaces/src/remote_tui_tests/helpers.rs");
-    let path = Some("crates/interfaces/src/remote_tui_tests/helpers.rs");
+    let source = include_str!("../../../interfaces/src/remote_tui_tests/fixtures.rs");
+    let path = Some("crates/interfaces/src/remote_tui_tests/fixtures.rs");
     assert!(super::lex::check_no_attempt_consumer(source, true, path).is_ok());
     assert!(check_lifecycle_consumer_fixture(source, path).is_ok());
     assert!(super::lex::check_no_attempt_consumer(source, true, None).is_err());
     for (before, after) in [
-        ("helpers/http.rs", "/tmp/unreviewed.rs"),
+        ("fixtures/http.rs", "/tmp/unreviewed.rs"),
         (
-            "\"helpers/http.rs\"",
+            "\"fixtures/http.rs\"",
             "concat!(env!(\"OUT_DIR\"), \"/consumer.rs\")",
         ),
         (

@@ -166,7 +166,7 @@ fn serve_retry_drift(
     loop {
         match listener.accept() {
             Ok((mut stream, _)) => {
-                let (request, _, _) = super::super::helpers::read_request(&mut stream);
+                let (request, _, _) = super::super::fixtures::read_request(&mut stream);
                 panic!("pending Run-intent POST escaped inventory/resource drift: {request}");
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {

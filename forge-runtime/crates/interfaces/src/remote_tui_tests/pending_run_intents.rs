@@ -5,7 +5,7 @@ use super::super::{
     commands::dispatch_command,
     state::{PendingRunIntent, TuiState},
 };
-use super::helpers::{accept_request, conversation_projection, respond, test_client};
+use super::fixtures::{accept_request, conversation_projection, respond, test_client};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 use std::{net::TcpListener, thread};

@@ -154,9 +154,9 @@ fn serve_initial_metadata_and_owner_refresh(listener: &TcpListener) {
         }),
     );
 
-    super::super::helpers::serve_conversation_page(
+    super::super::fixtures::serve_conversation_page(
         listener,
-        &super::super::helpers::conversation_page(2),
+        &super::super::fixtures::conversation_page(2),
     );
 }
 

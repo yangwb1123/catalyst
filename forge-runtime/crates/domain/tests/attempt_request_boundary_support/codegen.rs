@@ -107,9 +107,9 @@ const ALLOWED_FUNCTION_MACROS: &[&str] = &[
     "writeln",
 ];
 const MAX_CODEGEN_USES_PER_SOURCE: usize = 65_536;
-const REVIEWED_INCLUDE_SOURCE: &str = "crates/interfaces/src/remote_tui_tests/helpers.rs";
+const REVIEWED_INCLUDE_SOURCE: &str = "crates/interfaces/src/remote_tui_tests/fixtures.rs";
 const REVIEWED_INCLUDE_SOURCE_SHA256: &str =
-    "779a288ab054bc7863fa2caa3cd31352c1d503aa1dcab3e1df949a93f26f77dd";
+    "e728f3808f6110102cd4986a77112f4f71f0267c66d682b9923f679738065d43";
 
 pub(super) fn check(
     tokens: &[String],

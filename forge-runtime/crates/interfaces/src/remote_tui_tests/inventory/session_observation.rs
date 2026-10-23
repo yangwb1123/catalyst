@@ -58,7 +58,7 @@ async fn remote_tui_session_observation_preview_uses_the_authenticated_session_r
 fn serve_session_observation(listener: TcpListener, response: Value, expected_request: Value) {
     serve_conversation_page(&listener, &conversation_page(1));
     let (mut stream, request_line, headers, body) =
-        super::super::helpers::accept_request(&listener);
+        super::super::fixtures::accept_request(&listener);
     assert!(
         request_line
             .starts_with("POST /api/v1/conversations/c-1/runs/run-1/device-observation/preview ")
@@ -68,7 +68,7 @@ fn serve_session_observation(listener: TcpListener, response: Value, expected_re
         serde_json::from_slice::<Value>(&body).unwrap(),
         expected_request
     );
-    super::super::helpers::respond(&mut stream, "200 OK", &response);
+    super::super::fixtures::respond(&mut stream, "200 OK", &response);
 }
 
 fn assert_session_observation_output(output: &str) {

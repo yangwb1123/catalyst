@@ -3,7 +3,7 @@ use std::{io::Write, net::TcpListener, thread};
 use serde_json::{Value, json};
 
 use super::super::{OwnedConversationEntry, commands::dispatch_command, state::TuiState};
-use super::helpers::{accept_request, respond, test_client};
+use super::fixtures::{accept_request, respond, test_client};
 
 fn client_instance_views() -> (Value, Value) {
     (

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::super::{commands::dispatch_command, state::TuiState};
-use super::helpers::test_client;
+use super::fixtures::test_client;
 
 #[tokio::test]
 async fn remote_tui_can_preview_attempt_request_without_a_network_request() {

@@ -3,7 +3,7 @@ use std::{io::Write, net::TcpListener, thread};
 use serde_json::json;
 
 use super::super::{OwnedConversationEntry, commands::dispatch_command, state::TuiState};
-use super::helpers::{accept_request, respond, test_client};
+use super::fixtures::{accept_request, respond, test_client};
 
 fn serve_changes_watch(listener: &TcpListener) {
     for response in [

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
 use super::super::state::TuiState;
-use super::{accept_request, helpers::test_client, respond, run_with_io};
+use super::{accept_request, fixtures::test_client, respond, run_with_io};
 
 fn request() -> Value {
     json!({

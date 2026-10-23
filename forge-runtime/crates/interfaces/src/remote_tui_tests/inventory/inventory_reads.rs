@@ -38,11 +38,12 @@ async fn remote_tui_can_read_owner_bound_inventory_candidate() {
     .unwrap();
     let server = thread::spawn(move || {
         serve_conversation_page(&listener, &conversation_page(1));
-        let (mut stream, request, headers, body) = super::super::helpers::accept_request(&listener);
+        let (mut stream, request, headers, body) =
+            super::super::fixtures::accept_request(&listener);
         assert!(request.starts_with("GET /api/v1/devices "), "{request}");
         assert!(headers.contains("authorization: bearer test-token"));
         assert!(body.is_empty());
-        super::super::helpers::respond(&mut stream, "200 OK", &fixture);
+        super::super::fixtures::respond(&mut stream, "200 OK", &fixture);
     });
 
     let client = test_client(address);
@@ -69,14 +70,15 @@ async fn remote_tui_can_read_owner_bound_lossless_v2_inventory_candidate() {
     .unwrap();
     let server = thread::spawn(move || {
         serve_conversation_page(&listener, &conversation_page(1));
-        let (mut stream, request, headers, body) = super::super::helpers::accept_request(&listener);
+        let (mut stream, request, headers, body) =
+            super::super::fixtures::accept_request(&listener);
         assert!(
             request.starts_with("GET /api/v1/devices/observations/v2 "),
             "{request}"
         );
         assert!(headers.contains("authorization: bearer test-token"));
         assert!(body.is_empty());
-        super::super::helpers::respond(&mut stream, "200 OK", &fixture);
+        super::super::fixtures::respond(&mut stream, "200 OK", &fixture);
     });
 
     let client = test_client(address);
