@@ -26,108 +26,127 @@ def main(input_path: str) -> None:
     api_responses: list[str] = []
 
     with sync_playwright() as playwright:
-        launch_options = {
-            "headless": True,
-            "args": ["--force-renderer-accessibility"],
-        }
-        executable_path = os.environ.get("FORGE_BROWSER_EXECUTABLE")
-        if executable_path:
-            launch_options["executable_path"] = executable_path
-        browser = playwright.chromium.launch(**launch_options)
+        browser = _launch_browser(playwright)
         try:
-            context = browser.new_context(viewport={"width": 1440, "height": 1400})
-            token_key = json.dumps("sso_access_token:forge-console")
-            token_value = json.dumps(access_token)
-            context.add_init_script(
-                f"window.sessionStorage.setItem({token_key}, {token_value});"
+            page = _open_browser_page(
+                browser, page_url, access_token, page_errors, api_responses
             )
-            page = context.new_page()
-            page.on("pageerror", lambda error: page_errors.append(str(error)))
-            page.on(
-                "response",
-                lambda response: api_responses.append(
-                    f"{response.request.method} {urlsplit(response.url).path} {response.status}"
-                )
-                if urlsplit(response.url).path.startswith("/api/v1/")
-                else None,
-            )
-            response = page.goto(
-                page_url, wait_until="domcontentloaded", timeout=90_000
-            )
-            if response is None or response.status != 200:
-                raise AssertionError(
-                    "Forge Web Conversation SSE page response was "
-                    f"{None if response is None else response.status}"
-                )
-
-            # Keep the browser journey on the same origin as the loaded Web
-            # app, while making the SSE request explicit and bearer-bound.
-            with page.expect_response(
-                lambda candidate: candidate.request.method == "GET"
-                and urlsplit(candidate.url).path == STREAM_PATH,
-                timeout=90_000,
-            ) as stream_response:
-                actual = page.evaluate(
-                    """
-                    async ({accessToken, path}) => {
-                      const response = await fetch(
-                        `${path}?after_cursor=0&limit=1&wait_ms=0`,
-                        {
-                          method: "GET",
-                          headers: {
-                            Authorization: `Bearer ${accessToken}`,
-                            Accept: "text/event-stream",
-                          },
-                          cache: "no-store",
-                        },
-                      );
-                      return {
-                        status: response.status,
-                        contentType: response.headers.get("content-type"),
-                        body: await response.text(),
-                      };
-                    }
-                    """,
-                    {"accessToken": access_token, "path": STREAM_PATH},
-                )
-
-            if actual.get("status") != 200:
-                raise AssertionError(
-                    "Forge Web Conversation SSE returned "
-                    f"{actual.get('status')}: {actual.get('body')!r}"
-                )
-            content_type = actual.get("contentType")
-            if not isinstance(content_type, str) or not content_type.lower().startswith(
-                "text/event-stream"
-            ):
-                raise AssertionError(
-                    f"Forge Web Conversation SSE content type was {content_type!r}"
-                )
-            actual_page = _parse_single_event(actual.get("body"))
-            if actual_page != expected_page:
-                raise AssertionError(
-                    "Forge Web Conversation SSE page drifted from the canonical "
-                    f"projection: expected {expected_page!r}, got {actual_page!r}"
-                )
-            if stream_response.value.status != 200:
-                raise AssertionError(
-                    "Forge Web Conversation SSE response event disagreed with "
-                    f"fetch: {stream_response.value.status}"
-                )
-
-            stored_token = page.evaluate(
-                "window.sessionStorage.getItem('sso_access_token:forge-console')"
-            )
-            if stored_token != access_token:
-                raise AssertionError(
-                    "Forge token was not retained in browser tab sessionStorage"
-                )
-            if page_errors:
-                raise AssertionError(
-                    f"Forge Web Conversation SSE page errors: {page_errors!r}"
-                )
+            _assert_conversation_stream(page, access_token, expected_page)
+            _assert_browser_session(page, access_token, page_errors)
         finally:
             browser.close()
+
+
+def _launch_browser(playwright):
+    launch_options = {
+        "headless": True,
+        "args": ["--force-renderer-accessibility"],
+    }
+    executable_path = os.environ.get("FORGE_BROWSER_EXECUTABLE")
+    if executable_path:
+        launch_options["executable_path"] = executable_path
+    return playwright.chromium.launch(**launch_options)
+
+
+def _open_browser_page(browser, page_url, access_token, page_errors, api_responses):
+    context = browser.new_context(viewport={"width": 1440, "height": 1400})
+    token_key = json.dumps("sso_access_token:forge-console")
+    token_value = json.dumps(access_token)
+    context.add_init_script(
+        f"window.sessionStorage.setItem({token_key}, {token_value});"
+    )
+    page = context.new_page()
+    page.on("pageerror", lambda error: page_errors.append(str(error)))
+    page.on(
+        "response",
+        lambda response: api_responses.append(
+            f"{response.request.method} {urlsplit(response.url).path} {response.status}"
+        )
+        if urlsplit(response.url).path.startswith("/api/v1/")
+        else None,
+    )
+    response = page.goto(page_url, wait_until="domcontentloaded", timeout=90_000)
+    if response is None or response.status != 200:
+        raise AssertionError(
+            "Forge Web Conversation SSE page response was "
+            f"{None if response is None else response.status}"
+        )
+    return page
+
+
+def _assert_conversation_stream(page, access_token, expected_page) -> None:
+    # Keep the browser journey on the same origin as the loaded Web
+    # app, while making the SSE request explicit and bearer-bound.
+    with page.expect_response(
+        lambda candidate: candidate.request.method == "GET"
+        and urlsplit(candidate.url).path == STREAM_PATH,
+        timeout=90_000,
+    ) as stream_response:
+        actual = _fetch_stream(page, access_token)
+
+    if actual.get("status") != 200:
+        raise AssertionError(
+            "Forge Web Conversation SSE returned "
+            f"{actual.get('status')}: {actual.get('body')!r}"
+        )
+    content_type = actual.get("contentType")
+    if not isinstance(content_type, str) or not content_type.lower().startswith(
+        "text/event-stream"
+    ):
+        raise AssertionError(
+            f"Forge Web Conversation SSE content type was {content_type!r}"
+        )
+    actual_page = _parse_single_event(actual.get("body"))
+    if actual_page != expected_page:
+        raise AssertionError(
+            "Forge Web Conversation SSE page drifted from the canonical "
+            f"projection: expected {expected_page!r}, got {actual_page!r}"
+        )
+    if stream_response.value.status != 200:
+        raise AssertionError(
+            "Forge Web Conversation SSE response event disagreed with "
+            f"fetch: {stream_response.value.status}"
+        )
+
+
+def _assert_browser_session(page, access_token, page_errors) -> None:
+    stored_token = page.evaluate(
+        "window.sessionStorage.getItem('sso_access_token:forge-console')"
+    )
+    if stored_token != access_token:
+        raise AssertionError(
+            "Forge token was not retained in browser tab sessionStorage"
+        )
+    if page_errors:
+        raise AssertionError(
+            f"Forge Web Conversation SSE page errors: {page_errors!r}"
+        )
+
+
+def _fetch_stream(page, access_token):
+    return page.evaluate(
+        """
+        async ({accessToken, path}) => {
+          const response = await fetch(
+            `${path}?after_cursor=0&limit=1&wait_ms=0`,
+            {
+              method: "GET",
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                Accept: "text/event-stream",
+              },
+              cache: "no-store",
+            },
+          );
+          return {
+            status: response.status,
+            contentType: response.headers.get("content-type"),
+            body: await response.text(),
+          };
+        }
+        """,
+        {"accessToken": access_token, "path": STREAM_PATH},
+    )
 
 
 def _required_text(value: dict, key: str) -> str:
