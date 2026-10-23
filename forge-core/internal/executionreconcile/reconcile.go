@@ -80,19 +80,8 @@ type Observation struct {
 // Observe classifies the supplied declarations at ObservedAtMS. It performs
 // no I/O and never turns a live lease into an execution or retry decision.
 func Observe(input Input) (Observation, error) {
-	if !validOwner(input.Owner) ||
-		!validIdentifier(input.ConversationID) || !validIdentifier(input.RunID) ||
-		!validIdentifier(input.AttemptID) || !validIdentifier(input.CommandID) ||
-		!validIdentifier(input.TargetID) || !validRunStatus(input.RunStatus) ||
-		!validAttemptState(input.AttemptState) || input.ObservedAtMS == 0 ||
-		input.ObservedAtMS > maxSafeInteger || input.Lease.Epoch == 0 ||
-		input.Lease.Epoch > maxSafeInteger || input.Lease.AttemptID != input.AttemptID ||
-		input.Lease.TargetID != input.TargetID || input.Lease.IssuedAtMS > maxSafeInteger ||
-		input.Lease.ExpiresAtMS > maxSafeInteger || input.ObservedAtMS < input.Lease.IssuedAtMS {
-		return Observation{}, errInvalid
-	}
-	if err := input.Lease.Validate(); err != nil {
-		return Observation{}, errInvalid
+	if err := validateInput(input); err != nil {
+		return Observation{}, err
 	}
 
 	terminalDisposition := "none"
@@ -139,6 +128,24 @@ func Observe(input Input) (Observation, error) {
 		PreviewOnly:            true,
 		Authority:              Authority{},
 	}, nil
+}
+
+func validateInput(input Input) error {
+	if !validOwner(input.Owner) ||
+		!validIdentifier(input.ConversationID) || !validIdentifier(input.RunID) ||
+		!validIdentifier(input.AttemptID) || !validIdentifier(input.CommandID) ||
+		!validIdentifier(input.TargetID) || !validRunStatus(input.RunStatus) ||
+		!validAttemptState(input.AttemptState) || input.ObservedAtMS == 0 ||
+		input.ObservedAtMS > maxSafeInteger || input.Lease.Epoch == 0 ||
+		input.Lease.Epoch > maxSafeInteger || input.Lease.AttemptID != input.AttemptID ||
+		input.Lease.TargetID != input.TargetID || input.Lease.IssuedAtMS > maxSafeInteger ||
+		input.Lease.ExpiresAtMS > maxSafeInteger || input.ObservedAtMS < input.Lease.IssuedAtMS {
+		return errInvalid
+	}
+	if err := input.Lease.Validate(); err != nil {
+		return errInvalid
+	}
+	return nil
 }
 
 // Validate verifies a decoded observation's shape and deterministic

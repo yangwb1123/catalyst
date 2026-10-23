@@ -11,12 +11,17 @@ from playwright.sync_api import sync_playwright
 
 SESSION_VIEW_PATH = "/api/v1/client-instances/session-view"
 RESOURCE_VIEW_PATH = "/api/v1/client-instances/resource-view"
+VIEWPORT = {"width": 1440, "height": 1400}
+EFFECT_PATHS = (
+    "/api/v1/devices",
+    "/api/v1/device-placement",
+    "/api/v1/runners",
+    "/api/v1/dispatch",
+)
 
 
 def main(input_path: str) -> None:
-    with open(input_path, "r", encoding="utf-8") as input_file:
-        test_input = json.load(input_file)
-
+    test_input = _load_input(input_path)
     page_url = test_input["page_url"]
     access_token = test_input["access_token"]
     expected_owner = test_input["owner"]
@@ -26,105 +31,137 @@ def main(input_path: str) -> None:
     api_responses: list[str] = []
 
     with sync_playwright() as playwright:
-        launch_options = {
-            "headless": True,
-            "args": ["--force-renderer-accessibility"],
-        }
-        executable_path = os.environ.get("FORGE_BROWSER_EXECUTABLE")
-        if executable_path:
-            launch_options["executable_path"] = executable_path
-        browser = playwright.chromium.launch(**launch_options)
+        browser = playwright.chromium.launch(**_launch_options())
         try:
-            context = browser.new_context(viewport={"width": 1440, "height": 1400})
-            token_key = json.dumps("sso_access_token:forge-console")
-            token_value = json.dumps(access_token)
-            context.add_init_script(
-                f"window.sessionStorage.setItem({token_key}, {token_value});"
-            )
+            context = browser.new_context(viewport=VIEWPORT)
+            _seed_session_token(context, access_token)
             page = context.new_page()
-            page.on("pageerror", lambda error: page_errors.append(str(error)))
-            page.on(
-                "response",
-                lambda response: api_responses.append(
-                    f"{response.request.method} {urlsplit(response.url).path} {response.status}"
-                )
-                if urlsplit(response.url).path.startswith("/api/v1/")
-                else None,
-            )
-            response = page.goto(
-                page_url, wait_until="domcontentloaded", timeout=90_000
-            )
-            if response is None or response.status != 200:
-                raise AssertionError(
-                    "Forge Web client-instance route response was "
-                    f"{None if response is None else response.status}"
-                )
+            _record_events(page, page_errors, api_responses)
+            _open_console(page, page_url)
+            _enable_accessibility_tree(page)
 
-            accessibility_button = page.locator("flt-semantics-placeholder")
-            accessibility_button.wait_for(state="attached", timeout=30_000)
-            accessibility_button.evaluate("element => element.click()")
-            page.wait_for_timeout(500)
-
-            actual_session_view = _fetch_candidate(
-                page, access_token, SESSION_VIEW_PATH
+            actual_session_view = _assert_candidate_projection(
+                page,
+                access_token,
+                SESSION_VIEW_PATH,
+                "session-view",
+                expected_session_view,
             )
-            if actual_session_view != expected_session_view:
-                raise AssertionError(
-                    "Forge Web client-instance/session-view drifted from the canonical "
-                    f"projection: expected {expected_session_view!r}, got {actual_session_view!r}"
-                )
             _assert_session_view_display_only(actual_session_view, expected_owner)
 
-            actual_resource_view = _fetch_candidate(
-                page, access_token, RESOURCE_VIEW_PATH
+            actual_resource_view = _assert_candidate_projection(
+                page,
+                access_token,
+                RESOURCE_VIEW_PATH,
+                "resource-view",
+                expected_resource_view,
             )
-            if actual_resource_view != expected_resource_view:
-                raise AssertionError(
-                    "Forge Web client-instance/resource-view drifted from the canonical "
-                    f"projection: expected {expected_resource_view!r}, got {actual_resource_view!r}"
-                )
             _assert_resource_view_display_only(actual_resource_view, expected_owner)
 
-            for path in (SESSION_VIEW_PATH, RESOURCE_VIEW_PATH):
-                candidate_responses = [
-                    item
-                    for item in api_responses
-                    if item.endswith(f"{path} 200")
-                ]
-                if len(candidate_responses) != 1:
-                    raise AssertionError(
-                        "Forge Web client-instance candidate request count drifted: "
-                        f"path={path!r} responses={api_responses!r}"
-                    )
-
-            effect_paths = (
-                "/api/v1/devices",
-                "/api/v1/device-placement",
-                "/api/v1/runners",
-                "/api/v1/dispatch",
-            )
-            effect_responses = [
-                item for item in api_responses if any(path in item for path in effect_paths)
-            ]
-            if effect_responses:
-                raise AssertionError(
-                    "Forge Web client-instance journey contacted an execution/device route: "
-                    f"{effect_responses!r}"
-                )
-
-            stored_token = page.evaluate(
-                "window.sessionStorage.getItem('sso_access_token:forge-console')"
-            )
-            if stored_token != access_token:
-                raise AssertionError(
-                    "Forge token was not retained in browser tab sessionStorage"
-                )
-            if page_errors:
-                raise AssertionError(
-                    f"Forge Web client-instance page errors: {page_errors!r}"
-                )
+            _assert_candidate_request_counts(api_responses)
+            _assert_no_effect_route_contact(api_responses)
+            _assert_browser_session(page, access_token, page_errors)
         finally:
             browser.close()
+
+
+def _load_input(input_path: str) -> dict:
+    with open(input_path, "r", encoding="utf-8") as input_file:
+        return json.load(input_file)
+
+
+def _launch_options() -> dict:
+    launch_options = {
+        "headless": True,
+        "args": ["--force-renderer-accessibility"],
+    }
+    executable_path = os.environ.get("FORGE_BROWSER_EXECUTABLE")
+    if executable_path:
+        launch_options["executable_path"] = executable_path
+    return launch_options
+
+
+def _seed_session_token(context, access_token: str) -> None:
+    token_key = json.dumps("sso_access_token:forge-console")
+    token_value = json.dumps(access_token)
+    context.add_init_script(
+        f"window.sessionStorage.setItem({token_key}, {token_value});"
+    )
+
+
+def _record_events(page, page_errors: list[str], api_responses: list[str]) -> None:
+    page.on("pageerror", lambda error: page_errors.append(str(error)))
+    page.on(
+        "response",
+        lambda response: api_responses.append(
+            f"{response.request.method} {urlsplit(response.url).path} {response.status}"
+        )
+        if urlsplit(response.url).path.startswith("/api/v1/")
+        else None,
+    )
+
+
+def _open_console(page, page_url: str) -> None:
+    response = page.goto(page_url, wait_until="domcontentloaded", timeout=90_000)
+    if response is None or response.status != 200:
+        raise AssertionError(
+            "Forge Web client-instance route response was "
+            f"{None if response is None else response.status}"
+        )
+
+
+def _enable_accessibility_tree(page) -> None:
+    accessibility_button = page.locator("flt-semantics-placeholder")
+    accessibility_button.wait_for(state="attached", timeout=30_000)
+    accessibility_button.evaluate("element => element.click()")
+    page.wait_for_timeout(500)
+
+
+def _assert_candidate_projection(page, access_token, path, label, expected) -> dict:
+    actual_view = _fetch_candidate(page, access_token, path)
+    if actual_view != expected:
+        raise AssertionError(
+            f"Forge Web client-instance/{label} drifted from the canonical "
+            f"projection: expected {expected!r}, got {actual_view!r}"
+        )
+    return actual_view
+
+
+def _assert_candidate_request_counts(api_responses: list[str]) -> None:
+    for path in (SESSION_VIEW_PATH, RESOURCE_VIEW_PATH):
+        candidate_responses = [
+            item for item in api_responses if item.endswith(f"{path} 200")
+        ]
+        if len(candidate_responses) != 1:
+            raise AssertionError(
+                "Forge Web client-instance candidate request count drifted: "
+                f"path={path!r} responses={api_responses!r}"
+            )
+
+
+def _assert_no_effect_route_contact(api_responses: list[str]) -> None:
+    effect_responses = [
+        item for item in api_responses if any(path in item for path in EFFECT_PATHS)
+    ]
+    if effect_responses:
+        raise AssertionError(
+            "Forge Web client-instance journey contacted an execution/device route: "
+            f"{effect_responses!r}"
+        )
+
+
+def _assert_browser_session(page, access_token: str, page_errors: list[str]) -> None:
+    stored_token = page.evaluate(
+        "window.sessionStorage.getItem('sso_access_token:forge-console')"
+    )
+    if stored_token != access_token:
+        raise AssertionError(
+            "Forge token was not retained in browser tab sessionStorage"
+        )
+    if page_errors:
+        raise AssertionError(
+            f"Forge Web client-instance page errors: {page_errors!r}"
+        )
 
 
 def _fetch_candidate(page, access_token: str, path: str) -> dict:
