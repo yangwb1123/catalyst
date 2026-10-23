@@ -18,6 +18,7 @@ struct Fixture {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // frozen wire shape: independent authority flags, not a state machine
 struct Authority {
     lease_issued: bool,
     terminal_persisted: bool,

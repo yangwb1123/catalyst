@@ -291,6 +291,7 @@ fn restore_case(
     )
 }
 
+#[allow(clippy::too_many_lines)] // single restore-and-validate scenario kept linear for readability
 fn restore_image(
     fixture: &Fixture,
     image: &ImageFixture,
@@ -310,6 +311,8 @@ fn restore_image(
     )
 }
 
+#[allow(clippy::too_many_arguments)] // test fixture keeps every override explicit
+#[allow(clippy::too_many_lines)] // one linear restore-and-validate scenario
 fn restore_image_with_overrides(
     fixture: &Fixture,
     image: &ImageFixture,
@@ -466,7 +469,6 @@ fn capabilities(value: &CapabilitiesFixture) -> CapabilitySnapshot {
 fn persistence_error_code(error: PersistenceError) -> &'static str {
     match error {
         PersistenceError::RevisionConflict => "revision_conflict",
-        PersistenceError::InvalidPersistedState => "invalid_persisted_state",
         PersistenceError::RevisionOverflow => "revision_overflow",
         PersistenceError::InvalidDeviceRecord => "invalid_device_record",
         PersistenceError::InvalidRunnerRecord => "invalid_runner_record",
@@ -474,8 +476,8 @@ fn persistence_error_code(error: PersistenceError) -> &'static str {
         PersistenceError::InventoryOwnerMismatch => "owner_mismatch",
         PersistenceError::DeviceBindingChanged => "device_binding_changed",
         PersistenceError::InvalidEvaluationOwner => "invalid_evaluation_owner",
-        PersistenceError::InventoryStatus(_) | PersistenceError::DeviceHeartbeat(_) => {
-            "invalid_persisted_state"
-        }
+        PersistenceError::InvalidPersistedState
+        | PersistenceError::InventoryStatus(_)
+        | PersistenceError::DeviceHeartbeat(_) => "invalid_persisted_state",
     }
 }

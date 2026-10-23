@@ -16,6 +16,7 @@ struct Fixture {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // frozen wire shape: independent authority flags, not a state machine
 struct Authority {
     device_identity_verified: bool,
     command_persisted: bool,
@@ -71,6 +72,7 @@ struct Expected {
 }
 
 #[test]
+#[allow(clippy::needless_pass_by_value)] // test driver dispatches on the owned case it just built
 fn lease_fencing_contract_fixture() {
     let fixture: Fixture = serde_json::from_str(FIXTURE).expect("lease fixture JSON");
     assert_eq!(fixture.schema_version, "forge.runner-lease-fencing/v1");
@@ -89,6 +91,7 @@ fn lease_fencing_contract_fixture() {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)] // the driver dispatches on the owned case it just built
 fn run_case(grant: &LeaseGrant, case: Case) {
     match case.operation.as_str() {
         "active" => assert_active(grant, &case),
@@ -198,9 +201,8 @@ fn assert_lease_result<T>(name: &str, expected: &Expected, result: Result<T, Lea
         result.unwrap_or_else(|error| panic!("{name}: rejected: {error}"));
         return;
     }
-    let error = match result {
-        Ok(_) => panic!("{name}: accepted unexpectedly"),
-        Err(error) => error,
+    let Err(error) = result else {
+        panic!("{name}: accepted unexpectedly")
     };
     assert_eq!(error.code(), expected.error.as_deref().unwrap(), "{name}");
 }

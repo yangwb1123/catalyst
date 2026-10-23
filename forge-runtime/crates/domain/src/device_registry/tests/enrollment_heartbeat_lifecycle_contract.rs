@@ -89,6 +89,7 @@ struct GpuFixture {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // frozen wire shape: independent authority flags, not a state machine
 struct AuthorityFixture {
     identity_verified: bool,
     challenge_consumed: bool,

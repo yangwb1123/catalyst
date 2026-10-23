@@ -9,6 +9,7 @@ fn make_owner(subject: &str) -> SnapshotOwner {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // test builder mirrors the persisted-state fields one-for-one
 fn state(
     owner: &SnapshotOwner,
     device_id: &str,
@@ -169,18 +170,22 @@ fn persisted_inventory_observation_rejects_unsafe_or_lossy_values() {
 
 fn assert_binding_rejections(base: &PersistedInventoryState, owner: &SnapshotOwner) {
     assert_eq!(
-        build_persisted_inventory_observation(&[base.clone()], &make_owner("other"), 200_000),
+        build_persisted_inventory_observation(
+            std::slice::from_ref(base),
+            &make_owner("other"),
+            200_000
+        ),
         Err(PersistedInventoryObservationError::Persistence(
             PersistenceError::InventoryOwnerMismatch,
         ))
     );
     assert_eq!(
-        build_persisted_inventory_observation(&[base.clone()], owner, 0),
+        build_persisted_inventory_observation(std::slice::from_ref(base), owner, 0),
         Err(PersistedInventoryObservationError::InvalidObservation)
     );
     assert_eq!(
         build_persisted_inventory_observation(
-            &[base.clone()],
+            std::slice::from_ref(base),
             owner,
             MAX_PERSISTED_INVENTORY_OBSERVATION_SAFE_INTEGER + 1,
         ),

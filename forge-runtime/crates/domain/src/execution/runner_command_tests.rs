@@ -1,6 +1,6 @@
 use super::{
     MAX_RUNNER_COMMAND_OUTPUT_BYTES, RunnerCommand, RunnerCommandError, RunnerTerminalReceipt,
-    observe_runner_terminal_receipt,
+    RunnerTerminalReceiptAuthority, observe_runner_terminal_receipt,
 };
 use crate::execution::lease::{LeaseGrant, TerminalDisposition};
 use serde::Deserialize;
@@ -96,7 +96,10 @@ fn terminal_receipt_observation_is_preview_only_and_marks_uncertainty() {
     assert!(observation.receipt_valid && observation.preview_only);
     assert!(!observation.uncertain && !observation.reconciliation_required);
     assert_eq!(observation.follow_up, "none");
-    assert_eq!(observation.authority, Default::default());
+    assert_eq!(
+        observation.authority,
+        RunnerTerminalReceiptAuthority::default()
+    );
 
     let uncertain = RunnerTerminalReceipt::from_command(
         &command,

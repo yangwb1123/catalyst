@@ -21,6 +21,7 @@ struct Fixture {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // frozen wire shape: independent authority flags, not a state machine
 struct Authority {
     device_identity_verified: bool,
     references_resolved: bool,
@@ -41,6 +42,7 @@ struct Case {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_field_names)] // frozen wire shape: every field is a *_version binding
 struct WireRequest {
     scope_ref: ScopeRef,
     attempt_ref: EntityRef,
@@ -61,6 +63,7 @@ struct WireRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_field_names)] // frozen wire shape: every field is a max_* budget
 struct WireControlVersionBinding {
     objective_version: i64,
     change_version: i64,
@@ -70,6 +73,7 @@ struct WireControlVersionBinding {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_field_names)] // frozen wire shape: every field is a max_* budget
 struct WireAttemptBudget {
     max_duration_ms: i64,
     max_cost_usd_micros: i64,

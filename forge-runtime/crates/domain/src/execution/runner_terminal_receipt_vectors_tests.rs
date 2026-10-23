@@ -32,6 +32,7 @@ struct ReceiptVector {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // frozen wire shape: independent authority flags, not a state machine
 struct ReceiptExpectation {
     command_sha256: String,
     disposition_kind: String,

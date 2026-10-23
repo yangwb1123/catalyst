@@ -28,6 +28,7 @@ struct SessionRunnerReceiptVector {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // frozen wire shape: independent authority flags, not a state machine
 struct SessionRunnerReceiptVectorExpected {
     command_id: String,
     command_sha256: String,

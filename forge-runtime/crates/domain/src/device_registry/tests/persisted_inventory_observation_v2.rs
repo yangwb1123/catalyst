@@ -12,6 +12,7 @@ fn make_owner(subject: &str) -> SnapshotOwner {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // test builder mirrors the persisted-state fields one-for-one
 fn state(
     owner: &SnapshotOwner,
     device_id: &str,
@@ -124,7 +125,8 @@ fn persisted_inventory_observation_v2_preserves_owner_and_rejects_foreign_values
         200_000,
     );
     let encoded = serde_json::to_value(
-        build_persisted_inventory_observation_v2(&[value.clone()], &owner, 200_000).unwrap(),
+        build_persisted_inventory_observation_v2(std::slice::from_ref(&value), &owner, 200_000)
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(encoded["devices"][0]["device"]["reservation_state"], "none");

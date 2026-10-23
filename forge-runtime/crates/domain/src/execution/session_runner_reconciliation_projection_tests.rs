@@ -20,7 +20,10 @@ fn canonical_projection_matches_the_local_history_reduction() {
     assert_eq!(derived.reconciliation_kind, "manual");
     assert!(!derived.automatic_retry);
     assert!(derived.selected_target_id.is_none());
-    assert_eq!(derived.authority, Default::default());
+    assert_eq!(
+        derived.authority,
+        SessionRunnerReconciliationAuthority::default()
+    );
 }
 
 #[test]

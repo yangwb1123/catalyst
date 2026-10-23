@@ -197,6 +197,7 @@ mod tests {
 
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
+    #[allow(clippy::struct_excessive_bools)] // frozen wire shape: independent authority flags, not a state machine
     struct Authority {
         body_included: bool,
         run_created: bool,
@@ -214,6 +215,7 @@ mod tests {
 
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
+    #[allow(clippy::struct_excessive_bools)] // frozen wire shape: independent authority flags, not a state machine
     struct MetadataFixture {
         operation: String,
         conversation_id: Option<String>,
@@ -226,6 +228,8 @@ mod tests {
 
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
+    #[allow(clippy::struct_field_names)] // frozen wire shape: recovered-record fields keep their serialized names
+    #[allow(clippy::struct_excessive_bools)] // frozen wire shape: independent recovery flags, not a state machine
     struct Expected {
         accepted: bool,
         #[serde(default)]

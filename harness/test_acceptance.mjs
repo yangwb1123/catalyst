@@ -91,6 +91,10 @@ test('portable Skill Python is not misclassified as unowned application source',
     const skill = join(dir, 'skills', 'portable', 'scripts');
     mkdirSync(skill, { recursive: true });
     writeFileSync(join(skill, 'capture.py'), 'pass\n');
+    // Repository tooling in scripts/ is not unowned application source either:
+    // its suites are executed by the Python lane, not by project discovery.
+    mkdirSync(join(dir, 'scripts'), { recursive: true });
+    writeFileSync(join(dir, 'scripts', 'browser_e2e.py'), 'pass\n');
     let plans = discoverProjectTestPlans(dir);
     assert.equal(plans.some((plan) => plan.label === 'python:unowned-source'), false);
 

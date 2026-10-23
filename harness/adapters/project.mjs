@@ -32,8 +32,8 @@ const PROJECT_SKIP_DIRS = new Set([
 ]);
 const TEST_PROJECT_SKIP_DIRS = new Set([
   ...PROJECT_SKIP_DIRS, '.agent', '.ai', '.arch', '.github', 'docs', 'harness', 'skills',
+  'scripts', // repo tooling: its Python suites run in the acceptance Python lane
 ]);
-
 const JAVA_PROFILES = [
   {
     name: 'maven',

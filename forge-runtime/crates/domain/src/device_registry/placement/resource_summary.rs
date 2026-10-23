@@ -108,9 +108,9 @@ pub fn observe_device_resource_summary(
     })
 }
 
-fn index_inventory<'a>(
-    input: &'a DeviceResourceSummaryRequest,
-) -> Result<HashMap<DeviceId, &'a DevicePlacementCandidate>, DeviceResourceSummaryError> {
+fn index_inventory(
+    input: &DeviceResourceSummaryRequest,
+) -> Result<HashMap<DeviceId, &DevicePlacementCandidate>, DeviceResourceSummaryError> {
     if input.inventory.len() > MAX_RESOURCE_SUMMARY_DECLARATIONS
         || !valid_placement(&input.placement, &input.owner)
     {

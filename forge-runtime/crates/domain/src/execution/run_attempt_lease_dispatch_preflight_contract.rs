@@ -6,6 +6,7 @@ const FIXTURE: &str = include_str!(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // frozen wire shape: independent authority flags, not a state machine
 struct Fixture {
     schema_version: String,
     evaluation_mode: String,
@@ -41,6 +42,7 @@ struct Owner {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // frozen wire shape: independent authority flags, not a state machine
 struct Authority {
     identity_verified: bool,
     run_authoritative: bool,
@@ -53,6 +55,7 @@ struct Authority {
 }
 
 #[test]
+#[allow(clippy::needless_pass_by_value)] // authority fixture is consumed field by field in the assertion
 fn run_attempt_lease_dispatch_preflight_fixture_is_metadata_only() {
     let fixture: Fixture = serde_json::from_str(FIXTURE).expect("strict preflight fixture");
     assert_eq!(
@@ -87,6 +90,7 @@ fn run_attempt_lease_dispatch_preflight_fixture_is_metadata_only() {
     assert_authority_is_false(fixture.authority);
 }
 
+#[allow(clippy::needless_pass_by_value)] // fixture fields are read one by one in the assertion
 fn assert_authority_is_false(authority: Authority) {
     assert!(!authority.identity_verified);
     assert!(!authority.run_authoritative);
