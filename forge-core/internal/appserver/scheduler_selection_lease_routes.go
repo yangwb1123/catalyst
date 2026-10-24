@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 
 	"forgeos/forge-core/internal/authn"
@@ -260,13 +261,13 @@ func (handler schedulerSelectionLeaseHandler) evaluateInventoryPlacement(
 	return placement, true
 }
 
-func schedulerSelectionLeaseCandidates(placement deviceplacement.PersistedInventoryPlacementV2Evaluation) []executionlease.ClaimCandidate {
-	candidates := make([]executionlease.ClaimCandidate, 0, placement.EligibleCandidateCount)
+func schedulerSelectionLeaseCandidates(placement deviceplacement.PersistedInventoryPlacementV2Evaluation) []executionleaseregistry.ClaimCandidate {
+	candidates := make([]executionleaseregistry.ClaimCandidate, 0, placement.EligibleCandidateCount)
 	for _, decision := range placement.Decisions {
 		if !decision.MatchesRequirements {
 			continue
 		}
-		candidates = append(candidates, executionlease.ClaimCandidate{
+		candidates = append(candidates, executionleaseregistry.ClaimCandidate{
 			DeviceID: decision.DeviceID, InstanceID: decision.InstanceID,
 			Revision: decision.Revision, Generation: decision.Generation,
 			HeartbeatSequence: decision.HeartbeatSequence,
@@ -301,7 +302,7 @@ func (handler schedulerSelectionLeaseHandler) claimLease(
 		return
 	}
 	requestDigest := sha256.Sum256(canonicalRequest)
-	claim, replayed, err := registry.Claim(r.Context(), executionlease.ClaimRequest{
+	claim, replayed, err := registry.Claim(r.Context(), executionleaseregistry.ClaimRequest{
 		ConversationID: request.ConversationID, RunID: request.RunID, AttemptID: request.AttemptID,
 		IdempotencyKey: idempotencyKey, RequestSHA256: hex.EncodeToString(requestDigest[:]),
 		IssuedAtMS: uint64(evaluatedAtMS), TTLMS: request.TTLMS,
@@ -378,7 +379,7 @@ func (handler schedulerSelectionLeaseRenewalHandler) renewLease(
 		writeConversationBackendError(w, r, err)
 		return
 	}
-	entry, replayed, err := registry.Renew(r.Context(), executionlease.RenewRequest{
+	entry, replayed, err := registry.Renew(r.Context(), executionleaseregistry.RenewRequest{
 		ConversationID: request.ConversationID, RunID: request.RunID, AttemptID: request.AttemptID,
 		Proof: executionlease.LeaseProof{
 			AttemptID: request.AttemptID, TargetID: request.TargetID,
@@ -395,10 +396,10 @@ func (handler schedulerSelectionLeaseRenewalHandler) renewLease(
 }
 
 func writeSchedulerSelectionLeaseResponse(
-	w http.ResponseWriter, r *http.Request, owner model.Owner, entry executionlease.RegistryEntry, replayed bool, invalidMessage string,
+	w http.ResponseWriter, r *http.Request, owner model.Owner, entry executionleaseregistry.RegistryEntry, replayed bool, invalidMessage string,
 ) {
 	response := schedulerSelectionLeaseResponse{
-		SchemaVersion: executionlease.RegistrySchemaVersion, EvaluationMode: executionlease.RegistryEvaluationMode,
+		SchemaVersion: executionleaseregistry.RegistrySchemaVersion, EvaluationMode: executionleaseregistry.RegistryEvaluationMode,
 		Owner:          deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		ConversationID: entry.ConversationID, RunID: entry.RunID, AttemptID: entry.AttemptID,
 		DeviceID: entry.DeviceID, InstanceID: entry.InstanceID,

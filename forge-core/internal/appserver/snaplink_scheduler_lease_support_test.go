@@ -6,7 +6,7 @@ import (
 	"forgeos/forge-core/internal/deviceidentity"
 	"forgeos/forge-core/internal/deviceinventory"
 	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,8 +63,8 @@ func assertSchedulerLeaseE2EReceipt(
 	replayed bool,
 ) {
 	t.Helper()
-	if value.SchemaVersion != executionlease.RegistrySchemaVersion ||
-		value.EvaluationMode != executionlease.RegistryEvaluationMode ||
+	if value.SchemaVersion != executionleaseregistry.RegistrySchemaVersion ||
+		value.EvaluationMode != executionleaseregistry.RegistryEvaluationMode ||
 		value.Owner != (deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
 		value.ConversationID != request.ConversationID || value.RunID != request.RunID ||
 		value.AttemptID != request.AttemptID || value.DeviceID != deviceID || value.InstanceID != instanceID ||
@@ -88,8 +88,8 @@ func assertSchedulerLeaseReleaseE2EReceipt(
 	replayed bool,
 ) {
 	t.Helper()
-	if value.SchemaVersion != executionlease.RegistrySchemaVersion ||
-		value.EvaluationMode != executionlease.RegistryReleaseEvaluationMode ||
+	if value.SchemaVersion != executionleaseregistry.RegistrySchemaVersion ||
+		value.EvaluationMode != executionleaseregistry.RegistryReleaseEvaluationMode ||
 		value.Owner != (deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
 		value.ConversationID != request.ConversationID || value.RunID != request.RunID ||
 		value.AttemptID != request.AttemptID || value.DeviceID != expectedDeviceID ||

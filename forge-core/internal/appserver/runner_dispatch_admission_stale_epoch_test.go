@@ -3,6 +3,7 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,7 +15,6 @@ import (
 	"forgeos/forge-core/internal/deviceidentity"
 	"forgeos/forge-core/internal/deviceinventory"
 	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
 )
 
 // TestRunnerDispatchAdmissionRejectsStaleEpochAfterSchedulerRenewal proves
@@ -66,7 +66,7 @@ func TestRunnerDispatchAdmissionRejectsStaleEpochAfterSchedulerRenewal(t *testin
 
 func claimAndRenewDispatchAdmissionTestLease(
 	t *testing.T, owner deviceidentity.Owner,
-) (executionlease.RegistryEntry, executionlease.RegistryEntry, string, string) {
+) (executionleaseregistry.RegistryEntry, executionleaseregistry.RegistryEntry, string, string) {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
 	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
@@ -78,11 +78,11 @@ func claimAndRenewDispatchAdmissionTestLease(
 		t.Fatal(err)
 	}
 	now := uint64(time.Now().UnixMilli())
-	entry, replayed, err := leaseAdapter.Claim(context.Background(), executionlease.ClaimRequest{
+	entry, replayed, err := leaseAdapter.Claim(context.Background(), executionleaseregistry.ClaimRequest{
 		ConversationID: "conversation-dispatch-fence", RunID: "run-dispatch-fence", AttemptID: "attempt-dispatch-fence",
-		IdempotencyKey: "dispatch-fence-claim-000001", RequestSHA256: executionlease.RequestDigest([]byte("claim")),
+		IdempotencyKey: "dispatch-fence-claim-000001", RequestSHA256: executionleaseregistry.RequestDigest([]byte("claim")),
 		IssuedAtMS: now - 1_000, TTLMS: 30_000,
-	}, []executionlease.ClaimCandidate{{
+	}, []executionleaseregistry.ClaimCandidate{{
 		DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1,
 	}})
 	if err != nil || replayed {
@@ -97,10 +97,10 @@ func claimAndRenewDispatchAdmissionTestLease(
 	if err != nil {
 		t.Fatal(err)
 	}
-	renewed, replayed, err := leaseAdapter.Renew(context.Background(), executionlease.RenewRequest{
+	renewed, replayed, err := leaseAdapter.Renew(context.Background(), executionleaseregistry.RenewRequest{
 		ConversationID: entry.ConversationID, RunID: entry.RunID, AttemptID: entry.AttemptID,
 		Proof: entry.Grant.Proof(), IdempotencyKey: "dispatch-fence-renew-000001",
-		RequestSHA256: executionlease.RequestDigest([]byte("renew")), IssuedAtMS: now, TTLMS: 30_000,
+		RequestSHA256: executionleaseregistry.RequestDigest([]byte("renew")), IssuedAtMS: now, TTLMS: 30_000,
 	})
 	if err != nil || replayed || renewed.Grant.Epoch != entry.Grant.Epoch+1 || renewed.Grant.FencingToken == entry.Grant.FencingToken {
 		t.Fatalf("renewed=%#v replayed=%v entry=%#v err=%v", renewed, replayed, entry, err)
@@ -128,7 +128,7 @@ func newStaleEpochDispatchAdmissionTestSession(t *testing.T, registryPath, lease
 }
 
 func staleEpochDispatchAdmissionTestRequest(
-	owner deviceidentity.Owner, entry executionlease.RegistryEntry,
+	owner deviceidentity.Owner, entry executionleaseregistry.RegistryEntry,
 ) deviceplacement.RunnerDispatchAdmissionRequest {
 	return deviceplacement.RunnerDispatchAdmissionRequest{
 		Owner: ownerToPlacement(owner), ConversationID: entry.ConversationID, RunID: entry.RunID,

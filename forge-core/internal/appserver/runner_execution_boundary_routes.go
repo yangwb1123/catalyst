@@ -3,6 +3,7 @@ package appserver
 import (
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/url"
 	"strings"
@@ -147,7 +148,7 @@ func (handler runnerExecutionBoundaryHandler) serveLeasePreview(
 
 func (handler runnerExecutionBoundaryHandler) writeObservation(
 	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerExecutionBoundaryPreviewRequest,
-	entry executionlease.RegistryEntry, evaluatedAtMS uint64,
+	entry executionleaseregistry.RegistryEntry, evaluatedAtMS uint64,
 ) {
 	observation, err := deviceplacement.ObserveRunnerExecutionBoundaryPreview(
 		request,
@@ -189,9 +190,9 @@ func runnerExecutionBoundaryPathIDs(path string) (string, string, bool) {
 
 func runnerExecutionBoundaryError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, executionlease.ErrLeaseStale):
+	case errors.Is(err, executionleaseregistry.ErrLeaseStale):
 		writeConversationError(w, r, http.StatusConflict, "lease_stale", "Runner execution boundary proof is stale")
-	case errors.Is(err, executionlease.ErrLeaseNotFound):
+	case errors.Is(err, executionleaseregistry.ErrLeaseNotFound):
 		writeConversationError(w, r, http.StatusConflict, "lease_not_found", "Runner execution boundary proof is not registered")
 	default:
 		writeConversationBackendError(w, r, err)

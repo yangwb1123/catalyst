@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 
 	"forgeos/forge-core/internal/deviceidentity"
@@ -78,7 +79,7 @@ func (handler schedulerSelectionLeaseReleaseHandler) releaseLease(
 		writeConversationBackendError(w, r, err)
 		return
 	}
-	entry, replayed, err := registry.Release(r.Context(), executionlease.ReleaseRequest{
+	entry, replayed, err := registry.Release(r.Context(), executionleaseregistry.ReleaseRequest{
 		ConversationID: request.ConversationID, RunID: request.RunID, AttemptID: request.AttemptID,
 		Proof: executionlease.LeaseProof{
 			AttemptID: request.AttemptID, TargetID: request.TargetID,
@@ -94,11 +95,11 @@ func (handler schedulerSelectionLeaseReleaseHandler) releaseLease(
 }
 
 func writeSchedulerSelectionLeaseReleaseResponse(
-	w http.ResponseWriter, r *http.Request, owner model.Owner, entry executionlease.RegistryEntry, replayed bool,
+	w http.ResponseWriter, r *http.Request, owner model.Owner, entry executionleaseregistry.RegistryEntry, replayed bool,
 ) {
 	response := schedulerSelectionLeaseReleaseResponse{
-		SchemaVersion:  executionlease.RegistrySchemaVersion,
-		EvaluationMode: executionlease.RegistryReleaseEvaluationMode,
+		SchemaVersion:  executionleaseregistry.RegistrySchemaVersion,
+		EvaluationMode: executionleaseregistry.RegistryReleaseEvaluationMode,
 		Owner:          deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		ConversationID: entry.ConversationID, RunID: entry.RunID, AttemptID: entry.AttemptID,
 		DeviceID: entry.DeviceID, InstanceID: entry.InstanceID, Epoch: entry.Grant.Epoch,
@@ -114,25 +115,25 @@ func writeSchedulerSelectionLeaseReleaseResponse(
 
 func schedulerSelectionLeaseError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, executionlease.ErrIdempotencyConflict):
+	case errors.Is(err, executionleaseregistry.ErrIdempotencyConflict):
 		writeConversationError(w, r, http.StatusConflict, "idempotency_conflict", "idempotency key conflicts with an existing lease")
-	case errors.Is(err, executionlease.ErrTargetReserved):
+	case errors.Is(err, executionleaseregistry.ErrTargetReserved):
 		writeConversationError(w, r, http.StatusConflict, "target_reserved", "all eligible targets are currently reserved")
-	case errors.Is(err, executionlease.ErrNoEligibleTarget):
+	case errors.Is(err, executionleaseregistry.ErrNoEligibleTarget):
 		writeConversationError(w, r, http.StatusConflict, "no_eligible_target", "no eligible target is available")
-	case errors.Is(err, executionlease.ErrInvalidClaimRequest):
+	case errors.Is(err, executionleaseregistry.ErrInvalidClaimRequest):
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "scheduler lease request is invalid")
-	case errors.Is(err, executionlease.ErrInvalidRenewRequest):
+	case errors.Is(err, executionleaseregistry.ErrInvalidRenewRequest):
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "scheduler lease renewal request is invalid")
-	case errors.Is(err, executionlease.ErrLeaseNotFound):
+	case errors.Is(err, executionleaseregistry.ErrLeaseNotFound):
 		writeConversationError(w, r, http.StatusConflict, "lease_not_found", "scheduler lease proof is not registered")
-	case errors.Is(err, executionlease.ErrLeaseStale):
+	case errors.Is(err, executionleaseregistry.ErrLeaseStale):
 		writeConversationError(w, r, http.StatusConflict, "lease_stale", "scheduler lease proof is stale")
 	case errors.Is(err, executionlease.ErrLeaseExpired):
 		writeConversationError(w, r, http.StatusConflict, "lease_expired", "scheduler lease has expired")
-	case errors.Is(err, executionlease.ErrInvalidReleaseRequest):
+	case errors.Is(err, executionleaseregistry.ErrInvalidReleaseRequest):
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "scheduler lease release request is invalid")
-	case errors.Is(err, executionlease.ErrLeaseReleased):
+	case errors.Is(err, executionleaseregistry.ErrLeaseReleased):
 		writeConversationError(w, r, http.StatusConflict, "lease_released", "scheduler lease is already released")
 	default:
 		writeConversationBackendError(w, r, err)

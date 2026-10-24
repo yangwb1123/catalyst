@@ -3,6 +3,7 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,7 +12,6 @@ import (
 
 	"forgeos/forge-core/internal/deviceidentity"
 	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/executionlease"
 	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
@@ -58,7 +58,7 @@ func TestSchedulerSelectionLeaseRenewalRequiresRunButReleaseSurvivesRunDeletion(
 	assertSchedulerReleaseAfterRunDeletion(t, authenticator.Handler(releaseRoute), identity, renewed)
 }
 
-func claimSchedulerRunBindingTestLease(t *testing.T, owner deviceidentity.Owner) (string, executionlease.RegistryEntry) {
+func claimSchedulerRunBindingTestLease(t *testing.T, owner deviceidentity.Owner) (string, executionleaseregistry.RegistryEntry) {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.Chmod(root, 0o700); err != nil {
@@ -71,11 +71,11 @@ func claimSchedulerRunBindingTestLease(t *testing.T, owner deviceidentity.Owner)
 	if err != nil {
 		t.Fatal(err)
 	}
-	claimed, _, err := registry.Claim(context.Background(), executionlease.ClaimRequest{
+	claimed, _, err := registry.Claim(context.Background(), executionleaseregistry.ClaimRequest{
 		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
-		IdempotencyKey: "claim-key-000001", RequestSHA256: executionlease.RequestDigest([]byte("claim")),
+		IdempotencyKey: "claim-key-000001", RequestSHA256: executionleaseregistry.RequestDigest([]byte("claim")),
 		IssuedAtMS: 1_000, TTLMS: 30_000,
-	}, []executionlease.ClaimCandidate{{
+	}, []executionleaseregistry.ClaimCandidate{{
 		DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1,
 	}})
 	if err != nil {
@@ -85,7 +85,7 @@ func claimSchedulerRunBindingTestLease(t *testing.T, owner deviceidentity.Owner)
 }
 
 func renewSchedulerRunBindingTestLease(
-	t *testing.T, handler http.Handler, identity *conversationTestIdentity, claimed executionlease.RegistryEntry,
+	t *testing.T, handler http.Handler, identity *conversationTestIdentity, claimed executionleaseregistry.RegistryEntry,
 ) (schedulerSelectionLeaseRenewalRequest, schedulerSelectionLeaseResponse) {
 	t.Helper()
 	renewal := schedulerSelectionLeaseRenewalRequest{

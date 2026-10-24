@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"io"
 	"os"
 	"path/filepath"
@@ -82,7 +83,7 @@ func NewPersistedExecutionLeaseRegistryFileSetReadAdapter(
 	owner deviceidentity.Owner,
 ) (PersistedExecutionLeaseRegistryFileSetReadAdapter, error) {
 	if strings.TrimSpace(path) == "" || filepath.Clean(path) == "." ||
-		!executionlease.RegistryOwnerValid(owner) {
+		!executionleaseregistry.RegistryOwnerValid(owner) {
 		return PersistedExecutionLeaseRegistryFileSetReadAdapter{}, ErrExecutionLeaseRegistryInvalid
 	}
 	return PersistedExecutionLeaseRegistryFileSetReadAdapter{path: filepath.Clean(path), owner: owner}, nil
@@ -97,28 +98,28 @@ func (adapter PersistedExecutionLeaseRegistryFileSetReadAdapter) Lookup(
 	runID string,
 	attemptID string,
 	proof executionlease.LeaseProof,
-) (executionlease.RegistryEntry, error) {
+) (executionleaseregistry.RegistryEntry, error) {
 	if ctx == nil || strings.TrimSpace(adapter.path) == "" ||
-		!executionlease.RegistryOwnerValid(adapter.owner) {
-		return executionlease.RegistryEntry{}, ErrExecutionLeaseRegistryInvalid
+		!executionleaseregistry.RegistryOwnerValid(adapter.owner) {
+		return executionleaseregistry.RegistryEntry{}, ErrExecutionLeaseRegistryInvalid
 	}
 	if err := ctx.Err(); err != nil {
-		return executionlease.RegistryEntry{}, err
+		return executionleaseregistry.RegistryEntry{}, err
 	}
 	lock, err := acquireLifecycleRegistryFileLock(adapter.path)
 	if err != nil {
-		return executionlease.RegistryEntry{}, fmt.Errorf("%w: acquire lock: %v", ErrExecutionLeaseRegistryInvalid, err)
+		return executionleaseregistry.RegistryEntry{}, fmt.Errorf("%w: acquire lock: %v", ErrExecutionLeaseRegistryInvalid, err)
 	}
 	defer func() { _ = lock.Close() }()
 	if err := ctx.Err(); err != nil {
-		return executionlease.RegistryEntry{}, err
+		return executionleaseregistry.RegistryEntry{}, err
 	}
 	_, _, _, entries, err := readExecutionLeaseRegistryFile(adapter.path, adapter.owner)
 	if err != nil {
-		return executionlease.RegistryEntry{}, err
+		return executionleaseregistry.RegistryEntry{}, err
 	}
 	highestEpoch := uint64(0)
-	var matched executionlease.RegistryEntry
+	var matched executionleaseregistry.RegistryEntry
 	foundMatch := false
 	for _, entry := range entries {
 		if entry.ConversationID != conversationID || entry.RunID != runID || entry.AttemptID != attemptID || entry.InstanceID != proof.TargetID {
@@ -133,12 +134,12 @@ func (adapter PersistedExecutionLeaseRegistryFileSetReadAdapter) Lookup(
 		}
 	}
 	if highestEpoch > proof.Epoch {
-		return executionlease.RegistryEntry{}, executionlease.ErrLeaseStale
+		return executionleaseregistry.RegistryEntry{}, executionleaseregistry.ErrLeaseStale
 	}
 	if foundMatch {
 		return matched, nil
 	}
-	return executionlease.RegistryEntry{}, executionlease.ErrLeaseNotFound
+	return executionleaseregistry.RegistryEntry{}, executionleaseregistry.ErrLeaseNotFound
 }
 
 func newPersistedExecutionLeaseRegistryFileSetWriteAdapter(
@@ -147,7 +148,7 @@ func newPersistedExecutionLeaseRegistryFileSetWriteAdapter(
 	source ExecutionLeaseFencingTokenSource,
 ) (PersistedExecutionLeaseRegistryFileSetWriteAdapter, error) {
 	if strings.TrimSpace(path) == "" || filepath.Clean(path) == "." ||
-		!executionlease.RegistryOwnerValid(owner) || source == nil {
+		!executionleaseregistry.RegistryOwnerValid(owner) || source == nil {
 		return PersistedExecutionLeaseRegistryFileSetWriteAdapter{}, ErrExecutionLeaseRegistryInvalid
 	}
 	return PersistedExecutionLeaseRegistryFileSetWriteAdapter{
@@ -160,48 +161,48 @@ func newPersistedExecutionLeaseRegistryFileSetWriteAdapter(
 // write. The candidates must already have passed fresh inventory evaluation.
 func (adapter PersistedExecutionLeaseRegistryFileSetWriteAdapter) Claim(
 	ctx context.Context,
-	request executionlease.ClaimRequest,
-	candidates []executionlease.ClaimCandidate,
-) (executionlease.RegistryEntry, bool, error) {
+	request executionleaseregistry.ClaimRequest,
+	candidates []executionleaseregistry.ClaimCandidate,
+) (executionleaseregistry.RegistryEntry, bool, error) {
 	if ctx == nil || strings.TrimSpace(adapter.path) == "" ||
-		!executionlease.RegistryOwnerValid(adapter.owner) || adapter.tokenSource == nil {
-		return executionlease.RegistryEntry{}, false, ErrExecutionLeaseRegistryInvalid
+		!executionleaseregistry.RegistryOwnerValid(adapter.owner) || adapter.tokenSource == nil {
+		return executionleaseregistry.RegistryEntry{}, false, ErrExecutionLeaseRegistryInvalid
 	}
 	if err := ctx.Err(); err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
 	lock, err := acquireLifecycleRegistryFileLock(adapter.path)
 	if err != nil {
-		return executionlease.RegistryEntry{}, false, fmt.Errorf("%w: acquire lock: %v", ErrExecutionLeaseRegistryInvalid, err)
+		return executionleaseregistry.RegistryEntry{}, false, fmt.Errorf("%w: acquire lock: %v", ErrExecutionLeaseRegistryInvalid, err)
 	}
 	defer func() { _ = lock.Close() }()
 	if err := ctx.Err(); err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
 	data, mode, present, entries, err := readExecutionLeaseRegistryFile(adapter.path, adapter.owner)
 	if err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
-	next, entry, replayed, err := executionlease.Claim(entries, request, candidates, "")
-	if errors.Is(err, executionlease.ErrTokenRequired) {
+	next, entry, replayed, err := executionleaseregistry.Claim(entries, request, candidates, "")
+	if errors.Is(err, executionleaseregistry.ErrTokenRequired) {
 		token, tokenErr := adapter.tokenSource()
 		if tokenErr != nil {
-			return executionlease.RegistryEntry{}, false, fmt.Errorf("%w: fencing token source: %v", ErrExecutionLeaseRegistryInvalid, tokenErr)
+			return executionleaseregistry.RegistryEntry{}, false, fmt.Errorf("%w: fencing token source: %v", ErrExecutionLeaseRegistryInvalid, tokenErr)
 		}
-		next, entry, replayed, err = executionlease.Claim(entries, request, candidates, token)
+		next, entry, replayed, err = executionleaseregistry.Claim(entries, request, candidates, token)
 	}
 	if err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
 	if replayed {
 		return entry, true, nil
 	}
 	encoded, err := marshalExecutionLeaseRegistryFile(adapter.owner, next)
 	if err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
 	if err := statefs.AtomicWriteTrackedIfUnchanged(adapter.path, data, mode, present, encoded, 0o600); err != nil {
-		return executionlease.RegistryEntry{}, false, fmt.Errorf("%w: commit: %v", ErrExecutionLeaseRegistryInvalid, err)
+		return executionleaseregistry.RegistryEntry{}, false, fmt.Errorf("%w: commit: %v", ErrExecutionLeaseRegistryInvalid, err)
 	}
 	return entry, false, nil
 }
@@ -211,47 +212,47 @@ func (adapter PersistedExecutionLeaseRegistryFileSetWriteAdapter) Claim(
 // asks the token source for another value.
 func (adapter PersistedExecutionLeaseRegistryFileSetWriteAdapter) Renew(
 	ctx context.Context,
-	request executionlease.RenewRequest,
-) (executionlease.RegistryEntry, bool, error) {
+	request executionleaseregistry.RenewRequest,
+) (executionleaseregistry.RegistryEntry, bool, error) {
 	if ctx == nil || strings.TrimSpace(adapter.path) == "" ||
-		!executionlease.RegistryOwnerValid(adapter.owner) || adapter.tokenSource == nil {
-		return executionlease.RegistryEntry{}, false, ErrExecutionLeaseRegistryInvalid
+		!executionleaseregistry.RegistryOwnerValid(adapter.owner) || adapter.tokenSource == nil {
+		return executionleaseregistry.RegistryEntry{}, false, ErrExecutionLeaseRegistryInvalid
 	}
 	if err := ctx.Err(); err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
 	lock, err := acquireLifecycleRegistryFileLock(adapter.path)
 	if err != nil {
-		return executionlease.RegistryEntry{}, false, fmt.Errorf("%w: acquire lock: %v", ErrExecutionLeaseRegistryInvalid, err)
+		return executionleaseregistry.RegistryEntry{}, false, fmt.Errorf("%w: acquire lock: %v", ErrExecutionLeaseRegistryInvalid, err)
 	}
 	defer func() { _ = lock.Close() }()
 	if err := ctx.Err(); err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
 	data, mode, present, entries, err := readExecutionLeaseRegistryFile(adapter.path, adapter.owner)
 	if err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
-	next, entry, replayed, err := executionlease.Renew(entries, request, "")
-	if errors.Is(err, executionlease.ErrTokenRequired) {
+	next, entry, replayed, err := executionleaseregistry.Renew(entries, request, "")
+	if errors.Is(err, executionleaseregistry.ErrTokenRequired) {
 		token, tokenErr := adapter.tokenSource()
 		if tokenErr != nil {
-			return executionlease.RegistryEntry{}, false, fmt.Errorf("%w: fencing token source: %v", ErrExecutionLeaseRegistryInvalid, tokenErr)
+			return executionleaseregistry.RegistryEntry{}, false, fmt.Errorf("%w: fencing token source: %v", ErrExecutionLeaseRegistryInvalid, tokenErr)
 		}
-		next, entry, replayed, err = executionlease.Renew(entries, request, token)
+		next, entry, replayed, err = executionleaseregistry.Renew(entries, request, token)
 	}
 	if err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
 	if replayed {
 		return entry, true, nil
 	}
 	encoded, err := marshalExecutionLeaseRegistryFile(adapter.owner, next)
 	if err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
 	if err := statefs.AtomicWriteTrackedIfUnchanged(adapter.path, data, mode, present, encoded, 0o600); err != nil {
-		return executionlease.RegistryEntry{}, false, fmt.Errorf("%w: commit: %v", ErrExecutionLeaseRegistryInvalid, err)
+		return executionleaseregistry.RegistryEntry{}, false, fmt.Errorf("%w: commit: %v", ErrExecutionLeaseRegistryInvalid, err)
 	}
 	return entry, false, nil
 }
@@ -261,54 +262,54 @@ func (adapter PersistedExecutionLeaseRegistryFileSetWriteAdapter) Renew(
 // a later claim advances fencing instead of allowing a stale proof to return.
 func (adapter PersistedExecutionLeaseRegistryFileSetWriteAdapter) Release(
 	ctx context.Context,
-	request executionlease.ReleaseRequest,
-) (executionlease.RegistryEntry, bool, error) {
+	request executionleaseregistry.ReleaseRequest,
+) (executionleaseregistry.RegistryEntry, bool, error) {
 	if ctx == nil || strings.TrimSpace(adapter.path) == "" ||
-		!executionlease.RegistryOwnerValid(adapter.owner) || adapter.tokenSource == nil {
-		return executionlease.RegistryEntry{}, false, ErrExecutionLeaseRegistryInvalid
+		!executionleaseregistry.RegistryOwnerValid(adapter.owner) || adapter.tokenSource == nil {
+		return executionleaseregistry.RegistryEntry{}, false, ErrExecutionLeaseRegistryInvalid
 	}
 	if err := ctx.Err(); err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
 	lock, err := acquireLifecycleRegistryFileLock(adapter.path)
 	if err != nil {
-		return executionlease.RegistryEntry{}, false, fmt.Errorf("%w: acquire lock: %v", ErrExecutionLeaseRegistryInvalid, err)
+		return executionleaseregistry.RegistryEntry{}, false, fmt.Errorf("%w: acquire lock: %v", ErrExecutionLeaseRegistryInvalid, err)
 	}
 	defer func() { _ = lock.Close() }()
 	if err := ctx.Err(); err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
 	data, mode, present, entries, err := readExecutionLeaseRegistryFile(adapter.path, adapter.owner)
 	if err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
-	next, entry, replayed, err := executionlease.Release(entries, request)
+	next, entry, replayed, err := executionleaseregistry.Release(entries, request)
 	if err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
 	if replayed {
 		return entry, true, nil
 	}
 	encoded, err := marshalExecutionLeaseRegistryFile(adapter.owner, next)
 	if err != nil {
-		return executionlease.RegistryEntry{}, false, err
+		return executionleaseregistry.RegistryEntry{}, false, err
 	}
 	if err := statefs.AtomicWriteTrackedIfUnchanged(adapter.path, data, mode, present, encoded, 0o600); err != nil {
-		return executionlease.RegistryEntry{}, false, fmt.Errorf("%w: commit: %v", ErrExecutionLeaseRegistryInvalid, err)
+		return executionleaseregistry.RegistryEntry{}, false, fmt.Errorf("%w: commit: %v", ErrExecutionLeaseRegistryInvalid, err)
 	}
 	return entry, false, nil
 }
 
 type executionLeaseRegistryFileEnvelope struct {
-	SchemaVersion string                         `json:"schema_version"`
-	Owner         deviceidentity.Owner           `json:"owner"`
-	Entries       []executionlease.RegistryEntry `json:"entries"`
+	SchemaVersion string                                 `json:"schema_version"`
+	Owner         deviceidentity.Owner                   `json:"owner"`
+	Entries       []executionleaseregistry.RegistryEntry `json:"entries"`
 }
 
 func readExecutionLeaseRegistryFile(
 	path string,
 	owner deviceidentity.Owner,
-) ([]byte, os.FileMode, bool, []executionlease.RegistryEntry, error) {
+) ([]byte, os.FileMode, bool, []executionleaseregistry.RegistryEntry, error) {
 	directory, present, err := statefs.InspectDir(filepath.Dir(path))
 	if err != nil || !present || directory.Mode().Perm()&0o077 != 0 {
 		return nil, 0, false, nil, fmt.Errorf("%w: private parent required", ErrExecutionLeaseRegistryInvalid)
@@ -348,8 +349,8 @@ func validateExecutionLeaseRegistryDecoded(
 	present bool,
 	owner deviceidentity.Owner,
 	envelope executionLeaseRegistryFileEnvelope,
-) ([]byte, os.FileMode, bool, []executionlease.RegistryEntry, error) {
-	if envelope.SchemaVersion != executionlease.RegistrySchemaVersion || envelope.Owner != owner ||
+) ([]byte, os.FileMode, bool, []executionleaseregistry.RegistryEntry, error) {
+	if envelope.SchemaVersion != executionleaseregistry.RegistrySchemaVersion || envelope.Owner != owner ||
 		len(envelope.Entries) > maxExecutionLeaseRegistryEntries {
 		if envelope.Owner != owner {
 			return nil, 0, false, nil, ErrExecutionLeaseRegistryOwner
@@ -361,12 +362,12 @@ func validateExecutionLeaseRegistryDecoded(
 			return nil, 0, false, nil, fmt.Errorf("%w: entry: %v", ErrExecutionLeaseRegistryInvalid, err)
 		}
 	}
-	return append([]byte(nil), data...), mode.Perm(), present, append([]executionlease.RegistryEntry(nil), envelope.Entries...), nil
+	return append([]byte(nil), data...), mode.Perm(), present, append([]executionleaseregistry.RegistryEntry(nil), envelope.Entries...), nil
 }
 
-func marshalExecutionLeaseRegistryFile(owner deviceidentity.Owner, entries []executionlease.RegistryEntry) ([]byte, error) {
+func marshalExecutionLeaseRegistryFile(owner deviceidentity.Owner, entries []executionleaseregistry.RegistryEntry) ([]byte, error) {
 	payload, err := json.Marshal(executionLeaseRegistryFileEnvelope{
-		SchemaVersion: executionlease.RegistrySchemaVersion, Owner: owner, Entries: entries,
+		SchemaVersion: executionleaseregistry.RegistrySchemaVersion, Owner: owner, Entries: entries,
 	})
 	if err != nil || len(payload)+1 > maxExecutionLeaseRegistryFileBytes {
 		return nil, fmt.Errorf("%w: encode", ErrExecutionLeaseRegistryInvalid)

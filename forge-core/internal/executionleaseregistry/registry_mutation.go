@@ -3,9 +3,10 @@
 // reads no storage and no clock. The durable image contract stays in
 // registry.go and each step keeps its own name here.
 
-package executionlease
+package executionleaseregistry
 
 import (
+	"forgeos/forge-core/internal/executionlease"
 	"math"
 	"sort"
 	"strings"
@@ -85,7 +86,7 @@ func claimCandidate(
 	if err != nil || occupied {
 		return RegistryEntry{}, occupied, err
 	}
-	grant, issueErr := Issue(request.AttemptID, candidate.InstanceID, nextEpoch, fencingToken, request.IssuedAtMS, request.TTLMS)
+	grant, issueErr := executionlease.Issue(request.AttemptID, candidate.InstanceID, nextEpoch, fencingToken, request.IssuedAtMS, request.TTLMS)
 	if issueErr != nil {
 		return RegistryEntry{}, false, issueErr
 	}
@@ -133,7 +134,7 @@ func fencedHolder(
 	conversationID string,
 	runID string,
 	attemptID string,
-	proof LeaseProof,
+	proof executionlease.LeaseProof,
 ) (RegistryEntry, int, uint64, error) {
 	holder := RegistryEntry{}
 	holderIndex := -1
@@ -172,7 +173,7 @@ func renewableHolder(entries []RegistryEntry, request RenewRequest) (RegistryEnt
 		return RegistryEntry{}, ErrLeaseReleased
 	}
 	if !current.Grant.IsActive(request.IssuedAtMS) {
-		return RegistryEntry{}, ErrLeaseExpired
+		return RegistryEntry{}, executionlease.ErrLeaseExpired
 	}
 	return current, nil
 }
@@ -217,7 +218,7 @@ func releasableHolder(entries []RegistryEntry, request ReleaseRequest) (Registry
 		return RegistryEntry{}, 0, ErrLeaseReleased
 	}
 	if !current.Grant.IsActive(request.ReleasedAtMS) {
-		return RegistryEntry{}, 0, ErrLeaseExpired
+		return RegistryEntry{}, 0, executionlease.ErrLeaseExpired
 	}
 	released := current
 	released.ReleaseIdempotencyKey = request.IdempotencyKey

@@ -57,8 +57,8 @@ func TestLeaseCheckpointContractFixture(t *testing.T) {
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		t.Fatalf("lease checkpoint fixture has trailing JSON: %v", err)
 	}
-	if fixture.SchemaVersion != ExecutionLeaseCheckpointSchemaVersion ||
-		fixture.EvaluationMode != ExecutionLeaseCheckpointEvaluationMode ||
+	if fixture.SchemaVersion != executionLeaseCheckpointSchemaVersion ||
+		fixture.EvaluationMode != executionLeaseCheckpointEvaluationMode ||
 		fixture.Authority != (checkpointAuthority{}) || len(fixture.Cases) != 4 {
 		t.Fatalf("invalid lease checkpoint fixture envelope: %#v", fixture)
 	}
@@ -72,8 +72,8 @@ func TestLeaseCheckpointContractFixture(t *testing.T) {
 				if (state.terminal != nil) != testCase.Expected.Terminal {
 					t.Fatalf("terminal=%v, want %v", state.terminal != nil, testCase.Expected.Terminal)
 				}
-				if state.terminal != nil && state.terminal.Disposition.IsUncertain() != testCase.Expected.Uncertain {
-					t.Fatalf("uncertain=%v, want %v", state.terminal.Disposition.IsUncertain(), testCase.Expected.Uncertain)
+				if state.terminal != nil && state.terminal.Disposition.isUncertain() != testCase.Expected.Uncertain {
+					t.Fatalf("uncertain=%v, want %v", state.terminal.Disposition.isUncertain(), testCase.Expected.Uncertain)
 				}
 				return
 			}
@@ -101,7 +101,7 @@ func TestLeaseCheckpointRoundTripsDefensivelyAndRejectsMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restored.Checkpoint().Terminal == nil || !restored.Checkpoint().Terminal.Disposition.IsUncertain() {
+	if restored.Checkpoint().Terminal == nil || !restored.Checkpoint().Terminal.Disposition.isUncertain() {
 		t.Fatalf("restored checkpoint=%#v", restored.Checkpoint())
 	}
 	checkpoint.Grant.FencingToken = "mutated"
@@ -113,7 +113,7 @@ func TestLeaseCheckpointRoundTripsDefensivelyAndRejectsMutation(t *testing.T) {
 	}
 	mutated := restored.Checkpoint()
 	mutated.Terminal.Proof.TargetID = "foreign-target"
-	if _, err := RestoreCheckpoint(mutated); err != ErrInvalidCheckpoint {
+	if _, err := RestoreCheckpoint(mutated); err != errInvalidCheckpoint {
 		t.Fatalf("foreign terminal proof error=%v", err)
 	}
 }
@@ -129,7 +129,7 @@ func TestLeaseCheckpointRejectsSchemaAuthorityAndInactiveReceipt(t *testing.T) {
 	}
 	checkpoint := state.Checkpoint()
 	checkpoint.SchemaVersion = "other"
-	if _, err := RestoreCheckpoint(checkpoint); err != ErrInvalidCheckpoint {
+	if _, err := RestoreCheckpoint(checkpoint); err != errInvalidCheckpoint {
 		t.Fatalf("schema error=%v", err)
 	}
 	checkpoint = state.Checkpoint()
@@ -137,7 +137,7 @@ func TestLeaseCheckpointRejectsSchemaAuthorityAndInactiveReceipt(t *testing.T) {
 		V: ExecutionLeaseABIVersion, Proof: grant.Proof(),
 		Disposition: TerminalDisposition{Kind: "failed", Reason: "late"}, ObservedAtMS: grant.ExpiresAtMS,
 	}
-	if _, err := RestoreCheckpoint(checkpoint); err != ErrInvalidCheckpoint {
+	if _, err := RestoreCheckpoint(checkpoint); err != errInvalidCheckpoint {
 		t.Fatalf("inactive receipt error=%v", err)
 	}
 }

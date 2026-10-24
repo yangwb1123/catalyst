@@ -3,6 +3,7 @@ package appserver
 import (
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/url"
 	"strings"
@@ -135,7 +136,7 @@ func (handler runnerTransportAdmissionHandler) serveLeaseAdmission(
 
 func writeRunnerTransportAdmissionObservation(
 	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerTransportAdmissionRequest,
-	entry executionlease.RegistryEntry, evaluatedAtMS uint64,
+	entry executionleaseregistry.RegistryEntry, evaluatedAtMS uint64,
 ) {
 	if request.Lease.TargetID != entry.InstanceID || request.Lease.Epoch != entry.Grant.Epoch ||
 		request.Lease.IssuedAtMS != entry.Grant.IssuedAtMS || request.Lease.ExpiresAtMS != entry.Grant.ExpiresAtMS {
@@ -180,9 +181,9 @@ func runnerTransportAdmissionPathIDs(path string) (string, string, bool) {
 
 func runnerTransportAdmissionError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, executionlease.ErrLeaseStale):
+	case errors.Is(err, executionleaseregistry.ErrLeaseStale):
 		writeConversationError(w, r, http.StatusConflict, "lease_stale", "Runner transport admission proof is stale")
-	case errors.Is(err, executionlease.ErrLeaseNotFound):
+	case errors.Is(err, executionleaseregistry.ErrLeaseNotFound):
 		writeConversationError(w, r, http.StatusConflict, "lease_not_found", "Runner transport admission proof is not registered")
 	default:
 		writeConversationBackendError(w, r, err)

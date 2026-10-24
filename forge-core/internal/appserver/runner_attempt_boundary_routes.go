@@ -3,6 +3,7 @@ package appserver
 import (
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/url"
 	"strings"
@@ -212,9 +213,9 @@ func runnerAttemptBoundaryError(w http.ResponseWriter, r *http.Request, err erro
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "Runner Attempt boundary clock response is invalid")
 	case errors.Is(err, errInvalidRunnerAttemptBoundaryRequest):
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner Attempt boundary request is invalid")
-	case errors.Is(err, executionlease.ErrLeaseStale):
+	case errors.Is(err, executionleaseregistry.ErrLeaseStale):
 		writeConversationError(w, r, http.StatusConflict, "lease_stale", "Runner Attempt boundary proof is stale")
-	case errors.Is(err, executionlease.ErrLeaseNotFound):
+	case errors.Is(err, executionleaseregistry.ErrLeaseNotFound):
 		writeConversationError(w, r, http.StatusConflict, "lease_not_found", "Runner Attempt boundary proof is not registered")
 	default:
 		writeConversationBackendError(w, r, err)

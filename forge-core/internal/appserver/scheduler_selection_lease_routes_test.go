@@ -2,6 +2,7 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,6 @@ import (
 	"forgeos/forge-core/internal/deviceidentity"
 	"forgeos/forge-core/internal/deviceinventory"
 	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
 	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 	"forgeos/forge-core/internal/statefs"
 )
@@ -297,7 +297,7 @@ func assertSchedulerSelectionTestLeaseRelease(t *testing.T, routes http.Handler,
 	if err := json.Unmarshal(releaseResponse.Body.Bytes(), &released); err != nil {
 		t.Fatal(err)
 	}
-	if released.EvaluationMode != executionlease.RegistryReleaseEvaluationMode || released.Replayed ||
+	if released.EvaluationMode != executionleaseregistry.RegistryReleaseEvaluationMode || released.Replayed ||
 		released.DeviceID != renewed.DeviceID || released.InstanceID != renewed.InstanceID || released.Epoch != renewed.Grant.Epoch ||
 		released.ReleasedAtMS == 0 || released.Authority != (schedulerSelectionLeaseAuthority{}) {
 		t.Fatalf("released=%#v", released)

@@ -3,6 +3,7 @@ package appserver
 import (
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/url"
 	"strings"
@@ -134,7 +135,7 @@ func (handler runnerDispatchAdmissionHandler) serveLeaseAdmission(
 }
 
 func writeRunnerDispatchAdmissionObservation(
-	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerDispatchAdmissionRequest, entry executionlease.RegistryEntry,
+	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerDispatchAdmissionRequest, entry executionleaseregistry.RegistryEntry,
 ) {
 	observation, err := deviceplacement.ObserveRunnerDispatchAdmission(request, deviceplacement.RunnerDispatchAdmissionLease{
 		TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch,
@@ -176,9 +177,9 @@ func validRunnerDispatchAdmissionOwner(value model.Owner, owner model.Owner) boo
 
 func runnerDispatchAdmissionError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, executionlease.ErrLeaseStale):
+	case errors.Is(err, executionleaseregistry.ErrLeaseStale):
 		writeConversationError(w, r, http.StatusConflict, "lease_stale", "Runner dispatch admission proof is stale")
-	case errors.Is(err, executionlease.ErrLeaseNotFound):
+	case errors.Is(err, executionleaseregistry.ErrLeaseNotFound):
 		writeConversationError(w, r, http.StatusConflict, "lease_not_found", "Runner dispatch admission proof is not registered")
 	default:
 		writeConversationBackendError(w, r, err)

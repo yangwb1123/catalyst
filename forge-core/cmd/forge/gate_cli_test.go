@@ -71,7 +71,8 @@ func TestGateCLI_EnvGarbage_Exit2(t *testing.T) {
 }
 
 // ── T17 (R5) — env-only honored; flag beats env; negative flag exits 2;
-//    --max-output-bytes honored with exact counts ────────────────────────────
+//
+//	--max-output-bytes honored with exact counts ────────────────────────────
 func TestGateCLI_EnvOnly_Honored(t *testing.T) {
 	t.Setenv(gate.EnvTimeout, "200ms")
 	stubBinary(t, "node", "exec /bin/sleep 30")

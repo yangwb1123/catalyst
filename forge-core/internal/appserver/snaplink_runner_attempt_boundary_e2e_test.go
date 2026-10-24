@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"io"
 	"net/http"
 	"os"
@@ -20,7 +21,6 @@ import (
 	"forgeos/forge-core/internal/deviceinventory"
 	"forgeos/forge-core/internal/deviceplacement"
 	"forgeos/forge-core/internal/executionattempt"
-	"forgeos/forge-core/internal/executionlease"
 	"forgeos/forge-core/internal/runtimebridge"
 	model "forgeos/forge-core/internal/runtimebridge/model"
 )
@@ -150,7 +150,7 @@ func startRunnerAttemptBoundaryRun(t *testing.T, runtimeExecutable, runtimeState
 	}
 }
 
-func claimRunnerAttemptBoundaryLease(t *testing.T, owner deviceidentity.Owner, conversationID, runID string) (string, string, executionlease.RegistryEntry, []byte) {
+func claimRunnerAttemptBoundaryLease(t *testing.T, owner deviceidentity.Owner, conversationID, runID string) (string, string, executionleaseregistry.RegistryEntry, []byte) {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
 	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
@@ -161,11 +161,11 @@ func claimRunnerAttemptBoundaryLease(t *testing.T, owner deviceidentity.Owner, c
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, replayed, err := leaseAdapter.Claim(context.Background(), executionlease.ClaimRequest{
+	entry, replayed, err := leaseAdapter.Claim(context.Background(), executionleaseregistry.ClaimRequest{
 		ConversationID: conversationID, RunID: runID, AttemptID: "attempt-runner-attempt-boundary-e2e",
-		IdempotencyKey: "runner-attempt-boundary-claim-key-00001", RequestSHA256: executionlease.RequestDigest([]byte("runner-attempt-boundary-claim")),
+		IdempotencyKey: "runner-attempt-boundary-claim-key-00001", RequestSHA256: executionleaseregistry.RequestDigest([]byte("runner-attempt-boundary-claim")),
 		IssuedAtMS: uint64(time.Now().UnixMilli()) - 1_000, TTLMS: 30_000,
-	}, []executionlease.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}})
+	}, []executionleaseregistry.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}})
 	if err != nil || replayed {
 		t.Fatalf("Attempt boundary lease entry=%#v replayed=%v err=%v", entry, replayed, err)
 	}
@@ -251,7 +251,7 @@ func postRunnerAttemptBoundaryHTTP(t *testing.T, apiURL, token string, payload [
 	return response.StatusCode, value
 }
 
-func assertRunnerAttemptBoundaryHTTP(t *testing.T, apiURL, token string, body []byte, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionlease.RegistryEntry, owner deviceidentity.Owner) {
+func assertRunnerAttemptBoundaryHTTP(t *testing.T, apiURL, token string, body []byte, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
 	t.Helper()
 	status, responseBody := postRunnerAttemptBoundaryHTTP(t, apiURL, token, body, request)
 	if status != http.StatusOK {
@@ -273,7 +273,7 @@ func runnerAttemptBoundaryPathIDsURL(conversationID, runID string) string {
 	return "/api/v1/conversations/" + conversationID + "/runs/" + runID + "/runner-attempt-boundary/preview"
 }
 
-func runnerAttemptBoundaryE2ERequest(t *testing.T, owner deviceidentity.Owner, entry executionlease.RegistryEntry) deviceplacement.RunnerAttemptBoundaryPreviewRequest {
+func runnerAttemptBoundaryE2ERequest(t *testing.T, owner deviceidentity.Owner, entry executionleaseregistry.RegistryEntry) deviceplacement.RunnerAttemptBoundaryPreviewRequest {
 	t.Helper()
 	transport := runnerTransportAdmissionE2ERequest(t, owner, entry)
 	return deviceplacement.RunnerAttemptBoundaryPreviewRequest{
@@ -287,7 +287,7 @@ func runnerAttemptBoundaryE2ERequest(t *testing.T, owner deviceidentity.Owner, e
 	}
 }
 
-func assertRunnerAttemptBoundaryE2EReady(t *testing.T, observation deviceplacement.RunnerAttemptBoundaryObservation, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionlease.RegistryEntry, owner deviceidentity.Owner) {
+func assertRunnerAttemptBoundaryE2EReady(t *testing.T, observation deviceplacement.RunnerAttemptBoundaryObservation, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
 	t.Helper()
 	if err := observation.Validate(); err != nil || !observation.ExecutionBoundaryReady || !observation.AttemptTransitionValid || !observation.AttemptTransitionDispatch || !observation.AttemptBoundaryReady ||
 		observation.Owner != ownerToPlacement(owner) || observation.ConversationID != request.ConversationID || observation.RunID != request.RunID || observation.AttemptID != request.AttemptID ||
@@ -298,7 +298,7 @@ func assertRunnerAttemptBoundaryE2EReady(t *testing.T, observation deviceplaceme
 	}
 }
 
-func runForgeRuntimeRunnerAttemptBoundaryRemoteCLI(t *testing.T, executable, apiURL, accessToken string, body []byte, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionlease.RegistryEntry, owner deviceidentity.Owner) {
+func runForgeRuntimeRunnerAttemptBoundaryRemoteCLI(t *testing.T, executable, apiURL, accessToken string, body []byte, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
 	t.Helper()
 	inputPath := filepath.Join(t.TempDir(), "runner-attempt-boundary-request.json")
 	if err := os.WriteFile(inputPath, body, 0o600); err != nil {
@@ -315,7 +315,7 @@ func runForgeRuntimeRunnerAttemptBoundaryRemoteCLI(t *testing.T, executable, api
 	assertRunnerAttemptBoundaryE2EReady(t, value, request, entry, owner)
 }
 
-func runForgeRuntimeRunnerAttemptBoundaryRemoteTUI(t *testing.T, executable, apiURL, accessToken string, body []byte, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionlease.RegistryEntry) {
+func runForgeRuntimeRunnerAttemptBoundaryRemoteTUI(t *testing.T, executable, apiURL, accessToken string, body []byte, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry) {
 	t.Helper()
 	ptyScript, err := exec.LookPath("script")
 	if err != nil {

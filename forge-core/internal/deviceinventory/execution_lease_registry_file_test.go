@@ -3,12 +3,12 @@ package deviceinventory
 import (
 	"context"
 	"errors"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/executionlease"
 )
 
 func TestPersistedExecutionLeaseRegistryClaimsAndReplaysWithoutNewToken(t *testing.T) {
@@ -26,12 +26,12 @@ func TestPersistedExecutionLeaseRegistryClaimsAndReplaysWithoutNewToken(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := executionlease.ClaimRequest{
+	request := executionleaseregistry.ClaimRequest{
 		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
-		IdempotencyKey: "lease-key-00000001", RequestSHA256: executionlease.RequestDigest([]byte("body")),
+		IdempotencyKey: "lease-key-00000001", RequestSHA256: executionleaseregistry.RequestDigest([]byte("body")),
 		IssuedAtMS: 200_000, TTLMS: 30_000,
 	}
-	candidates := []executionlease.ClaimCandidate{{
+	candidates := []executionleaseregistry.ClaimCandidate{{
 		DeviceID: "device-a", InstanceID: "runner-a", Revision: 3, Generation: 2, HeartbeatSequence: 4,
 	}}
 	first, replayed, err := adapter.Claim(context.Background(), request, candidates)
@@ -48,8 +48,8 @@ func TestPersistedExecutionLeaseRegistryClaimsAndReplaysWithoutNewToken(t *testi
 	if tokenCalls != 1 {
 		t.Fatalf("replay generated a new token: calls=%d", tokenCalls)
 	}
-	request.RequestSHA256 = executionlease.RequestDigest([]byte("different"))
-	if _, _, err := adapter.Claim(context.Background(), request, candidates); !errors.Is(err, executionlease.ErrIdempotencyConflict) {
+	request.RequestSHA256 = executionleaseregistry.RequestDigest([]byte("different"))
+	if _, _, err := adapter.Claim(context.Background(), request, candidates); !errors.Is(err, executionleaseregistry.ErrIdempotencyConflict) {
 		t.Fatalf("idempotency conflict=%v", err)
 	}
 }
@@ -67,12 +67,12 @@ func TestPersistedExecutionLeaseRegistrySkipsExpiredAndRejectsForeignImage(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := executionlease.ClaimRequest{
+	request := executionleaseregistry.ClaimRequest{
 		ConversationID: "conversation-2", RunID: "run-2", AttemptID: "attempt-2",
-		IdempotencyKey: "lease-key-00000002", RequestSHA256: executionlease.RequestDigest([]byte("body-2")),
+		IdempotencyKey: "lease-key-00000002", RequestSHA256: executionleaseregistry.RequestDigest([]byte("body-2")),
 		IssuedAtMS: 300_000, TTLMS: 30_000,
 	}
-	first, _, err := adapter.Claim(context.Background(), request, []executionlease.ClaimCandidate{{
+	first, _, err := adapter.Claim(context.Background(), request, []executionleaseregistry.ClaimCandidate{{
 		DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1,
 	}})
 	if err != nil {
@@ -82,9 +82,9 @@ func TestPersistedExecutionLeaseRegistrySkipsExpiredAndRejectsForeignImage(t *te
 	request.RunID = "run-3"
 	request.AttemptID = "attempt-3"
 	request.IdempotencyKey = "lease-key-00000003"
-	request.RequestSHA256 = executionlease.RequestDigest([]byte("body-3"))
+	request.RequestSHA256 = executionleaseregistry.RequestDigest([]byte("body-3"))
 	request.IssuedAtMS = first.Grant.ExpiresAtMS + 1
-	second, replayed, err := adapter.Claim(context.Background(), request, []executionlease.ClaimCandidate{{
+	second, replayed, err := adapter.Claim(context.Background(), request, []executionleaseregistry.ClaimCandidate{{
 		DeviceID: "device-a", InstanceID: "runner-a", Revision: 2, Generation: 1, HeartbeatSequence: 2,
 	}})
 	if err != nil || replayed || second.Grant.Epoch != 2 {
@@ -110,21 +110,21 @@ func TestPersistedExecutionLeaseRegistryRenewsAndReplaysWithoutNewToken(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	claim := executionlease.ClaimRequest{
+	claim := executionleaseregistry.ClaimRequest{
 		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
-		IdempotencyKey: "lease-key-00000001", RequestSHA256: executionlease.RequestDigest([]byte("claim")),
+		IdempotencyKey: "lease-key-00000001", RequestSHA256: executionleaseregistry.RequestDigest([]byte("claim")),
 		IssuedAtMS: 200_000, TTLMS: 30_000,
 	}
-	entry, replayed, err := adapter.Claim(context.Background(), claim, []executionlease.ClaimCandidate{{
+	entry, replayed, err := adapter.Claim(context.Background(), claim, []executionleaseregistry.ClaimCandidate{{
 		DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1,
 	}})
 	if err != nil || replayed {
 		t.Fatalf("claim entry=%#v replayed=%v err=%v", entry, replayed, err)
 	}
-	renew := executionlease.RenewRequest{
+	renew := executionleaseregistry.RenewRequest{
 		ConversationID: claim.ConversationID, RunID: claim.RunID, AttemptID: claim.AttemptID,
 		Proof: entry.Grant.Proof(), IdempotencyKey: "renew-key-00000001",
-		RequestSHA256: executionlease.RequestDigest([]byte("renew")), IssuedAtMS: 210_000, TTLMS: 30_000,
+		RequestSHA256: executionleaseregistry.RequestDigest([]byte("renew")), IssuedAtMS: 210_000, TTLMS: 30_000,
 	}
 	renewed, replayed, err := adapter.Renew(context.Background(), renew)
 	if err != nil || replayed || renewed.Grant.Epoch != 2 || renewed.Grant.FencingToken != "token-b" {
@@ -154,21 +154,21 @@ func TestPersistedExecutionLeaseRegistryReleasesAndPreservesFencingHistory(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	claim := executionlease.ClaimRequest{
+	claim := executionleaseregistry.ClaimRequest{
 		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
-		IdempotencyKey: "lease-key-00000001", RequestSHA256: executionlease.RequestDigest([]byte("claim")),
+		IdempotencyKey: "lease-key-00000001", RequestSHA256: executionleaseregistry.RequestDigest([]byte("claim")),
 		IssuedAtMS: 200_000, TTLMS: 30_000,
 	}
-	entry, replayed, err := adapter.Claim(context.Background(), claim, []executionlease.ClaimCandidate{{
+	entry, replayed, err := adapter.Claim(context.Background(), claim, []executionleaseregistry.ClaimCandidate{{
 		DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1,
 	}})
 	if err != nil || replayed {
 		t.Fatalf("claim entry=%#v replayed=%v err=%v", entry, replayed, err)
 	}
-	release := executionlease.ReleaseRequest{
+	release := executionleaseregistry.ReleaseRequest{
 		ConversationID: claim.ConversationID, RunID: claim.RunID, AttemptID: claim.AttemptID,
 		Proof: entry.Grant.Proof(), IdempotencyKey: "release-key-00000001",
-		RequestSHA256: executionlease.RequestDigest([]byte("release")), ReleasedAtMS: 210_000,
+		RequestSHA256: executionleaseregistry.RequestDigest([]byte("release")), ReleasedAtMS: 210_000,
 	}
 	released, replayed, err := adapter.Release(context.Background(), release)
 	if err != nil || replayed || released.ReleasedAtMS != 210_000 {
@@ -191,11 +191,11 @@ func assertExecutionLeaseClaimAfterRelease(
 	adapter PersistedExecutionLeaseRegistryFileSetWriteAdapter,
 ) {
 	t.Helper()
-	claimed, replayed, err := adapter.Claim(context.Background(), executionlease.ClaimRequest{
+	claimed, replayed, err := adapter.Claim(context.Background(), executionleaseregistry.ClaimRequest{
 		ConversationID: "conversation-2", RunID: "run-2", AttemptID: "attempt-2",
-		IdempotencyKey: "lease-key-00000002", RequestSHA256: executionlease.RequestDigest([]byte("claim-2")),
+		IdempotencyKey: "lease-key-00000002", RequestSHA256: executionleaseregistry.RequestDigest([]byte("claim-2")),
 		IssuedAtMS: 210_000, TTLMS: 30_000,
-	}, []executionlease.ClaimCandidate{{
+	}, []executionleaseregistry.ClaimCandidate{{
 		DeviceID: "device-a", InstanceID: "runner-a", Revision: 2, Generation: 2, HeartbeatSequence: 2,
 	}})
 	if err != nil || replayed || claimed.Grant.Epoch != 2 {

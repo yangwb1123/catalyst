@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,6 @@ import (
 	"forgeos/forge-core/internal/deviceinventory"
 	"forgeos/forge-core/internal/deviceplacement"
 	"forgeos/forge-core/internal/executionattempt"
-	"forgeos/forge-core/internal/executionlease"
 )
 
 func TestRunnerAttemptBoundaryPreviewRequiresAcceptedAssemblyAndAuth(t *testing.T) {
@@ -59,10 +59,10 @@ func TestRunnerAttemptBoundaryPreviewRejectsStaleLeaseAfterRenewal(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	renewed, replayed, err := leaseAdapter.Renew(context.Background(), executionlease.RenewRequest{
+	renewed, replayed, err := leaseAdapter.Renew(context.Background(), executionleaseregistry.RenewRequest{
 		ConversationID: fixture.entry.ConversationID, RunID: fixture.entry.RunID, AttemptID: fixture.entry.AttemptID,
 		Proof: fixture.entry.Grant.Proof(), IdempotencyKey: "attempt-boundary-renew-000001",
-		RequestSHA256: executionlease.RequestDigest([]byte("renew")), IssuedAtMS: uint64(time.Now().UnixMilli()), TTLMS: 30_000,
+		RequestSHA256: executionleaseregistry.RequestDigest([]byte("renew")), IssuedAtMS: uint64(time.Now().UnixMilli()), TTLMS: 30_000,
 	})
 	if err != nil || replayed || renewed.Grant.Epoch != fixture.entry.Grant.Epoch+1 ||
 		renewed.Grant.FencingToken == fixture.entry.Grant.FencingToken {
@@ -141,7 +141,7 @@ type runnerAttemptBoundaryRouteFixture struct {
 	handler   http.Handler
 	owner     deviceidentity.Owner
 	leasePath string
-	entry     executionlease.RegistryEntry
+	entry     executionleaseregistry.RegistryEntry
 }
 
 func newRunnerAttemptBoundaryRouteFixture(t *testing.T) runnerAttemptBoundaryRouteFixture {
@@ -158,11 +158,11 @@ func newRunnerAttemptBoundaryRouteFixture(t *testing.T) runnerAttemptBoundaryRou
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, replayed, err := leaseAdapter.Claim(context.Background(), executionlease.ClaimRequest{
+	entry, replayed, err := leaseAdapter.Claim(context.Background(), executionleaseregistry.ClaimRequest{
 		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
-		IdempotencyKey: "attempt-boundary-claim-000001", RequestSHA256: executionlease.RequestDigest([]byte("claim")),
+		IdempotencyKey: "attempt-boundary-claim-000001", RequestSHA256: executionleaseregistry.RequestDigest([]byte("claim")),
 		IssuedAtMS: uint64(time.Now().UnixMilli()) - 1_000, TTLMS: 30_000,
-	}, []executionlease.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}})
+	}, []executionleaseregistry.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}})
 	if err != nil || replayed || entry.Grant.Epoch == 0 {
 		t.Fatalf("lease entry=%#v replayed=%v err=%v", entry, replayed, err)
 	}

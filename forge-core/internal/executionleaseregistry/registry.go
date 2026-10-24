@@ -1,8 +1,9 @@
-package executionlease
+package executionleaseregistry
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"forgeos/forge-core/internal/executionlease"
 	"math"
 	"sort"
 	"strings"
@@ -56,7 +57,7 @@ type RenewRequest struct {
 	ConversationID string
 	RunID          string
 	AttemptID      string
-	Proof          LeaseProof
+	Proof          executionlease.LeaseProof
 	IdempotencyKey string
 	RequestSHA256  string
 	IssuedAtMS     uint64
@@ -71,7 +72,7 @@ type ReleaseRequest struct {
 	ConversationID string
 	RunID          string
 	AttemptID      string
-	Proof          LeaseProof
+	Proof          executionlease.LeaseProof
 	IdempotencyKey string
 	RequestSHA256  string
 	ReleasedAtMS   uint64
@@ -80,20 +81,20 @@ type ReleaseRequest struct {
 // RegistryEntry is one durable claim. Grant is the only value that carries a
 // fencing token; no prompt, command, workspace, or artifact data is stored.
 type RegistryEntry struct {
-	ConversationID        string     `json:"conversation_id"`
-	RunID                 string     `json:"run_id"`
-	AttemptID             string     `json:"attempt_id"`
-	IdempotencyKey        string     `json:"idempotency_key"`
-	RequestSHA256         string     `json:"request_sha256"`
-	DeviceID              string     `json:"device_id"`
-	InstanceID            string     `json:"instance_id"`
-	Revision              uint64     `json:"revision"`
-	Generation            uint64     `json:"generation"`
-	HeartbeatSequence     uint64     `json:"heartbeat_sequence"`
-	Grant                 LeaseGrant `json:"grant"`
-	ReleaseIdempotencyKey string     `json:"release_idempotency_key,omitempty"`
-	ReleaseRequestSHA256  string     `json:"release_request_sha256,omitempty"`
-	ReleasedAtMS          uint64     `json:"released_at_ms,omitempty"`
+	ConversationID        string                    `json:"conversation_id"`
+	RunID                 string                    `json:"run_id"`
+	AttemptID             string                    `json:"attempt_id"`
+	IdempotencyKey        string                    `json:"idempotency_key"`
+	RequestSHA256         string                    `json:"request_sha256"`
+	DeviceID              string                    `json:"device_id"`
+	InstanceID            string                    `json:"instance_id"`
+	Revision              uint64                    `json:"revision"`
+	Generation            uint64                    `json:"generation"`
+	HeartbeatSequence     uint64                    `json:"heartbeat_sequence"`
+	Grant                 executionlease.LeaseGrant `json:"grant"`
+	ReleaseIdempotencyKey string                    `json:"release_idempotency_key,omitempty"`
+	ReleaseRequestSHA256  string                    `json:"release_request_sha256,omitempty"`
+	ReleasedAtMS          uint64                    `json:"released_at_ms,omitempty"`
 }
 
 // ClaimError is a stable lease-registry result. It deliberately separates
@@ -279,8 +280,8 @@ func validateClaimRequest(request ClaimRequest) error {
 	if !validIdentifier(request.ConversationID) || !validIdentifier(request.RunID) ||
 		!validIdentifier(request.AttemptID) || !validIdentifier(request.IdempotencyKey) ||
 		!validDigest(request.RequestSHA256) || request.IssuedAtMS == 0 ||
-		request.IssuedAtMS > uint64(math.MaxInt64) || request.TTLMS < MinExecutionLeaseTTLMS ||
-		request.TTLMS > MaxExecutionLeaseTTLMS {
+		request.IssuedAtMS > uint64(math.MaxInt64) || request.TTLMS < executionlease.MinExecutionLeaseTTLMS ||
+		request.TTLMS > executionlease.MaxExecutionLeaseTTLMS {
 		return ErrInvalidClaimRequest
 	}
 	return nil
@@ -290,8 +291,8 @@ func validateRenewRequest(request RenewRequest) error {
 	if !validIdentifier(request.ConversationID) || !validIdentifier(request.RunID) ||
 		!validIdentifier(request.AttemptID) || !validIdentifier(request.IdempotencyKey) ||
 		!validDigest(request.RequestSHA256) || request.IssuedAtMS == 0 ||
-		request.IssuedAtMS > uint64(math.MaxInt64) || request.TTLMS < MinExecutionLeaseTTLMS ||
-		request.TTLMS > MaxExecutionLeaseTTLMS || request.Proof.AttemptID != request.AttemptID ||
+		request.IssuedAtMS > uint64(math.MaxInt64) || request.TTLMS < executionlease.MinExecutionLeaseTTLMS ||
+		request.TTLMS > executionlease.MaxExecutionLeaseTTLMS || request.Proof.AttemptID != request.AttemptID ||
 		request.Proof.Epoch == 0 {
 		return ErrInvalidRenewRequest
 	}

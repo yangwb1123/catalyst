@@ -2,13 +2,13 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"strings"
 	"testing"
 
 	"forgeos/forge-core/internal/deviceidentity"
 	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
 	"forgeos/forge-core/internal/runnertransport"
 	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
@@ -55,7 +55,7 @@ func TestRunnerTransportAdmissionRebindsVerifiedObservationToDurableLease(t *tes
 }
 
 func runnerTransportAdmissionTestRequest(
-	t *testing.T, owner deviceidentity.Owner, entry executionlease.RegistryEntry,
+	t *testing.T, owner deviceidentity.Owner, entry executionleaseregistry.RegistryEntry,
 ) deviceplacement.RunnerTransportAdmissionRequest {
 	t.Helper()
 	transport := runnerTransportAdmissionObservation(t)

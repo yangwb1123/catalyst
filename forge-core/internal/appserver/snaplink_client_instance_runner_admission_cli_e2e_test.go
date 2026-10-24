@@ -8,6 +8,7 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,7 +22,6 @@ import (
 	"forgeos/forge-core/internal/deviceidentity"
 	"forgeos/forge-core/internal/deviceinventory"
 	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
 	"forgeos/forge-core/internal/runnertransport"
 )
 
@@ -53,7 +53,7 @@ type admissionCLIFixture struct {
 	token            string
 	recorder         *conversationHTTPRecorder
 	owner            deviceplacement.Owner
-	entry            executionlease.RegistryEntry
+	entry            executionleaseregistry.RegistryEntry
 	resourceSource   *fixtureClientInstanceResourceViewSource
 	inventorySource  *fixtureDeviceInventoryReadV2Source
 	dispatchPath     string
@@ -130,7 +130,7 @@ func admissionCLIServer(
 	authenticator *authn.Authenticator, recorder *conversationHTTPRecorder,
 	instances deviceplacement.ClientInstanceSessionViewObservation,
 	resource *fixtureClientInstanceResourceViewSource, inventory *fixtureDeviceInventoryReadV2Source,
-	entry executionlease.RegistryEntry, dispatch, transport http.Handler,
+	entry executionleaseregistry.RegistryEntry, dispatch, transport http.Handler,
 ) *httptest.Server {
 	testRoutes := http.NewServeMux()
 	testRoutes.Handle(clientInstanceSessionViewCandidatePath,
@@ -180,7 +180,7 @@ func admissionCLIInstances(t *testing.T, owner deviceplacement.Owner) deviceplac
 	return view
 }
 
-func admissionCLILease(t *testing.T, owner deviceplacement.Owner) (string, executionlease.RegistryEntry) {
+func admissionCLILease(t *testing.T, owner deviceplacement.Owner) (string, executionleaseregistry.RegistryEntry) {
 	t.Helper()
 	lifecycleOwner := deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
 	state := lifecycleRegistrySourceState(t, lifecycleOwner, "device-a", "runner-a", 1)
@@ -193,18 +193,18 @@ func admissionCLILease(t *testing.T, owner deviceplacement.Owner) (string, execu
 		t.Fatal(err)
 	}
 	now := uint64(time.Now().UnixMilli())
-	entry, replayed, err := adapter.Claim(context.Background(), executionlease.ClaimRequest{
+	entry, replayed, err := adapter.Claim(context.Background(), executionleaseregistry.ClaimRequest{
 		ConversationID: "conversation-001", RunID: "run-001", AttemptID: "attempt-001",
-		IdempotencyKey: "admission-cli-lease-key-0001", RequestSHA256: executionlease.RequestDigest([]byte("admission-cli-lease")),
+		IdempotencyKey: "admission-cli-lease-key-0001", RequestSHA256: executionleaseregistry.RequestDigest([]byte("admission-cli-lease")),
 		IssuedAtMS: now - 1_000, TTLMS: 30_000,
-	}, []executionlease.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}})
+	}, []executionleaseregistry.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}})
 	if err != nil || replayed {
 		t.Fatalf("claim admission CLI lease entry=%#v replayed=%v err=%v", entry, replayed, err)
 	}
 	return leasePath, entry
 }
 
-func admissionCLIDispatchRequest(t *testing.T, owner deviceplacement.Owner, entry executionlease.RegistryEntry) deviceplacement.RunnerDispatchAdmissionRequest {
+func admissionCLIDispatchRequest(t *testing.T, owner deviceplacement.Owner, entry executionleaseregistry.RegistryEntry) deviceplacement.RunnerDispatchAdmissionRequest {
 	t.Helper()
 	return deviceplacement.RunnerDispatchAdmissionRequest{
 		Owner: owner, ConversationID: entry.ConversationID, RunID: entry.RunID, AttemptID: entry.AttemptID,
@@ -217,7 +217,7 @@ func admissionCLIDispatchRequest(t *testing.T, owner deviceplacement.Owner, entr
 	}
 }
 
-func admissionCLITransportRequest(t *testing.T, owner deviceplacement.Owner, entry executionlease.RegistryEntry) deviceplacement.RunnerTransportAdmissionRequest {
+func admissionCLITransportRequest(t *testing.T, owner deviceplacement.Owner, entry executionleaseregistry.RegistryEntry) deviceplacement.RunnerTransportAdmissionRequest {
 	t.Helper()
 	command := admissionCLIDispatchRequest(t, owner, entry).Command
 	transport := admissionCLITransportObservation(t, command, entry.Grant.TargetID)

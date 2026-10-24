@@ -11,8 +11,8 @@ import (
 
 const (
 	ExecutionLeaseABIVersion               uint16 = 1
-	ExecutionLeaseCheckpointSchemaVersion         = "forge.execution-lease-checkpoint/v1"
-	ExecutionLeaseCheckpointEvaluationMode        = "pure_execution_lease_checkpoint_only"
+	executionLeaseCheckpointSchemaVersion         = "forge.execution-lease-checkpoint/v1"
+	executionLeaseCheckpointEvaluationMode        = "pure_execution_lease_checkpoint_only"
 	MinExecutionLeaseTTLMS                 uint64 = 1_000
 	MaxExecutionLeaseTTLMS                 uint64 = 600_000
 	maxLeaseIDBytes                               = 128
@@ -24,25 +24,25 @@ const (
 type LeaseError string
 
 const (
-	ErrUnsupportedVersion      LeaseError = "unsupported_version"
-	ErrInvalidIdentity         LeaseError = "invalid_identity"
+	errUnsupportedVersion      LeaseError = "unsupported_version"
+	errInvalidIdentity         LeaseError = "invalid_identity"
 	ErrInvalidFencingToken     LeaseError = "invalid_fencing_token"
-	ErrInvalidEpoch            LeaseError = "invalid_epoch"
+	errInvalidEpoch            LeaseError = "invalid_epoch"
 	ErrInvalidLeaseDuration    LeaseError = "invalid_lease_duration"
-	ErrInvalidLeaseWindow      LeaseError = "invalid_lease_window"
-	ErrInvalidDigest           LeaseError = "invalid_digest"
-	ErrInvalidReason           LeaseError = "invalid_reason"
-	ErrTimeOverflow            LeaseError = "time_overflow"
-	ErrEpochOverflow           LeaseError = "epoch_overflow"
-	ErrTimeWentBackwards       LeaseError = "time_went_backwards"
+	errInvalidLeaseWindow      LeaseError = "invalid_lease_window"
+	errInvalidDigest           LeaseError = "invalid_digest"
+	errInvalidReason           LeaseError = "invalid_reason"
+	errTimeOverflow            LeaseError = "time_overflow"
+	errEpochOverflow           LeaseError = "epoch_overflow"
+	errTimeWentBackwards       LeaseError = "time_went_backwards"
 	ErrLeaseExpired            LeaseError = "lease_expired"
-	ErrAttemptMismatch         LeaseError = "attempt_mismatch"
-	ErrTargetMismatch          LeaseError = "target_mismatch"
-	ErrEpochMismatch           LeaseError = "epoch_mismatch"
-	ErrFencingTokenMismatch    LeaseError = "fencing_token_mismatch"
-	ErrFencingTokenReused      LeaseError = "fencing_token_reused"
-	ErrTerminalAlreadyRecorded LeaseError = "terminal_already_recorded"
-	ErrInvalidCheckpoint       LeaseError = "invalid_checkpoint"
+	errAttemptMismatch         LeaseError = "attempt_mismatch"
+	errTargetMismatch          LeaseError = "target_mismatch"
+	errEpochMismatch           LeaseError = "epoch_mismatch"
+	errFencingTokenMismatch    LeaseError = "fencing_token_mismatch"
+	errFencingTokenReused      LeaseError = "fencing_token_reused"
+	errTerminalAlreadyRecorded LeaseError = "terminal_already_recorded"
+	errInvalidCheckpoint       LeaseError = "invalid_checkpoint"
 )
 
 // Code returns the stable machine-readable rejection code shared with Rust.
@@ -92,14 +92,14 @@ func Issue(attemptID, targetID string, epoch uint64, fencingToken string, issued
 		return LeaseGrant{}, err
 	}
 	if epoch == 0 {
-		return LeaseGrant{}, ErrInvalidEpoch
+		return LeaseGrant{}, errInvalidEpoch
 	}
 	if err := validateTTL(ttlMS); err != nil {
 		return LeaseGrant{}, err
 	}
 	expiresAtMS := issuedAtMS + ttlMS
 	if expiresAtMS < issuedAtMS {
-		return LeaseGrant{}, ErrTimeOverflow
+		return LeaseGrant{}, errTimeOverflow
 	}
 	grant := LeaseGrant{
 		V:            ExecutionLeaseABIVersion,
@@ -118,7 +118,7 @@ func Issue(attemptID, targetID string, epoch uint64, fencingToken string, issued
 
 func (grant LeaseGrant) Validate() error {
 	if grant.V != ExecutionLeaseABIVersion {
-		return ErrUnsupportedVersion
+		return errUnsupportedVersion
 	}
 	if err := validateIdentity(grant.AttemptID); err != nil {
 		return err
@@ -130,10 +130,10 @@ func (grant LeaseGrant) Validate() error {
 		return err
 	}
 	if grant.Epoch == 0 {
-		return ErrInvalidEpoch
+		return errInvalidEpoch
 	}
 	if grant.ExpiresAtMS <= grant.IssuedAtMS {
-		return ErrInvalidLeaseWindow
+		return errInvalidLeaseWindow
 	}
 	return validateTTL(grant.ExpiresAtMS - grant.IssuedAtMS)
 }
@@ -151,21 +151,21 @@ func (grant LeaseGrant) Proof() LeaseProof {
 	}
 }
 
-func (grant LeaseGrant) ValidateProof(proof LeaseProof, observedAtMS uint64) error {
+func (grant LeaseGrant) validateProof(proof LeaseProof, observedAtMS uint64) error {
 	if proof.AttemptID != grant.AttemptID {
-		return ErrAttemptMismatch
+		return errAttemptMismatch
 	}
 	if proof.TargetID != grant.TargetID {
-		return ErrTargetMismatch
+		return errTargetMismatch
 	}
 	if proof.Epoch != grant.Epoch {
-		return ErrEpochMismatch
+		return errEpochMismatch
 	}
 	if proof.FencingToken != grant.FencingToken {
-		return ErrFencingTokenMismatch
+		return errFencingTokenMismatch
 	}
 	if observedAtMS < grant.IssuedAtMS {
-		return ErrTimeWentBackwards
+		return errTimeWentBackwards
 	}
 	if !grant.IsActive(observedAtMS) {
 		return ErrLeaseExpired
@@ -175,16 +175,16 @@ func (grant LeaseGrant) ValidateProof(proof LeaseProof, observedAtMS uint64) err
 
 func (grant LeaseGrant) Renew(observedAtMS uint64, fencingToken string, ttlMS uint64) (LeaseGrant, error) {
 	if observedAtMS < grant.IssuedAtMS {
-		return LeaseGrant{}, ErrTimeWentBackwards
+		return LeaseGrant{}, errTimeWentBackwards
 	}
 	if !grant.IsActive(observedAtMS) {
 		return LeaseGrant{}, ErrLeaseExpired
 	}
 	if fencingToken == grant.FencingToken {
-		return LeaseGrant{}, ErrFencingTokenReused
+		return LeaseGrant{}, errFencingTokenReused
 	}
 	if grant.Epoch == math.MaxUint64 {
-		return LeaseGrant{}, ErrEpochOverflow
+		return LeaseGrant{}, errEpochOverflow
 	}
 	return Issue(grant.AttemptID, grant.TargetID, grant.Epoch+1, fencingToken, observedAtMS, ttlMS)
 }
@@ -201,22 +201,22 @@ func (disposition TerminalDisposition) Validate() error {
 	switch disposition.Kind {
 	case "completed":
 		if disposition.Reason != "" || !validDigest(disposition.ReceiptSHA256) {
-			return ErrInvalidDigest
+			return errInvalidDigest
 		}
 	case "failed", "uncertain":
 		if disposition.ReceiptSHA256 != "" {
-			return ErrInvalidReason
+			return errInvalidReason
 		}
 		if !validReason(disposition.Reason) {
-			return ErrInvalidReason
+			return errInvalidReason
 		}
 	default:
-		return ErrInvalidReason
+		return errInvalidReason
 	}
 	return nil
 }
 
-func (disposition TerminalDisposition) IsUncertain() bool {
+func (disposition TerminalDisposition) isUncertain() bool {
 	return disposition.Kind == "uncertain"
 }
 
@@ -272,8 +272,8 @@ func (state *LeaseState) Terminal() (TerminalReceipt, bool) {
 // uncertain receipt remains terminal across restart and never implies retry.
 func (state *LeaseState) Checkpoint() LeaseCheckpoint {
 	checkpoint := LeaseCheckpoint{
-		SchemaVersion:  ExecutionLeaseCheckpointSchemaVersion,
-		EvaluationMode: ExecutionLeaseCheckpointEvaluationMode,
+		SchemaVersion:  executionLeaseCheckpointSchemaVersion,
+		EvaluationMode: executionLeaseCheckpointEvaluationMode,
 		Grant:          state.grant,
 	}
 	if state.terminal != nil {
@@ -287,13 +287,13 @@ func (state *LeaseState) Checkpoint() LeaseCheckpoint {
 // image. Terminal evidence must have been accepted during the grant's active
 // window and must match the exact fencing proof.
 func RestoreCheckpoint(checkpoint LeaseCheckpoint) (*LeaseState, error) {
-	if checkpoint.SchemaVersion != ExecutionLeaseCheckpointSchemaVersion ||
-		checkpoint.EvaluationMode != ExecutionLeaseCheckpointEvaluationMode {
-		return nil, ErrInvalidCheckpoint
+	if checkpoint.SchemaVersion != executionLeaseCheckpointSchemaVersion ||
+		checkpoint.EvaluationMode != executionLeaseCheckpointEvaluationMode {
+		return nil, errInvalidCheckpoint
 	}
 	state, err := NewState(checkpoint.Grant)
 	if err != nil {
-		return nil, ErrInvalidCheckpoint
+		return nil, errInvalidCheckpoint
 	}
 	if checkpoint.Terminal == nil {
 		return state, nil
@@ -301,8 +301,8 @@ func RestoreCheckpoint(checkpoint LeaseCheckpoint) (*LeaseState, error) {
 	receipt := *checkpoint.Terminal
 	if receipt.V != ExecutionLeaseABIVersion || receipt.Disposition.Validate() != nil ||
 		receipt.Proof != checkpoint.Grant.Proof() ||
-		checkpoint.Grant.ValidateProof(receipt.Proof, receipt.ObservedAtMS) != nil {
-		return nil, ErrInvalidCheckpoint
+		checkpoint.Grant.validateProof(receipt.Proof, receipt.ObservedAtMS) != nil {
+		return nil, errInvalidCheckpoint
 	}
 	state.terminal = &receipt
 	return state, nil
@@ -310,7 +310,7 @@ func RestoreCheckpoint(checkpoint LeaseCheckpoint) (*LeaseState, error) {
 
 func (state *LeaseState) Renew(observedAtMS uint64, fencingToken string, ttlMS uint64) error {
 	if state.terminal != nil {
-		return ErrTerminalAlreadyRecorded
+		return errTerminalAlreadyRecorded
 	}
 	next, err := state.grant.Renew(observedAtMS, fencingToken, ttlMS)
 	if err != nil {
@@ -328,9 +328,9 @@ func (state *LeaseState) SubmitTerminal(proof LeaseProof, disposition TerminalDi
 		if state.terminal.Proof == proof && state.terminal.Disposition == disposition {
 			return TerminalSubmission{Receipt: *state.terminal, Replayed: true}, nil
 		}
-		return TerminalSubmission{}, ErrTerminalAlreadyRecorded
+		return TerminalSubmission{}, errTerminalAlreadyRecorded
 	}
-	if err := state.grant.ValidateProof(proof, observedAtMS); err != nil {
+	if err := state.grant.validateProof(proof, observedAtMS); err != nil {
 		return TerminalSubmission{}, err
 	}
 	receipt := TerminalReceipt{
@@ -346,7 +346,7 @@ func (state *LeaseState) SubmitTerminal(proof LeaseProof, disposition TerminalDi
 func validateIdentity(value string) error {
 	if !utf8.ValidString(value) || value == "" || len(value) > maxLeaseIDBytes ||
 		strings.TrimSpace(value) != value || strings.ContainsAny(value, "\x00\r\n") {
-		return ErrInvalidIdentity
+		return errInvalidIdentity
 	}
 	return nil
 }

@@ -105,7 +105,7 @@ func runLeaseFixtureCase(t *testing.T, grant LeaseGrant, testCase leaseFixtureCa
 		if testCase.Proof == nil {
 			t.Fatal("proof case has no proof")
 		}
-		assertLeaseResult(t, testCase.Expected, grant.ValidateProof(*testCase.Proof, testCase.ObservedAtMS))
+		assertLeaseResult(t, testCase.Expected, grant.validateProof(*testCase.Proof, testCase.ObservedAtMS))
 	case "terminal", "terminal_replay", "terminal_conflict":
 		state := newFixtureLeaseState(t, grant, testCase)
 		if testCase.Disposition == nil {
@@ -114,7 +114,7 @@ func runLeaseFixtureCase(t *testing.T, grant LeaseGrant, testCase leaseFixtureCa
 		result, err := state.SubmitTerminal(grant.Proof(), *testCase.Disposition, testCase.ObservedAtMS)
 		assertLeaseResult(t, testCase.Expected, err)
 		if err == nil {
-			if result.Replayed != testCase.Expected.Replayed || result.Receipt.Disposition.IsUncertain() != testCase.Expected.Uncertain {
+			if result.Replayed != testCase.Expected.Replayed || result.Receipt.Disposition.isUncertain() != testCase.Expected.Uncertain {
 				t.Fatalf("terminal result=%#v, want replayed=%v uncertain=%v", result, testCase.Expected.Replayed, testCase.Expected.Uncertain)
 			}
 			if testCase.Expected.AutomaticRetry != nil && *testCase.Expected.AutomaticRetry {

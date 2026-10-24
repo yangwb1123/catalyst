@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -15,7 +16,6 @@ import (
 	"forgeos/forge-core/internal/deviceidentity"
 	"forgeos/forge-core/internal/deviceinventory"
 	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
 	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
@@ -24,11 +24,11 @@ func TestRunnerExecutionBoundaryRequiresServerOwnedAuthorityAndRechecksLease(t *
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	registryPath, leasePath, leaseAdapter := runnerExecutionBoundaryTestLeaseRegistry(t, owner)
 	now := uint64(time.Now().UnixMilli())
-	entry, replayed, err := leaseAdapter.Claim(context.Background(), executionlease.ClaimRequest{
+	entry, replayed, err := leaseAdapter.Claim(context.Background(), executionleaseregistry.ClaimRequest{
 		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
-		IdempotencyKey: "lease-key-00000001", RequestSHA256: executionlease.RequestDigest([]byte("claim")),
+		IdempotencyKey: "lease-key-00000001", RequestSHA256: executionleaseregistry.RequestDigest([]byte("claim")),
 		IssuedAtMS: now - 1_000, TTLMS: 30_000,
-	}, []executionlease.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}})
+	}, []executionleaseregistry.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}})
 	if err != nil || replayed {
 		t.Fatalf("claim entry=%#v replayed=%v err=%v", entry, replayed, err)
 	}
@@ -94,7 +94,7 @@ func runnerExecutionBoundaryTestActivation(acceptanceID string) devicefabricgate
 }
 
 func assertRunnerExecutionBoundaryReady(
-	t *testing.T, response *httptest.ResponseRecorder, entry executionlease.RegistryEntry,
+	t *testing.T, response *httptest.ResponseRecorder, entry executionleaseregistry.RegistryEntry,
 ) deviceplacement.RunnerExecutionBoundaryObservation {
 	t.Helper()
 	var observation deviceplacement.RunnerExecutionBoundaryObservation
@@ -118,7 +118,7 @@ func assertRunnerExecutionBoundaryReady(
 
 func assertRunnerExecutionBoundaryReleaseRechecked(
 	t *testing.T, routes http.Handler, identity *conversationTestIdentity, path string, body []byte,
-	entry executionlease.RegistryEntry, observation deviceplacement.RunnerExecutionBoundaryObservation,
+	entry executionleaseregistry.RegistryEntry, observation deviceplacement.RunnerExecutionBoundaryObservation,
 ) {
 	t.Helper()
 	releaseBody, err := json.Marshal(schedulerSelectionLeaseReleaseRequest{
@@ -186,11 +186,11 @@ func TestRunnerExecutionBoundaryPreviewRequiresDurableOwnerRunWhenBackendBound(t
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	_, leasePath, leaseAdapter := runnerExecutionBoundaryTestLeaseRegistry(t, owner)
 	now := uint64(time.Now().UnixMilli())
-	if _, replayed, err := leaseAdapter.Claim(context.Background(), executionlease.ClaimRequest{
+	if _, replayed, err := leaseAdapter.Claim(context.Background(), executionleaseregistry.ClaimRequest{
 		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
-		IdempotencyKey: "durable-run-boundary-claim-000001", RequestSHA256: executionlease.RequestDigest([]byte("claim")),
+		IdempotencyKey: "durable-run-boundary-claim-000001", RequestSHA256: executionleaseregistry.RequestDigest([]byte("claim")),
 		IssuedAtMS: now - 1_000, TTLMS: 30_000,
-	}, []executionlease.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}}); err != nil || replayed {
+	}, []executionleaseregistry.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}}); err != nil || replayed {
 		t.Fatalf("claim replayed=%v err=%v", replayed, err)
 	}
 	activation := runnerExecutionBoundaryTestActivation("p4-durable-run-boundary-001")

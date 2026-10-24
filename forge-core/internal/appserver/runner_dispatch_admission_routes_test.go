@@ -3,6 +3,7 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,7 +15,6 @@ import (
 	"forgeos/forge-core/internal/deviceidentity"
 	"forgeos/forge-core/internal/deviceinventory"
 	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
 	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
@@ -64,7 +64,7 @@ func TestRunnerDispatchAdmissionRechecksDurableLeaseAndStaysReadOnly(t *testing.
 
 func newRunnerAdmissionTestSession(
 	t *testing.T, owner deviceidentity.Owner,
-) (executionlease.RegistryEntry, http.Handler, *fakeConversationBackend) {
+) (executionleaseregistry.RegistryEntry, http.Handler, *fakeConversationBackend) {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
 	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
@@ -76,11 +76,11 @@ func newRunnerAdmissionTestSession(
 		t.Fatal(err)
 	}
 	now := uint64(time.Now().UnixMilli())
-	entry, replayed, err := leaseAdapter.Claim(context.Background(), executionlease.ClaimRequest{
+	entry, replayed, err := leaseAdapter.Claim(context.Background(), executionleaseregistry.ClaimRequest{
 		ConversationID: "conversation-1", RunID: "run-1", AttemptID: "attempt-1",
-		IdempotencyKey: "lease-key-00000001", RequestSHA256: executionlease.RequestDigest([]byte("claim")),
+		IdempotencyKey: "lease-key-00000001", RequestSHA256: executionleaseregistry.RequestDigest([]byte("claim")),
 		IssuedAtMS: now - 1_000, TTLMS: 30_000,
-	}, []executionlease.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}})
+	}, []executionleaseregistry.ClaimCandidate{{DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1}})
 	if err != nil || replayed {
 		t.Fatalf("claim entry=%#v replayed=%v err=%v", entry, replayed, err)
 	}
@@ -109,7 +109,7 @@ func newRunnerAdmissionTestSession(
 }
 
 func assertRunnerDispatchAdmissionReady(
-	t *testing.T, response *httptest.ResponseRecorder, entry executionlease.RegistryEntry,
+	t *testing.T, response *httptest.ResponseRecorder, entry executionleaseregistry.RegistryEntry,
 ) deviceplacement.RunnerDispatchAdmissionObservation {
 	t.Helper()
 	var observation deviceplacement.RunnerDispatchAdmissionObservation
@@ -130,7 +130,7 @@ func assertRunnerDispatchAdmissionReady(
 }
 
 func releaseRunnerDispatchAdmissionTestLease(
-	t *testing.T, handler http.Handler, identity *conversationTestIdentity, entry executionlease.RegistryEntry,
+	t *testing.T, handler http.Handler, identity *conversationTestIdentity, entry executionleaseregistry.RegistryEntry,
 ) {
 	t.Helper()
 	releaseBody, err := json.Marshal(schedulerSelectionLeaseReleaseRequest{

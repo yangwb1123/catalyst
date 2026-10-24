@@ -1,7 +1,8 @@
-package executionlease
+package executionleaseregistry
 
 import (
 	"errors"
+	"forgeos/forge-core/internal/executionlease"
 	"testing"
 )
 
@@ -11,7 +12,7 @@ func TestClaimSelectsSortedCandidateAndAdvancesEpoch(t *testing.T) {
 		IdempotencyKey: "lease-key-00000001", RequestSHA256: RequestDigest([]byte("request")),
 		IssuedAtMS: 200_000, TTLMS: 30_000,
 	}
-	priorGrant, err := Issue("attempt-old", "runner-a", 1, "old-token", 190_000, 20_000)
+	priorGrant, err := executionlease.Issue("attempt-old", "runner-a", 1, "old-token", 190_000, 20_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +43,7 @@ func TestClaimSkipsActiveTargetAndReplaysExactIdempotency(t *testing.T) {
 		IdempotencyKey: "lease-key-00000001", RequestSHA256: RequestDigest([]byte("request")),
 		IssuedAtMS: 200_000, TTLMS: 30_000,
 	}
-	grant, err := Issue("attempt-1", "runner-a", 2, "token-a", 190_000, 30_000)
+	grant, err := executionlease.Issue("attempt-1", "runner-a", 2, "token-a", 190_000, 30_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestClaimRejectsReservedOnlyAndInvalidCandidate(t *testing.T) {
 		IdempotencyKey: "lease-key-00000001", RequestSHA256: RequestDigest([]byte("request")),
 		IssuedAtMS: 200_000, TTLMS: 30_000,
 	}
-	grant, err := Issue("attempt-old", "runner-a", 1, "token-a", 190_000, 30_000)
+	grant, err := executionlease.Issue("attempt-old", "runner-a", 1, "token-a", 190_000, 30_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestClaimRejectsReservedOnlyAndInvalidCandidate(t *testing.T) {
 }
 
 func TestRenewFencesCurrentLeaseAndReplaysWithoutAnotherToken(t *testing.T) {
-	grant, err := Issue("attempt-1", "runner-a", 1, "token-a", 190_000, 30_000)
+	grant, err := executionlease.Issue("attempt-1", "runner-a", 1, "token-a", 190_000, 30_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +127,7 @@ func TestRenewFencesCurrentLeaseAndReplaysWithoutAnotherToken(t *testing.T) {
 }
 
 func TestRenewRejectsExpiredProof(t *testing.T) {
-	grant, err := Issue("attempt-1", "runner-a", 1, "token-a", 100_000, 30_000)
+	grant, err := executionlease.Issue("attempt-1", "runner-a", 1, "token-a", 100_000, 30_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,13 +142,13 @@ func TestRenewRejectsExpiredProof(t *testing.T) {
 		Proof: grant.Proof(), IdempotencyKey: "renew-key-00000001",
 		RequestSHA256: RequestDigest([]byte("renew")), IssuedAtMS: 130_000, TTLMS: 30_000,
 	}
-	if _, _, _, err := Renew([]RegistryEntry{entry}, request, "token-b"); !errors.Is(err, ErrLeaseExpired) {
+	if _, _, _, err := Renew([]RegistryEntry{entry}, request, "token-b"); !errors.Is(err, executionlease.ErrLeaseExpired) {
 		t.Fatalf("expired renew err=%v", err)
 	}
 }
 
 func TestReleasePreservesEpochFencingAndReplays(t *testing.T) {
-	grant, err := Issue("attempt-1", "runner-a", 1, "token-a", 190_000, 30_000)
+	grant, err := executionlease.Issue("attempt-1", "runner-a", 1, "token-a", 190_000, 30_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +180,7 @@ func TestReleasePreservesEpochFencingAndReplays(t *testing.T) {
 // assertReleasedLeaseStillFences checks the history a release must preserve: the
 // epoch can no longer be renewed, neither consumed idempotency key can be reused
 // by a renew or a claim, and the released target is claimable on a fresh epoch.
-func assertReleasedLeaseStillFences(t *testing.T, next []RegistryEntry, grant LeaseGrant, request ReleaseRequest) {
+func assertReleasedLeaseStillFences(t *testing.T, next []RegistryEntry, grant executionlease.LeaseGrant, request ReleaseRequest) {
 	t.Helper()
 	renew := RenewRequest{
 		ConversationID: request.ConversationID, RunID: request.RunID, AttemptID: request.AttemptID,
@@ -214,7 +215,7 @@ func assertReleasedLeaseStillFences(t *testing.T, next []RegistryEntry, grant Le
 }
 
 func TestReleaseRejectsStaleAndExpiredProofs(t *testing.T) {
-	grant, err := Issue("attempt-1", "runner-a", 1, "token-a", 100_000, 30_000)
+	grant, err := executionlease.Issue("attempt-1", "runner-a", 1, "token-a", 100_000, 30_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +230,7 @@ func TestReleaseRejectsStaleAndExpiredProofs(t *testing.T) {
 		Proof: grant.Proof(), IdempotencyKey: "release-key-00000001",
 		RequestSHA256: RequestDigest([]byte("release")), ReleasedAtMS: 130_000,
 	}
-	if _, _, _, err := Release([]RegistryEntry{entry}, base); !errors.Is(err, ErrLeaseExpired) {
+	if _, _, _, err := Release([]RegistryEntry{entry}, base); !errors.Is(err, executionlease.ErrLeaseExpired) {
 		t.Fatalf("expired release err=%v", err)
 	}
 	newGrant, err := grant.Renew(110_000, "token-b", 30_000)
