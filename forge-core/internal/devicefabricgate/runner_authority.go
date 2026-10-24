@@ -2,11 +2,11 @@ package devicefabricgate
 
 import "sort"
 
-// RunnerExecutionAuthoritySchemaVersion identifies the separate decision
+// runnerExecutionAuthoritySchemaVersion identifies the separate decision
 // required before a future live Runner adapter can be composed.  It is kept
 // separate from P4 deliberately: accepting the device-fabric execution mode
 // does not silently accept a Runner command authority.
-const RunnerExecutionAuthoritySchemaVersion = "forge.runner-execution-authority/v1"
+const runnerExecutionAuthoritySchemaVersion = "forge.runner-execution-authority/v1"
 
 // RunnerAuthorityConfig is deployment-owned configuration for the future
 // Runner effect boundary.  It is a declaration consumed by the pure gate; it
@@ -19,7 +19,7 @@ type RunnerAuthorityConfig struct {
 }
 
 // RunnerExecutionAuthority records capabilities that this gate never grants.
-// A true RunnerExecutionGateResult still has every authority field false.
+// A true runnerExecutionGateResult still has every authority field false.
 type RunnerExecutionAuthority struct {
 	DeviceIdentityVerified bool `json:"device_identity_verified"`
 	CommandPersisted       bool `json:"command_persisted"`
@@ -37,10 +37,10 @@ type RunnerExecutionGateRequest struct {
 	Authority  RunnerAuthorityConfig `json:"authority"`
 }
 
-// RunnerExecutionGateResult is a metadata-only answer for configuration and
+// runnerExecutionGateResult is a metadata-only answer for configuration and
 // review tooling. Allowed means that all prerequisites are declared for a
 // future adapter; it does not mean that a command may be sent or executed.
-type RunnerExecutionGateResult struct {
+type runnerExecutionGateResult struct {
 	SchemaVersion string                   `json:"schema_version"`
 	Mode          Mode                     `json:"mode"`
 	Allowed       bool                     `json:"allowed"`
@@ -54,13 +54,13 @@ type RunnerExecutionGateResult struct {
 // lease/cancellation/uncertain-work evidence) and a second accepted Runner
 // authority decision.  The result remains preview-only even when Allowed is
 // true.
-func EvaluateRunnerExecution(request RunnerExecutionGateRequest) RunnerExecutionGateResult {
+func EvaluateRunnerExecution(request RunnerExecutionGateRequest) runnerExecutionGateResult {
 	mode := request.Activation.Mode
 	if mode == "" {
 		mode = ModeOff
 	}
-	result := RunnerExecutionGateResult{
-		SchemaVersion: RunnerExecutionAuthoritySchemaVersion,
+	result := runnerExecutionGateResult{
+		SchemaVersion: runnerExecutionAuthoritySchemaVersion,
 		Mode:          mode,
 		PreviewOnly:   true,
 		Authority:     RunnerExecutionAuthority{},

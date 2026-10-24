@@ -16,7 +16,7 @@ import (
 // operator-supplied request and never constitutes evidence by itself.
 const ActivationManifestSchemaVersion = "forge.device-fabric-activation-manifest/v1"
 
-const MaxActivationManifestBytes int64 = 64 * 1024
+const maxActivationManifestBytes int64 = 64 * 1024
 
 // Manifest is the strict, owner-private representation of a future activation
 // request. Every decision/evidence field is explicit so a missing field cannot
@@ -40,12 +40,12 @@ func (manifest Manifest) Request() Request {
 	}
 }
 
-// ParseManifest strictly decodes one manifest. It rejects duplicate keys at
+// parseManifest strictly decodes one manifest. It rejects duplicate keys at
 // every nesting level, unknown or missing fields, trailing JSON, and an
 // envelope schema from another contract version. It performs no I/O.
-func ParseManifest(data []byte) (Manifest, error) {
-	if len(data) == 0 || int64(len(data)) > MaxActivationManifestBytes {
-		return Manifest{}, fmt.Errorf("activation manifest must be between 1 and %d bytes", MaxActivationManifestBytes)
+func parseManifest(data []byte) (Manifest, error) {
+	if len(data) == 0 || int64(len(data)) > maxActivationManifestBytes {
+		return Manifest{}, fmt.Errorf("activation manifest must be between 1 and %d bytes", maxActivationManifestBytes)
 	}
 	if err := rejectDuplicateJSONKeys(data); err != nil {
 		return Manifest{}, fmt.Errorf("activation manifest duplicate or malformed JSON: %w", err)
@@ -109,14 +109,14 @@ func LoadManifestFile(path string) (Manifest, error) {
 	if file.Mode().Perm()&0o077 != 0 {
 		return Manifest{}, fmt.Errorf("activation manifest file must not be group/world readable")
 	}
-	data, present, err := statefs.ReadRegularUnmodified(path, MaxActivationManifestBytes)
+	data, present, err := statefs.ReadRegularUnmodified(path, maxActivationManifestBytes)
 	if err != nil {
 		return Manifest{}, fmt.Errorf("read activation manifest: %w", err)
 	}
 	if !present {
 		return Manifest{}, fmt.Errorf("activation manifest file is missing")
 	}
-	return ParseManifest(data)
+	return parseManifest(data)
 }
 
 func validateDecisionObject(data []byte, field string) error {

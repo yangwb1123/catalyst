@@ -34,9 +34,9 @@ const (
 type Action string
 
 const (
-	ActionApprove   Action = "approve"
+	actionApprove   Action = "approve"
 	ActionRevoke    Action = "revoke"
-	ActionRotateKey Action = "rotate_key"
+	actionRotateKey Action = "rotate_key"
 )
 
 // State is the complete value needed to reason about one enrolled device.
@@ -103,17 +103,17 @@ const (
 	ErrDeviceMismatch        ErrorCode = "device_mismatch"
 	ErrInvalidTransition     ErrorCode = "invalid_transition"
 	ErrRevocationTerminal    ErrorCode = "revocation_terminal"
-	ErrUnexpectedRotationKey ErrorCode = "unexpected_rotation_key"
+	errUnexpectedRotationKey ErrorCode = "unexpected_rotation_key"
 	ErrRotationKeyUnchanged  ErrorCode = "rotation_key_unchanged"
 	ErrKeyGenerationOverflow ErrorCode = "key_generation_overflow"
-	ErrInvalidRotationKey    ErrorCode = "invalid_rotation_key"
+	errInvalidRotationKey    ErrorCode = "invalid_rotation_key"
 )
 
 func (e ErrorCode) Error() string { return string(e) }
 
-// NewPending creates the only valid initial lifecycle value. Generation one
+// newPending creates the only valid initial lifecycle value. Generation one
 // identifies the first key binding; it is not a cryptographic proof.
-func NewPending(deviceID string, owner deviceidentity.Owner, keyID, publicKeySHA256 string) (State, error) {
+func newPending(deviceID string, owner deviceidentity.Owner, keyID, publicKeySHA256 string) (State, error) {
 	state := State{
 		DeviceID:        deviceID,
 		Owner:           owner,
@@ -190,11 +190,11 @@ func validateRequest(request Request) error {
 // nextState dispatches one action to its strict replacement branch.
 func nextState(request Request) (State, error) {
 	switch request.Action {
-	case ActionApprove:
+	case actionApprove:
 		return approveNext(request)
 	case ActionRevoke:
 		return revokeNext(request)
-	case ActionRotateKey:
+	case actionRotateKey:
 		return rotateKeyNext(request)
 	default:
 		return State{}, ErrUnknownAction
@@ -203,7 +203,7 @@ func nextState(request Request) (State, error) {
 
 func approveNext(request Request) (State, error) {
 	if request.NextKeyID != "" || request.NextPublicKeySHA256 != "" {
-		return State{}, ErrUnexpectedRotationKey
+		return State{}, errUnexpectedRotationKey
 	}
 	if request.Current.ApprovalState != ApprovalPending {
 		if request.Current.ApprovalState == ApprovalRevoked {
@@ -218,7 +218,7 @@ func approveNext(request Request) (State, error) {
 
 func revokeNext(request Request) (State, error) {
 	if request.NextKeyID != "" || request.NextPublicKeySHA256 != "" {
-		return State{}, ErrUnexpectedRotationKey
+		return State{}, errUnexpectedRotationKey
 	}
 	if request.Current.ApprovalState == ApprovalRevoked {
 		return State{}, ErrRevocationTerminal
@@ -233,7 +233,7 @@ func rotateKeyNext(request Request) (State, error) {
 		return State{}, ErrRevocationTerminal
 	}
 	if !validIdentifier(request.NextKeyID) || !validDigest(request.NextPublicKeySHA256) {
-		return State{}, ErrInvalidRotationKey
+		return State{}, errInvalidRotationKey
 	}
 	if request.NextKeyID == request.Current.KeyID && request.NextPublicKeySHA256 == request.Current.PublicKeySHA256 {
 		return State{}, ErrRotationKeyUnchanged

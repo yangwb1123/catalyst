@@ -26,13 +26,13 @@ type requestAuthority struct {
 }
 type requestFixtureCase struct {
 	Name     string                 `json:"name"`
-	Request  AttemptRequestInput    `json:"request"`
+	Request  attemptRequestInput    `json:"request"`
 	Expected requestFixtureExpected `json:"expected"`
 }
 type requestFixtureExpected struct {
 	Accepted          bool     `json:"accepted"`
 	Error             string   `json:"error"`
-	InitialState      string   `json:"initial_state"`
+	initialState      string   `json:"initial_state"`
 	RequestedEffects  []string `json:"requested_effects"`
 	ApprovalRecordIDs []string `json:"approval_record_ids"`
 }
@@ -85,8 +85,8 @@ func verifyRequestFixtureCase(t *testing.T, testCase requestFixtureCase) {
 	if err != nil {
 		t.Fatalf("request rejected: %v", err)
 	}
-	if request.InitialState() != testCase.Expected.InitialState {
-		t.Fatalf("state=%q", request.InitialState())
+	if request.initialState() != testCase.Expected.initialState {
+		t.Fatalf("state=%q", request.initialState())
 	}
 	effects := request.RequestedEffects()
 	if len(effects) != len(testCase.Expected.RequestedEffects) {

@@ -26,7 +26,7 @@ func TestParseManifestRoundTripsAcceptedInventoryRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := ParseManifest(data)
+	manifest, err := parseManifest(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestParseManifestKeepsOffDefaultWithoutDecisionMetadata(t *testing.T) {
 	// The schema remains exact even for OFF; callers do not need to create a
 	// manifest at all for the zero-value default, but an explicit OFF file is
 	// still deterministic and reviewable.
-	parsed, err := ParseManifest(data)
+	parsed, err := parseManifest(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,8 +96,8 @@ func TestParseManifestRejectsUnknownMissingAndDuplicateFields(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := ParseManifest([]byte(test.data)); err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("ParseManifest error=%v, want substring %q", err, test.want)
+			if _, err := parseManifest([]byte(test.data)); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("parseManifest error=%v, want substring %q", err, test.want)
 			}
 		})
 	}

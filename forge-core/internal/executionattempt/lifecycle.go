@@ -14,10 +14,10 @@ const (
 	Accept                        Transition = "accept"
 	BeginStarting                 Transition = "begin_starting"
 	ObserveRunning                Transition = "observe_running"
-	ObserveInterrupted            Transition = "observe_interrupted"
+	observeInterrupted            Transition = "observe_interrupted"
 	ObserveCompleted              Transition = "observe_completed"
-	ObserveFailed                 Transition = "observe_failed"
-	ObserveEffectOutcomeUncertain Transition = "observe_effect_outcome_uncertain"
+	observeFailed                 Transition = "observe_failed"
+	observeEffectOutcomeUncertain Transition = "observe_effect_outcome_uncertain"
 )
 
 // Lifecycle is an immutable-in-use value beginning in requested state.
@@ -56,13 +56,13 @@ func TransitionTarget(value Transition) (corestate.AttemptState, bool) {
 		return "starting", true
 	case ObserveRunning:
 		return "running", true
-	case ObserveInterrupted:
+	case observeInterrupted:
 		return "interrupted", true
 	case ObserveCompleted:
 		return "completed", true
-	case ObserveFailed:
+	case observeFailed:
 		return "failed", true
-	case ObserveEffectOutcomeUncertain:
+	case observeEffectOutcomeUncertain:
 		return "uncertain", true
 	default:
 		return "", false

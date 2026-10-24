@@ -33,17 +33,17 @@ const (
 	// EvaluationMode states that this package verifies transport bytes only.
 	EvaluationMode = "pure_runner_transport_admission"
 
-	// TimestampWindowSeconds follows the ecosystem D3 Runner contract.
-	TimestampWindowSeconds int64 = 300
-	// DefaultReplayCacheSize bounds the default nonce cache.
-	DefaultReplayCacheSize = 10_000
-	MaxReplayCacheSize     = 1 << 20
-	MaxNonceBytes          = 128
-	MaxMethodBytes         = 16
-	MaxPathBytes           = 2_048
-	MaxSecretBytes         = 512
+	// timestampWindowSeconds follows the ecosystem D3 Runner contract.
+	timestampWindowSeconds int64 = 300
+	// defaultReplayCacheSize bounds the default nonce cache.
+	defaultReplayCacheSize = 10_000
+	maxReplayCacheSize     = 1 << 20
+	maxNonceBytes          = 128
+	maxMethodBytes         = 16
+	maxPathBytes           = 2_048
+	maxSecretBytes         = 512
 	MaxPayloadBytes        = 1 << 20
-	MaxSignatureBytes      = sha256.Size * 2
+	maxSignatureBytes      = sha256.Size * 2
 )
 
 // Error is a stable verifier rejection code.
@@ -138,8 +138,8 @@ type ReplayCache struct {
 
 // NewReplayCache returns a bounded cache. Non-positive sizes use the default.
 func NewReplayCache(max int) *ReplayCache {
-	if max <= 0 || max > MaxReplayCacheSize {
-		max = DefaultReplayCacheSize
+	if max <= 0 || max > maxReplayCacheSize {
+		max = defaultReplayCacheSize
 	}
 	return &ReplayCache{entries: make(map[string]int64, max), max: max}
 }
@@ -211,10 +211,10 @@ func Verify(secret, method, path string, envelope Envelope, nowUnixSeconds int64
 		return Observation{}, ErrInvalidTimestamp
 	}
 	if envelope.TS > nowUnixSeconds {
-		if envelope.TS-nowUnixSeconds > TimestampWindowSeconds {
+		if envelope.TS-nowUnixSeconds > timestampWindowSeconds {
 			return Observation{}, ErrStaleTimestamp
 		}
-	} else if nowUnixSeconds-envelope.TS > TimestampWindowSeconds {
+	} else if nowUnixSeconds-envelope.TS > timestampWindowSeconds {
 		return Observation{}, ErrStaleTimestamp
 	}
 	if err := validateNonce(envelope.Nonce); err != nil {
@@ -228,7 +228,7 @@ func Verify(secret, method, path string, envelope Envelope, nowUnixSeconds int64
 	if err != nil {
 		return Observation{}, err
 	}
-	if len(envelope.Sig) != MaxSignatureBytes || !isLowerHex(envelope.Sig) ||
+	if len(envelope.Sig) != maxSignatureBytes || !isLowerHex(envelope.Sig) ||
 		!hmac.Equal([]byte(expected), []byte(envelope.Sig)) {
 		return Observation{}, ErrInvalidSignature
 	}
@@ -253,7 +253,7 @@ func DecodeEnvelope(data []byte) (Envelope, error) {
 	if len(data) == 0 {
 		return Envelope{}, ErrMalformedEnvelope
 	}
-	if len(data) > MaxPayloadBytes+4*MaxNonceBytes+512 {
+	if len(data) > MaxPayloadBytes+4*maxNonceBytes+512 {
 		return Envelope{}, ErrPayloadTooLarge
 	}
 	if !utf8.Valid(data) {
@@ -330,7 +330,7 @@ func canonicalPayload(payload []byte) ([]byte, error) {
 }
 
 func validateSecret(secret string) error {
-	if secret == "" || len(secret) > MaxSecretBytes || !utf8.ValidString(secret) {
+	if secret == "" || len(secret) > maxSecretBytes || !utf8.ValidString(secret) {
 		return ErrInvalidSecret
 	}
 	return nil
@@ -339,14 +339,14 @@ func validateSecret(secret string) error {
 var methodPattern = regexp.MustCompile(`^[A-Z]{1,16}$`)
 
 func validateMethod(method string) error {
-	if len(method) > MaxMethodBytes || !methodPattern.MatchString(method) {
+	if len(method) > maxMethodBytes || !methodPattern.MatchString(method) {
 		return ErrInvalidMethod
 	}
 	return nil
 }
 
 func validatePath(path string) error {
-	if path == "" || len(path) > MaxPathBytes || !strings.HasPrefix(path, "/") ||
+	if path == "" || len(path) > maxPathBytes || !strings.HasPrefix(path, "/") ||
 		strings.ContainsAny(path, "\x00\r\n") || !utf8.ValidString(path) {
 		return ErrInvalidPath
 	}
@@ -354,7 +354,7 @@ func validatePath(path string) error {
 }
 
 func validateNonce(nonce string) error {
-	if nonce == "" || len(nonce) > MaxNonceBytes || !utf8.ValidString(nonce) {
+	if nonce == "" || len(nonce) > maxNonceBytes || !utf8.ValidString(nonce) {
 		return ErrInvalidNonce
 	}
 	for _, character := range nonce {

@@ -110,13 +110,13 @@ func transitionForTarget(value string) Transition {
 	case "running":
 		return ObserveRunning
 	case "interrupted":
-		return ObserveInterrupted
+		return observeInterrupted
 	case "completed":
 		return ObserveCompleted
 	case "failed":
-		return ObserveFailed
+		return observeFailed
 	case "uncertain":
-		return ObserveEffectOutcomeUncertain
+		return observeEffectOutcomeUncertain
 	default:
 		return Transition("unknown")
 	}

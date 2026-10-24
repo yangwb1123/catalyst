@@ -25,7 +25,7 @@ func TestSignAndVerifyMatchesD3Binding(t *testing.T) {
 	if signature != wantPythonSignature {
 		t.Fatalf("signature=%q, want Python D3 signature %q", signature, wantPythonSignature)
 	}
-	if len(signature) != MaxSignatureBytes || !isLowerHex(signature) {
+	if len(signature) != maxSignatureBytes || !isLowerHex(signature) {
 		t.Fatalf("signature=%q", signature)
 	}
 	cache := NewReplayCache(4)
@@ -64,7 +64,7 @@ func TestVerifyRejectsReplayAndDoesNotPoisonCacheWithBadSignature(t *testing.T) 
 		t.Fatal(err)
 	}
 	cache := NewReplayCache(2)
-	bad := Envelope{TS: testTS, Nonce: testNonce, Sig: strings.Repeat("0", MaxSignatureBytes), Payload: json.RawMessage(testPayload)}
+	bad := Envelope{TS: testTS, Nonce: testNonce, Sig: strings.Repeat("0", maxSignatureBytes), Payload: json.RawMessage(testPayload)}
 	if _, err := Verify(testSecret, testMethod, testPath, bad, testTS, cache); err != ErrInvalidSignature {
 		t.Fatalf("bad signature error=%v", err)
 	}
@@ -91,7 +91,7 @@ func TestVerifyRejectsTimestampAndBindingDrift(t *testing.T) {
 		now    int64
 		want   Error
 	}{
-		{name: "stale", method: testMethod, path: testPath, now: testTS + TimestampWindowSeconds + 1, want: ErrStaleTimestamp},
+		{name: "stale", method: testMethod, path: testPath, now: testTS + timestampWindowSeconds + 1, want: ErrStaleTimestamp},
 		{name: "method", method: "GET", path: testPath, now: testTS, want: ErrInvalidSignature},
 		{name: "path", method: testMethod, path: "/other", now: testTS, want: ErrInvalidSignature},
 	}

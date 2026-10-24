@@ -14,9 +14,9 @@ func testOwner() deviceidentity.Owner {
 
 func testPendingState(t *testing.T) State {
 	t.Helper()
-	state, err := NewPending(testDeviceID(), testOwner(), "key-1", testDigest('a'))
+	state, err := newPending(testDeviceID(), testOwner(), "key-1", testDigest('a'))
 	if err != nil {
-		t.Fatalf("NewPending() error = %v", err)
+		t.Fatalf("newPending() error = %v", err)
 	}
 	return state
 }
@@ -37,7 +37,7 @@ func requestFor(state State, action Action) Request {
 
 func TestPendingApprovedRevokedLifecycleIsStrictAndTerminal(t *testing.T) {
 	pending := testPendingState(t)
-	approvedTransition, err := Apply(requestFor(pending, ActionApprove))
+	approvedTransition, err := Apply(requestFor(pending, actionApprove))
 	if err != nil {
 		t.Fatalf("pending approval error = %v", err)
 	}
@@ -51,9 +51,9 @@ func TestPendingApprovedRevokedLifecycleIsStrictAndTerminal(t *testing.T) {
 	if revokedTransition.Next.ApprovalState != ApprovalRevoked {
 		t.Fatalf("revoked transition = %#v", revokedTransition.Next)
 	}
-	for _, action := range []Action{ActionApprove, ActionRevoke, ActionRotateKey} {
+	for _, action := range []Action{actionApprove, ActionRevoke, actionRotateKey} {
 		req := requestFor(revokedTransition.Next, action)
-		if action == ActionRotateKey {
+		if action == actionRotateKey {
 			req.NextKeyID = "key-2"
 			req.NextPublicKeySHA256 = testDigest('b')
 		}
@@ -76,7 +76,7 @@ func TestPendingCanBeRevokedWithoutBecomingApproved(t *testing.T) {
 func TestRotationIncrementsGenerationAndPreservesIdentityAndApproval(t *testing.T) {
 	current := testPendingState(t)
 	current.ApprovalState = ApprovalApproved
-	request := requestFor(current, ActionRotateKey)
+	request := requestFor(current, actionRotateKey)
 	request.NextKeyID = "key-2"
 	request.NextPublicKeySHA256 = testDigest('b')
 	transition, err := Apply(request)
@@ -105,7 +105,7 @@ func TestRotationIncrementsGenerationAndPreservesIdentityAndApproval(t *testing.
 
 func TestRotationFromPendingPreservesPendingState(t *testing.T) {
 	current := testPendingState(t)
-	request := requestFor(current, ActionRotateKey)
+	request := requestFor(current, actionRotateKey)
 	request.NextKeyID = "key-2"
 	request.NextPublicKeySHA256 = testDigest('b')
 	transition, err := Apply(request)
@@ -119,12 +119,12 @@ func TestRotationFromPendingPreservesPendingState(t *testing.T) {
 
 func TestOwnerAndDeviceDriftAreRejected(t *testing.T) {
 	state := testPendingState(t)
-	ownerDrift := requestFor(state, ActionApprove)
+	ownerDrift := requestFor(state, actionApprove)
 	ownerDrift.Owner.Subject = "other-user"
 	if _, err := Apply(ownerDrift); err != ErrOwnerMismatch {
 		t.Fatalf("owner drift error = %v, want %v", err, ErrOwnerMismatch)
 	}
-	deviceDrift := requestFor(state, ActionApprove)
+	deviceDrift := requestFor(state, actionApprove)
 	deviceDrift.DeviceID = "other-device"
 	if _, err := Apply(deviceDrift); err != ErrDeviceMismatch {
 		t.Fatalf("device drift error = %v, want %v", err, ErrDeviceMismatch)
@@ -134,7 +134,7 @@ func TestOwnerAndDeviceDriftAreRejected(t *testing.T) {
 func TestUnknownStateAndActionFailClosed(t *testing.T) {
 	state := testPendingState(t)
 	state.ApprovalState = "unknown"
-	if _, err := Apply(requestFor(state, ActionApprove)); err != ErrUnknownApprovalState {
+	if _, err := Apply(requestFor(state, actionApprove)); err != ErrUnknownApprovalState {
 		t.Fatalf("unknown approval state error = %v, want %v", err, ErrUnknownApprovalState)
 	}
 	state = testPendingState(t)
@@ -145,21 +145,21 @@ func TestUnknownStateAndActionFailClosed(t *testing.T) {
 
 func TestRotationRejectsUnchangedKeyInvalidKeyAndOverflow(t *testing.T) {
 	state := testPendingState(t)
-	unchanged := requestFor(state, ActionRotateKey)
+	unchanged := requestFor(state, actionRotateKey)
 	unchanged.NextKeyID = state.KeyID
 	unchanged.NextPublicKeySHA256 = state.PublicKeySHA256
 	if _, err := Apply(unchanged); err != ErrRotationKeyUnchanged {
 		t.Fatalf("unchanged rotation error = %v, want %v", err, ErrRotationKeyUnchanged)
 	}
-	invalid := requestFor(state, ActionRotateKey)
+	invalid := requestFor(state, actionRotateKey)
 	invalid.NextKeyID = "key-2"
 	invalid.NextPublicKeySHA256 = "not-a-digest"
-	if _, err := Apply(invalid); err != ErrInvalidRotationKey {
-		t.Fatalf("invalid rotation error = %v, want %v", err, ErrInvalidRotationKey)
+	if _, err := Apply(invalid); err != errInvalidRotationKey {
+		t.Fatalf("invalid rotation error = %v, want %v", err, errInvalidRotationKey)
 	}
 	overflow := state
 	overflow.KeyGeneration = math.MaxUint64
-	overflowRequest := requestFor(overflow, ActionRotateKey)
+	overflowRequest := requestFor(overflow, actionRotateKey)
 	overflowRequest.NextKeyID = "key-2"
 	overflowRequest.NextPublicKeySHA256 = testDigest('b')
 	if _, err := Apply(overflowRequest); err != ErrKeyGenerationOverflow {
@@ -168,11 +168,11 @@ func TestRotationRejectsUnchangedKeyInvalidKeyAndOverflow(t *testing.T) {
 }
 
 func TestTransitionsRejectUnexpectedRotationMaterial(t *testing.T) {
-	for _, action := range []Action{ActionApprove, ActionRevoke} {
+	for _, action := range []Action{actionApprove, ActionRevoke} {
 		request := requestFor(testPendingState(t), action)
 		request.NextKeyID = "key-2"
-		if _, err := Apply(request); err != ErrUnexpectedRotationKey {
-			t.Errorf("%s with rotation material error = %v, want %v", action, err, ErrUnexpectedRotationKey)
+		if _, err := Apply(request); err != errUnexpectedRotationKey {
+			t.Errorf("%s with rotation material error = %v, want %v", action, err, errUnexpectedRotationKey)
 		}
 	}
 }

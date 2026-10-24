@@ -16,29 +16,29 @@ import (
 )
 
 const (
-	MaxApprovalRefs               = 16
-	MaxRequestedEffects           = 32
-	MaxRequestedEffectBytes       = 64
-	MaxControlAggregateVersion    = int64(1_000_000_000)
-	MaxAttemptDurationMS          = int64(31_536_000_000)
-	MaxAttemptTimeoutMS           = MaxAttemptDurationMS
-	MaxAttemptCostUSDMicros       = int64(1_000_000_000_000_000)
-	MaxAttemptModelCalls          = int64(1_000_000_000)
-	MaxAttemptToolCalls           = MaxAttemptModelCalls
-	MaxAttemptInputTokens         = MaxAttemptCostUSDMicros
-	MaxAttemptOutputTokens        = MaxAttemptCostUSDMicros
-	MaxAttemptOutputBytes         = MaxAttemptCostUSDMicros
-	MaxAttemptNetworkBytes        = MaxAttemptCostUSDMicros
-	WorkspaceCapabilityRecordType = "forge.runtime.workspace_capability"
-	CapabilityGrantRecordType     = "forge.control.capability_grant"
-	ApprovalRecordType            = "forge.control.approval_record"
+	maxApprovalRefs               = 16
+	maxRequestedEffects           = 32
+	maxRequestedEffectBytes       = 64
+	maxControlAggregateVersion    = int64(1_000_000_000)
+	maxAttemptDurationMS          = int64(31_536_000_000)
+	maxAttemptTimeoutMS           = maxAttemptDurationMS
+	maxAttemptCostUSDMicros       = int64(1_000_000_000_000_000)
+	maxAttemptModelCalls          = int64(1_000_000_000)
+	maxAttemptToolCalls           = maxAttemptModelCalls
+	maxAttemptInputTokens         = maxAttemptCostUSDMicros
+	maxAttemptOutputTokens        = maxAttemptCostUSDMicros
+	maxAttemptOutputBytes         = maxAttemptCostUSDMicros
+	maxAttemptNetworkBytes        = maxAttemptCostUSDMicros
+	workspaceCapabilityRecordType = "forge.runtime.workspace_capability"
+	capabilityGrantRecordType     = "forge.control.capability_grant"
+	approvalRecordType            = "forge.control.approval_record"
 )
 
 type ErrorCode string
 
 const (
-	InvalidValue      ErrorCode = "invalid_value"
-	ReferenceMismatch ErrorCode = "reference_mismatch"
+	invalidValue      ErrorCode = "invalid_value"
+	referenceMismatch ErrorCode = "reference_mismatch"
 )
 
 type Error struct {
@@ -48,8 +48,8 @@ type Error struct {
 
 func (e *Error) Error() string       { return string(e.code) + ": " + e.message }
 func (e *Error) Code() ErrorCode     { return e.code }
-func invalid(message string) error   { return &Error{code: InvalidValue, message: message} }
-func reference(message string) error { return &Error{code: ReferenceMismatch, message: message} }
+func invalid(message string) error   { return &Error{code: invalidValue, message: message} }
+func reference(message string) error { return &Error{code: referenceMismatch, message: message} }
 
 func classify(err error) error {
 	if err == nil {
@@ -62,7 +62,7 @@ func classify(err error) error {
 	return invalid(err.Error())
 }
 
-type AttemptBudget struct {
+type attemptBudget struct {
 	MaxDurationMS    int64 `json:"max_duration_ms"`
 	MaxCostUSDMicros int64 `json:"max_cost_usd_micros"`
 	MaxModelCalls    int64 `json:"max_model_calls"`
@@ -73,39 +73,39 @@ type AttemptBudget struct {
 	MaxNetworkBytes  int64 `json:"max_network_bytes"`
 }
 
-type ControlVersionBinding struct {
+type controlVersionBinding struct {
 	ObjectiveVersion int64 `json:"objective_version"`
 	ChangeVersion    int64 `json:"change_version"`
 	WorkGraphVersion int64 `json:"work_graph_version"`
 	WorkItemVersion  int64 `json:"work_item_version"`
 }
 
-type AttemptRequestInput struct {
+type attemptRequestInput struct {
 	ScopeRef               core.ScopeRef              `json:"scope_ref"`
 	AttemptRef             core.EntityRef             `json:"attempt_ref"`
-	WorkItemRef            core.EntityRef             `json:"work_item_ref"`
+	workItemRef            core.EntityRef             `json:"work_item_ref"`
 	ProjectRef             core.EntityRef             `json:"project_ref"`
 	ProjectSnapshotRef     core.EntityRef             `json:"project_snapshot_ref"`
-	ControlVersions        ControlVersionBinding      `json:"control_versions"`
+	ControlVersions        controlVersionBinding      `json:"control_versions"`
 	Executor               receipt.ExecutorDescriptor `json:"executor"`
 	ContextArtifactRef     *core.ArtifactRef          `json:"context_artifact_ref"`
 	WorkspaceCapabilityRef *core.RecordRef            `json:"workspace_capability_ref"`
 	GrantRef               *core.RecordRef            `json:"grant_ref"`
 	ApprovalRefs           []core.RecordRef           `json:"approval_refs"`
 	RequestedEffects       []string                   `json:"requested_effects"`
-	Budget                 AttemptBudget              `json:"budget"`
+	Budget                 attemptBudget              `json:"budget"`
 	TimeoutMS              int64                      `json:"timeout_ms"`
 	IdempotencyKey         string                     `json:"idempotency_key"`
 }
 
-// AttemptRequest is a validated, defensive copy of one caller declaration.
+// attemptRequest is a validated, defensive copy of one caller declaration.
 // Its fields remain private so callers cannot mutate the value after
 // construction or mistake it for durable Attempt state.
-type AttemptRequest struct{ input AttemptRequestInput }
+type attemptRequest struct{ input attemptRequestInput }
 
-func NewRequest(value AttemptRequestInput) (AttemptRequest, error) {
+func NewRequest(value attemptRequestInput) (attemptRequest, error) {
 	if err := validate(value); err != nil {
-		return AttemptRequest{}, err
+		return attemptRequest{}, err
 	}
 	value = cloneInput(value)
 	sort.Slice(value.ApprovalRefs, func(i, j int) bool {
@@ -120,30 +120,30 @@ func NewRequest(value AttemptRequestInput) (AttemptRequest, error) {
 	})
 	value.RequestedEffects = append([]string(nil), value.RequestedEffects...)
 	sort.Strings(value.RequestedEffects)
-	return AttemptRequest{input: value}, nil
+	return attemptRequest{input: value}, nil
 }
 
-func (value AttemptRequest) InitialState() string { return "requested" }
+func (value attemptRequest) initialState() string { return "requested" }
 
-func (value AttemptRequest) ScopeRef() core.ScopeRef { return cloneScope(value.input.ScopeRef) }
+func (value attemptRequest) ScopeRef() core.ScopeRef { return cloneScope(value.input.ScopeRef) }
 
-func (value AttemptRequest) AttemptRef() core.EntityRef { return value.input.AttemptRef }
+func (value attemptRequest) AttemptRef() core.EntityRef { return value.input.AttemptRef }
 
-func (value AttemptRequest) WorkItemRef() core.EntityRef { return value.input.WorkItemRef }
+func (value attemptRequest) workItemRef() core.EntityRef { return value.input.workItemRef }
 
-func (value AttemptRequest) ProjectRef() core.EntityRef { return value.input.ProjectRef }
+func (value attemptRequest) ProjectRef() core.EntityRef { return value.input.ProjectRef }
 
-func (value AttemptRequest) ProjectSnapshotRef() core.EntityRef {
+func (value attemptRequest) ProjectSnapshotRef() core.EntityRef {
 	return value.input.ProjectSnapshotRef
 }
 
-func (value AttemptRequest) ControlVersions() ControlVersionBinding {
+func (value attemptRequest) ControlVersions() controlVersionBinding {
 	return value.input.ControlVersions
 }
 
-func (value AttemptRequest) Executor() receipt.ExecutorDescriptor { return value.input.Executor }
+func (value attemptRequest) Executor() receipt.ExecutorDescriptor { return value.input.Executor }
 
-func (value AttemptRequest) ContextArtifactRef() *core.ArtifactRef {
+func (value attemptRequest) ContextArtifactRef() *core.ArtifactRef {
 	if value.input.ContextArtifactRef == nil {
 		return nil
 	}
@@ -151,27 +151,27 @@ func (value AttemptRequest) ContextArtifactRef() *core.ArtifactRef {
 	return &copy
 }
 
-func (value AttemptRequest) WorkspaceCapabilityRef() *core.RecordRef {
+func (value attemptRequest) WorkspaceCapabilityRef() *core.RecordRef {
 	return cloneRecord(value.input.WorkspaceCapabilityRef)
 }
 
-func (value AttemptRequest) GrantRef() *core.RecordRef { return cloneRecord(value.input.GrantRef) }
+func (value attemptRequest) GrantRef() *core.RecordRef { return cloneRecord(value.input.GrantRef) }
 
-func (value AttemptRequest) ApprovalRefs() []core.RecordRef {
+func (value attemptRequest) ApprovalRefs() []core.RecordRef {
 	return append([]core.RecordRef(nil), value.input.ApprovalRefs...)
 }
 
-func (value AttemptRequest) RequestedEffects() []string {
+func (value attemptRequest) RequestedEffects() []string {
 	return append([]string(nil), value.input.RequestedEffects...)
 }
 
-func (value AttemptRequest) Budget() AttemptBudget { return value.input.Budget }
+func (value attemptRequest) Budget() attemptBudget { return value.input.Budget }
 
-func (value AttemptRequest) TimeoutMS() int64 { return value.input.TimeoutMS }
+func (value attemptRequest) TimeoutMS() int64 { return value.input.TimeoutMS }
 
-func (value AttemptRequest) IdempotencyKey() string { return value.input.IdempotencyKey }
+func (value attemptRequest) IdempotencyKey() string { return value.input.IdempotencyKey }
 
-func cloneInput(value AttemptRequestInput) AttemptRequestInput {
+func cloneInput(value attemptRequestInput) attemptRequestInput {
 	value.ScopeRef = cloneScope(value.ScopeRef)
 	if value.ContextArtifactRef != nil {
 		copy := *value.ContextArtifactRef
@@ -214,14 +214,14 @@ func cloneString(value *string) *string {
 	return &copy
 }
 
-func validate(value AttemptRequestInput) error {
+func validate(value attemptRequestInput) error {
 	if err := validateScopeRelations(value); err != nil {
 		return err
 	}
 	if err := validateContextBindings(value); err != nil {
 		return err
 	}
-	if len(value.RequestedEffects) > MaxRequestedEffects {
+	if len(value.RequestedEffects) > maxRequestedEffects {
 		return invalid("requested_effects exceed the bounded entry limit")
 	}
 	if len(value.RequestedEffects) > 0 && value.GrantRef == nil {
@@ -242,7 +242,7 @@ func validate(value AttemptRequestInput) error {
 	return validateControlVersions(value.ControlVersions)
 }
 
-func validateScopeRelations(value AttemptRequestInput) error {
+func validateScopeRelations(value attemptRequestInput) error {
 	if err := classify(core.ValidateReference(value.ScopeRef)); err != nil {
 		return err
 	}
@@ -255,7 +255,7 @@ func validateScopeRelations(value AttemptRequestInput) error {
 	if err := exactRef(value.AttemptRef, "attempt", scope.AttemptID, "attempt_ref"); err != nil {
 		return err
 	}
-	if err := exactRef(value.WorkItemRef, "work_item", scope.WorkItemID, "work_item_ref"); err != nil {
+	if err := exactRef(value.workItemRef, "work_item", scope.WorkItemID, "work_item_ref"); err != nil {
 		return err
 	}
 	if err := exactRef(value.ProjectRef, "project", scope.ProjectID, "project_ref"); err != nil {
@@ -264,7 +264,7 @@ func validateScopeRelations(value AttemptRequestInput) error {
 	return exactRef(value.ProjectSnapshotRef, "project_snapshot", scope.ProjectSnapshotID, "project_snapshot_ref")
 }
 
-func validateContextBindings(value AttemptRequestInput) error {
+func validateContextBindings(value attemptRequestInput) error {
 	if err := classify(receipt.ValidateExecutorDescriptor(value.Executor)); err != nil {
 		return err
 	}
@@ -279,19 +279,19 @@ func validateContextBindings(value AttemptRequestInput) error {
 			return reference("context_artifact_ref cannot be produced by the requested Attempt")
 		}
 	}
-	if err := optionalRecord(value.WorkspaceCapabilityRef, WorkspaceCapabilityRecordType, "workspace_capability_ref"); err != nil {
+	if err := optionalRecord(value.WorkspaceCapabilityRef, workspaceCapabilityRecordType, "workspace_capability_ref"); err != nil {
 		return err
 	}
-	return optionalRecord(value.GrantRef, CapabilityGrantRecordType, "grant_ref")
+	return optionalRecord(value.GrantRef, capabilityGrantRecordType, "grant_ref")
 }
 
 func validateApprovalRefs(values []core.RecordRef) error {
 	seenIDs := make(map[string]struct{}, len(values))
-	if len(values) > MaxApprovalRefs {
+	if len(values) > maxApprovalRefs {
 		return invalid("approval_refs exceed the bounded entry limit")
 	}
 	for _, ref := range values {
-		if err := optionalRecord(&ref, ApprovalRecordType, "approval_ref"); err != nil {
+		if err := optionalRecord(&ref, approvalRecordType, "approval_ref"); err != nil {
 			return err
 		}
 		if _, exists := seenIDs[ref.RecordID]; exists {
@@ -316,9 +316,9 @@ func validateRequestedEffectEntries(values []string) error {
 	return nil
 }
 
-func validateControlVersions(value ControlVersionBinding) error {
+func validateControlVersions(value controlVersionBinding) error {
 	for label, version := range map[string]int64{"objective_version": value.ObjectiveVersion, "change_version": value.ChangeVersion, "work_graph_version": value.WorkGraphVersion, "work_item_version": value.WorkItemVersion} {
-		if version < 1 || version > MaxControlAggregateVersion {
+		if version < 1 || version > maxControlAggregateVersion {
 			return invalid(fmt.Sprintf("control_versions.%s is invalid", label))
 		}
 	}
@@ -352,7 +352,7 @@ func optionalRecord(value *core.RecordRef, expected, label string) error {
 }
 
 func validEffect(value string) bool {
-	if value == "" || len(value) > MaxRequestedEffectBytes || !utf8.ValidString(value) {
+	if value == "" || len(value) > maxRequestedEffectBytes || !utf8.ValidString(value) {
 		return false
 	}
 	for index, character := range []byte(value) {
@@ -374,25 +374,25 @@ func visibleASCII(value string) bool {
 	return true
 }
 
-func validateBudget(value AttemptBudget, timeout int64) error {
-	if value.MaxDurationMS < 1 || value.MaxDurationMS > MaxAttemptDurationMS {
+func validateBudget(value attemptBudget, timeout int64) error {
+	if value.MaxDurationMS < 1 || value.MaxDurationMS > maxAttemptDurationMS {
 		return invalid("budget.max_duration_ms is outside its bounded range")
 	}
 	checks := map[string]struct{ number, maximum int64 }{
-		"max_cost_usd_micros": {value.MaxCostUSDMicros, MaxAttemptCostUSDMicros},
-		"max_model_calls":     {value.MaxModelCalls, MaxAttemptModelCalls},
-		"max_tool_calls":      {value.MaxToolCalls, MaxAttemptToolCalls},
-		"max_input_tokens":    {value.MaxInputTokens, MaxAttemptInputTokens},
-		"max_output_tokens":   {value.MaxOutputTokens, MaxAttemptOutputTokens},
-		"max_output_bytes":    {value.MaxOutputBytes, MaxAttemptOutputBytes},
-		"max_network_bytes":   {value.MaxNetworkBytes, MaxAttemptNetworkBytes},
+		"max_cost_usd_micros": {value.MaxCostUSDMicros, maxAttemptCostUSDMicros},
+		"max_model_calls":     {value.MaxModelCalls, maxAttemptModelCalls},
+		"max_tool_calls":      {value.MaxToolCalls, maxAttemptToolCalls},
+		"max_input_tokens":    {value.MaxInputTokens, maxAttemptInputTokens},
+		"max_output_tokens":   {value.MaxOutputTokens, maxAttemptOutputTokens},
+		"max_output_bytes":    {value.MaxOutputBytes, maxAttemptOutputBytes},
+		"max_network_bytes":   {value.MaxNetworkBytes, maxAttemptNetworkBytes},
 	}
 	for label, check := range checks {
 		if check.number < 0 || check.number > check.maximum {
 			return invalid("budget." + label + " is outside its bounded range")
 		}
 	}
-	if timeout < 1 || timeout > MaxAttemptTimeoutMS || timeout > value.MaxDurationMS {
+	if timeout < 1 || timeout > maxAttemptTimeoutMS || timeout > value.MaxDurationMS {
 		return invalid("timeout_ms must be positive and at most budget.max_duration_ms")
 	}
 	return nil

@@ -12,9 +12,9 @@ import (
 
 func TestReviewFixturesAreStrictAndDoNotGrantProductionAuthority(t *testing.T) {
 	proposed := readReviewFixture(t, "forge-device-fabric-activation-review-proposed-v1.json")
-	request, err := DecodeReviewRequest(proposed)
+	request, err := decodeReviewRequest(proposed)
 	if err != nil {
-		t.Fatalf("DecodeReviewRequest(proposed): %v", err)
+		t.Fatalf("decodeReviewRequest(proposed): %v", err)
 	}
 	if request.ProductionAuthorization || request.Authority != (ReviewAuthority{}) {
 		t.Fatal("proposed review fixture declares production authority")
@@ -29,9 +29,9 @@ func TestReviewFixturesAreStrictAndDoNotGrantProductionAuthority(t *testing.T) {
 	}
 
 	synthetic := readReviewFixture(t, "forge-device-fabric-activation-review-observe-synthetic-v1.json")
-	syntheticRequest, err := DecodeReviewRequest(synthetic)
+	syntheticRequest, err := decodeReviewRequest(synthetic)
 	if err != nil {
-		t.Fatalf("DecodeReviewRequest(synthetic): %v", err)
+		t.Fatalf("decodeReviewRequest(synthetic): %v", err)
 	}
 	evaluation = EvaluateReview(*syntheticRequest)
 	if !evaluation.Valid || !evaluation.Result.Allowed || len(evaluation.Result.Reasons) != 0 {
@@ -44,13 +44,13 @@ func TestReviewFixturesAreStrictAndDoNotGrantProductionAuthority(t *testing.T) {
 
 func TestReviewCanonicalRoundTripAndStableIssues(t *testing.T) {
 	data := readReviewFixture(t, "forge-device-fabric-activation-review-proposed-v1.json")
-	request, err := DecodeReviewRequest(data)
+	request, err := decodeReviewRequest(data)
 	if err != nil {
-		t.Fatalf("DecodeReviewRequest: %v", err)
+		t.Fatalf("decodeReviewRequest: %v", err)
 	}
-	canonical, err := CanonicalReviewRequestJSON(*request)
+	canonical, err := canonicalReviewRequestJSON(*request)
 	if err != nil {
-		t.Fatalf("CanonicalReviewRequestJSON: %v", err)
+		t.Fatalf("canonicalReviewRequestJSON: %v", err)
 	}
 	if !bytes.Equal(data, canonical) {
 		t.Fatalf("fixture is not canonical:\n got %s\nwant %s", canonical, data)
@@ -80,8 +80,8 @@ func TestDecodeReviewRequestRejectsAmbiguousOrNonCanonicalInput(t *testing.T) {
 	}
 	for name, input := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := DecodeReviewRequest([]byte(input)); err == nil {
-				t.Fatal("DecodeReviewRequest unexpectedly accepted malformed input")
+			if _, err := decodeReviewRequest([]byte(input)); err == nil {
+				t.Fatal("decodeReviewRequest unexpectedly accepted malformed input")
 			}
 		})
 	}
@@ -89,9 +89,9 @@ func TestDecodeReviewRequestRejectsAmbiguousOrNonCanonicalInput(t *testing.T) {
 
 func TestReviewValidationRejectsEvidenceAuthorityEscalation(t *testing.T) {
 	data := readReviewFixture(t, "forge-device-fabric-activation-review-observe-synthetic-v1.json")
-	request, err := DecodeReviewRequest(data)
+	request, err := decodeReviewRequest(data)
 	if err != nil {
-		t.Fatalf("DecodeReviewRequest: %v", err)
+		t.Fatalf("decodeReviewRequest: %v", err)
 	}
 	request.Evidence.SecurityReview.IndependentReview = false
 	issues := ValidateReviewRequest(*request)

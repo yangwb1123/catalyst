@@ -18,15 +18,15 @@ import (
 )
 
 const (
-	// ReviewSchemaVersion identifies the review-only activation request wire.
-	ReviewSchemaVersion = "forge.device-fabric-activation-request/v1"
-	// ReviewCanonicalization is the exact compact JSON spelling used by this
+	// reviewSchemaVersion identifies the review-only activation request wire.
+	reviewSchemaVersion = "forge.device-fabric-activation-request/v1"
+	// reviewCanonicalization is the exact compact JSON spelling used by this
 	// package.  It is not an ADR acceptance or an authorization mechanism.
-	ReviewCanonicalization = "forgeos.canonical-json/v1"
-	// MaxReviewRequestBytes bounds input before decoding nested values.
-	MaxReviewRequestBytes = 64 << 10
-	// MaxReviewReferenceBytes bounds a reviewer or artifact reference.
-	MaxReviewReferenceBytes = 256
+	reviewCanonicalization = "forgeos.canonical-json/v1"
+	// maxReviewRequestBytes bounds input before decoding nested values.
+	maxReviewRequestBytes = 64 << 10
+	// maxReviewReferenceBytes bounds a reviewer or artifact reference.
+	maxReviewReferenceBytes = 256
 )
 
 // ReviewRequest is a review-only declaration for the inventory/observation
@@ -109,12 +109,12 @@ type ReviewEvaluation struct {
 	Result Result
 }
 
-// DecodeReviewRequest accepts only one exact compact canonical JSON object.
+// decodeReviewRequest accepts only one exact compact canonical JSON object.
 // Duplicate keys, unknown fields, trailing values, non-canonical whitespace,
 // and invalid UTF-8 are rejected before semantic validation.
-func DecodeReviewRequest(data []byte) (*ReviewRequest, error) {
-	if len(data) == 0 || len(data) > MaxReviewRequestBytes {
-		return nil, fmt.Errorf("activation review request exceeds %d bytes or is empty", MaxReviewRequestBytes)
+func decodeReviewRequest(data []byte) (*ReviewRequest, error) {
+	if len(data) == 0 || len(data) > maxReviewRequestBytes {
+		return nil, fmt.Errorf("activation review request exceeds %d bytes or is empty", maxReviewRequestBytes)
 	}
 	if !utf8.Valid(data) {
 		return nil, fmt.Errorf("activation review request is not valid UTF-8")
@@ -150,10 +150,10 @@ func DecodeReviewRequest(data []byte) (*ReviewRequest, error) {
 	return &request, nil
 }
 
-// CanonicalReviewRequestJSON validates and returns the exact compact JSON
-// spelling used by DecodeReviewRequest.  It is useful for review fixtures and
+// canonicalReviewRequestJSON validates and returns the exact compact JSON
+// spelling used by decodeReviewRequest.  It is useful for review fixtures and
 // does not persist or publish the request.
-func CanonicalReviewRequestJSON(request ReviewRequest) ([]byte, error) {
+func canonicalReviewRequestJSON(request ReviewRequest) ([]byte, error) {
 	if issues := ValidateReviewRequest(request); len(issues) > 0 {
 		return nil, fmt.Errorf("activation review request invalid: %s", strings.Join(issues, ","))
 	}
@@ -169,10 +169,10 @@ func CanonicalReviewRequestJSON(request ReviewRequest) ([]byte, error) {
 // reviewer, ADR, or evidence artifact exists.
 func ValidateReviewRequest(request ReviewRequest) []string {
 	issues := make([]string, 0, 24)
-	if request.APIVersion != ReviewSchemaVersion {
+	if request.APIVersion != reviewSchemaVersion {
 		issues = append(issues, "review_api_version_mismatch")
 	}
-	if request.Canonicalization != ReviewCanonicalization {
+	if request.Canonicalization != reviewCanonicalization {
 		issues = append(issues, "review_canonicalization_mismatch")
 	}
 	if !safeReference(request.RequestID) {
@@ -316,7 +316,7 @@ func validateReferences(prefix string, references []string) []string {
 	}
 	seen := make(map[string]struct{}, len(references))
 	for _, reference := range references {
-		if !safeReference(reference) || len(reference) > MaxReviewReferenceBytes {
+		if !safeReference(reference) || len(reference) > maxReviewReferenceBytes {
 			issues = append(issues, prefix+"_ref_invalid")
 		}
 		if _, ok := seen[reference]; ok {
@@ -328,7 +328,7 @@ func validateReferences(prefix string, references []string) []string {
 }
 
 func safeReference(value string) bool {
-	if value == "" || len(value) > MaxReviewReferenceBytes || !utf8.ValidString(value) {
+	if value == "" || len(value) > maxReviewReferenceBytes || !utf8.ValidString(value) {
 		return false
 	}
 	for index, character := range value {
