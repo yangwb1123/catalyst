@@ -1,6 +1,7 @@
 package devicecredential
 
 import (
+	cerr "forgeos/forge-core/internal/devicecredentialerror"
 	"math"
 	"testing"
 
@@ -81,8 +82,8 @@ func TestRevokeIsTerminalAndDoesNotMintMaterial(t *testing.T) {
 	if _, err := Apply(Request{
 		Current: currentPtr(transition.Next), Action: ActionRevoke,
 		Owner: current.Owner, DeviceID: current.DeviceID,
-	}); err != ErrCredentialTerminal {
-		t.Fatalf("second revoke error = %v, want %v", err, ErrCredentialTerminal)
+	}); err != cerr.ErrCredentialTerminal {
+		t.Fatalf("second revoke error = %v, want %v", err, cerr.ErrCredentialTerminal)
 	}
 }
 
@@ -117,14 +118,14 @@ func TestIssueAndRotationRejectUnsafeWindowsAndBindings(t *testing.T) {
 	cases := []struct {
 		name string
 		edit func(*Request)
-		want ErrorCode
+		want cerr.ErrorCode
 	}{
-		{name: "future_issue", edit: func(request *Request) { request.ObservedAtMS = request.IssuedAtMS - 1 }, want: ErrCredentialNotYetLive},
-		{name: "expired_issue", edit: func(request *Request) { request.ObservedAtMS = request.ExpiresAtMS }, want: ErrCredentialExpired},
-		{name: "long_window", edit: func(request *Request) { request.ExpiresAtMS = request.IssuedAtMS + MaxLifetimeMS + 1 }, want: ErrLifetimeTooLong},
-		{name: "short_window", edit: func(request *Request) { request.ExpiresAtMS = request.IssuedAtMS + MinLifetimeMS - 1 }, want: ErrLifetimeTooShort},
-		{name: "revoked_approval", edit: func(request *Request) { request.ApprovalState = ApprovalRevoked }, want: ErrApprovalRevoked},
-		{name: "invalid_owner", edit: func(request *Request) { request.Owner.Subject = "" }, want: ErrInvalidOwner},
+		{name: "future_issue", edit: func(request *Request) { request.ObservedAtMS = request.IssuedAtMS - 1 }, want: cerr.ErrCredentialNotYetLive},
+		{name: "expired_issue", edit: func(request *Request) { request.ObservedAtMS = request.ExpiresAtMS }, want: cerr.ErrCredentialExpired},
+		{name: "long_window", edit: func(request *Request) { request.ExpiresAtMS = request.IssuedAtMS + MaxLifetimeMS + 1 }, want: cerr.ErrLifetimeTooLong},
+		{name: "short_window", edit: func(request *Request) { request.ExpiresAtMS = request.IssuedAtMS + MinLifetimeMS - 1 }, want: cerr.ErrLifetimeTooShort},
+		{name: "revoked_approval", edit: func(request *Request) { request.ApprovalState = ApprovalRevoked }, want: cerr.ErrApprovalRevoked},
+		{name: "invalid_owner", edit: func(request *Request) { request.Owner.Subject = "" }, want: cerr.ErrInvalidOwner},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -144,26 +145,26 @@ func TestIssueAndRotationRejectUnsafeWindowsAndBindings(t *testing.T) {
 		NextPublicKeySHA256: credentialDigest('b'), IssuedAtMS: 200,
 		ExpiresAtMS: 1_200, ObservedAtMS: 200,
 	})
-	if err != ErrDeviceMismatch {
-		t.Fatalf("device drift error = %v, want %v", err, ErrDeviceMismatch)
+	if err != cerr.ErrDeviceMismatch {
+		t.Fatalf("device drift error = %v, want %v", err, cerr.ErrDeviceMismatch)
 	}
 }
 
 func TestStateValidationRejectsGenerationAndCredentialDrift(t *testing.T) {
 	state := issuedCredential(t)
 	state.KeyGeneration = 0
-	if err := state.Validate(); err != ErrInvalidKey {
-		t.Fatalf("zero generation error = %v, want %v", err, ErrInvalidKey)
+	if err := state.Validate(); err != cerr.ErrInvalidKey {
+		t.Fatalf("zero generation error = %v, want %v", err, cerr.ErrInvalidKey)
 	}
 	state = issuedCredential(t)
 	state.CredentialState = "unknown"
-	if err := state.Validate(); err != ErrUnknownCredential {
-		t.Fatalf("unknown credential error = %v, want %v", err, ErrUnknownCredential)
+	if err := state.Validate(); err != cerr.ErrUnknownCredential {
+		t.Fatalf("unknown credential error = %v, want %v", err, cerr.ErrUnknownCredential)
 	}
 	state = issuedCredential(t)
 	state.ExpiresAtMS = state.IssuedAtMS
-	if err := state.Validate(); err != ErrInvalidWindow {
-		t.Fatalf("invalid window error = %v, want %v", err, ErrInvalidWindow)
+	if err := state.Validate(); err != cerr.ErrInvalidWindow {
+		t.Fatalf("invalid window error = %v, want %v", err, cerr.ErrInvalidWindow)
 	}
 
 	current := issuedCredential(t)
@@ -175,8 +176,8 @@ func TestStateValidationRejectsGenerationAndCredentialDrift(t *testing.T) {
 		NextPublicKeySHA256: credentialDigest('b'), IssuedAtMS: 200,
 		ExpiresAtMS: 1_200, ObservedAtMS: 200,
 	})
-	if err != ErrGenerationOverflow {
-		t.Fatalf("generation overflow error = %v, want %v", err, ErrGenerationOverflow)
+	if err != cerr.ErrGenerationOverflow {
+		t.Fatalf("generation overflow error = %v, want %v", err, cerr.ErrGenerationOverflow)
 	}
 }
 

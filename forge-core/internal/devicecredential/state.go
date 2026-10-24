@@ -6,6 +6,7 @@
 package devicecredential
 
 import (
+	cerr "forgeos/forge-core/internal/devicecredentialerror"
 	"math"
 	"strings"
 	"unicode"
@@ -110,38 +111,6 @@ type TransitionAuthority struct {
 	ExecutionAuthorized    bool `json:"execution_authorized"`
 }
 
-// ErrorCode is a stable pure-model rejection reason.
-type ErrorCode string
-
-const (
-	ErrCurrentRequired       ErrorCode = "current_required"
-	ErrCurrentUnexpected     ErrorCode = "current_unexpected"
-	ErrInvalidCredential     ErrorCode = "invalid_credential"
-	ErrInvalidOwner          ErrorCode = "invalid_owner"
-	ErrInvalidDeviceID       ErrorCode = "invalid_device_id"
-	ErrInvalidKey            ErrorCode = "invalid_key"
-	ErrInvalidCredentialID   ErrorCode = "invalid_credential_id"
-	ErrInvalidApproval       ErrorCode = "invalid_approval_state"
-	ErrApprovalRevoked       ErrorCode = "approval_revoked"
-	ErrUnknownCredential     ErrorCode = "unknown_credential_state"
-	ErrUnknownAction         ErrorCode = "unknown_action"
-	ErrOwnerMismatch         ErrorCode = "owner_mismatch"
-	ErrDeviceMismatch        ErrorCode = "device_mismatch"
-	ErrCredentialMismatch    ErrorCode = "credential_mismatch"
-	ErrKeyGenerationMismatch ErrorCode = "key_generation_mismatch"
-	ErrCredentialTerminal    ErrorCode = "credential_terminal"
-	ErrInvalidWindow         ErrorCode = "invalid_credential_window"
-	ErrCredentialNotYetLive  ErrorCode = "credential_not_yet_live"
-	ErrCredentialExpired     ErrorCode = "credential_expired"
-	ErrLifetimeTooShort      ErrorCode = "credential_lifetime_too_short"
-	ErrLifetimeTooLong       ErrorCode = "credential_lifetime_too_long"
-	ErrGenerationOverflow    ErrorCode = "key_generation_overflow"
-	ErrInvalidRotation       ErrorCode = "invalid_rotation_material"
-	ErrRotationUnchanged     ErrorCode = "rotation_unchanged"
-)
-
-func (e ErrorCode) Error() string { return string(e) }
-
 // Apply computes one strict issue, revoke, or rotate replacement.
 func Apply(request Request) (Transition, error) {
 	switch request.Action {
@@ -152,13 +121,13 @@ func Apply(request Request) (Transition, error) {
 	case ActionRotate:
 		return rotate(request)
 	default:
-		return Transition{}, ErrUnknownAction
+		return Transition{}, cerr.ErrUnknownAction
 	}
 }
 
 func issue(request Request) (Transition, error) {
 	if request.Current != nil {
-		return Transition{}, ErrCurrentUnexpected
+		return Transition{}, cerr.ErrCurrentUnexpected
 	}
 	if err := validateOwnerAndDevice(request.Owner, request.DeviceID); err != nil {
 		return Transition{}, err
@@ -167,7 +136,7 @@ func issue(request Request) (Transition, error) {
 		return Transition{}, err
 	}
 	if request.ApprovalState == ApprovalRevoked {
-		return Transition{}, ErrApprovalRevoked
+		return Transition{}, cerr.ErrApprovalRevoked
 	}
 	if err := validateKey(request.KeyID, request.PublicKeySHA256, request.KeyGeneration); err != nil {
 		return Transition{}, err
@@ -199,7 +168,7 @@ func revoke(request Request) (Transition, error) {
 		return Transition{}, err
 	}
 	if current.CredentialState == CredentialRevoked {
-		return Transition{}, ErrCredentialTerminal
+		return Transition{}, cerr.ErrCredentialTerminal
 	}
 	if err := validateBinding(request, *current); err != nil {
 		return Transition{}, err
@@ -215,25 +184,25 @@ func rotate(request Request) (Transition, error) {
 		return Transition{}, err
 	}
 	if current.CredentialState == CredentialRevoked {
-		return Transition{}, ErrCredentialTerminal
+		return Transition{}, cerr.ErrCredentialTerminal
 	}
 	if err := validateBinding(request, *current); err != nil {
 		return Transition{}, err
 	}
 	if current.KeyGeneration == math.MaxUint64 {
-		return Transition{}, ErrGenerationOverflow
+		return Transition{}, cerr.ErrGenerationOverflow
 	}
 	if err := validateKey(request.NextKeyID, request.NextPublicKeySHA256, current.KeyGeneration+1); err != nil {
-		return Transition{}, ErrInvalidRotation
+		return Transition{}, cerr.ErrInvalidRotation
 	}
 	if request.NextKeyID == current.KeyID && request.NextPublicKeySHA256 == current.PublicKeySHA256 {
-		return Transition{}, ErrRotationUnchanged
+		return Transition{}, cerr.ErrRotationUnchanged
 	}
 	if err := validateCredentialID(request.NextCredentialID); err != nil {
 		return Transition{}, err
 	}
 	if request.NextCredentialID == current.CredentialID {
-		return Transition{}, ErrRotationUnchanged
+		return Transition{}, cerr.ErrRotationUnchanged
 	}
 	if err := validateWindow(request.IssuedAtMS, request.ExpiresAtMS, request.ObservedAtMS); err != nil {
 		return Transition{}, err
@@ -255,7 +224,7 @@ func rotate(request Request) (Transition, error) {
 
 func validatedCurrent(request Request) (*State, error) {
 	if request.Current == nil {
-		return nil, ErrCurrentRequired
+		return nil, cerr.ErrCurrentRequired
 	}
 	current := *request.Current
 	if err := current.Validate(); err != nil {
@@ -266,19 +235,19 @@ func validatedCurrent(request Request) (*State, error) {
 
 func validateBinding(request Request, current State) error {
 	if request.Owner != current.Owner {
-		return ErrOwnerMismatch
+		return cerr.ErrOwnerMismatch
 	}
 	if request.DeviceID != current.DeviceID {
-		return ErrDeviceMismatch
+		return cerr.ErrDeviceMismatch
 	}
 	if request.CredentialID != "" && request.CredentialID != current.CredentialID {
-		return ErrCredentialMismatch
+		return cerr.ErrCredentialMismatch
 	}
 	if request.KeyID != "" && request.KeyID != current.KeyID {
-		return ErrCredentialMismatch
+		return cerr.ErrCredentialMismatch
 	}
 	if request.KeyGeneration != 0 && request.KeyGeneration != current.KeyGeneration {
-		return ErrKeyGenerationMismatch
+		return cerr.ErrKeyGenerationMismatch
 	}
 	return nil
 }
@@ -299,16 +268,16 @@ func (state State) Validate() error {
 		return err
 	}
 	if state.CredentialState != CredentialActive && state.CredentialState != CredentialExpired && state.CredentialState != CredentialRevoked {
-		return ErrUnknownCredential
+		return cerr.ErrUnknownCredential
 	}
 	if state.IssuedAtMS >= state.ExpiresAtMS {
-		return ErrInvalidWindow
+		return cerr.ErrInvalidWindow
 	}
 	if state.ExpiresAtMS-state.IssuedAtMS < MinLifetimeMS {
-		return ErrLifetimeTooShort
+		return cerr.ErrLifetimeTooShort
 	}
 	if state.ExpiresAtMS-state.IssuedAtMS > MaxLifetimeMS {
-		return ErrLifetimeTooLong
+		return cerr.ErrLifetimeTooLong
 	}
 	return nil
 }
@@ -339,10 +308,10 @@ func transition(action Action, previous *State, next State) Transition {
 
 func validateOwnerAndDevice(owner deviceidentity.Owner, deviceID string) error {
 	if !validOwner(owner) {
-		return ErrInvalidOwner
+		return cerr.ErrInvalidOwner
 	}
 	if !validIdentifier(deviceID) {
-		return ErrInvalidDeviceID
+		return cerr.ErrInvalidDeviceID
 	}
 	return nil
 }
@@ -352,40 +321,40 @@ func validateApproval(value string) error {
 	case ApprovalPending, ApprovalApproved, ApprovalRevoked:
 		return nil
 	default:
-		return ErrInvalidApproval
+		return cerr.ErrInvalidApproval
 	}
 }
 
 func validateKey(keyID, digest string, generation uint64) error {
 	if !validIdentifier(keyID) || !validDigest(digest) || generation == 0 {
-		return ErrInvalidKey
+		return cerr.ErrInvalidKey
 	}
 	return nil
 }
 
 func validateCredentialID(value string) error {
 	if !validIdentifier(value) {
-		return ErrInvalidCredentialID
+		return cerr.ErrInvalidCredentialID
 	}
 	return nil
 }
 
 func validateWindow(issued, expires, observed uint64) error {
 	if issued >= expires {
-		return ErrInvalidWindow
+		return cerr.ErrInvalidWindow
 	}
 	lifetime := expires - issued
 	if lifetime < MinLifetimeMS {
-		return ErrLifetimeTooShort
+		return cerr.ErrLifetimeTooShort
 	}
 	if lifetime > MaxLifetimeMS {
-		return ErrLifetimeTooLong
+		return cerr.ErrLifetimeTooLong
 	}
 	if observed < issued {
-		return ErrCredentialNotYetLive
+		return cerr.ErrCredentialNotYetLive
 	}
 	if observed >= expires {
-		return ErrCredentialExpired
+		return cerr.ErrCredentialExpired
 	}
 	return nil
 }

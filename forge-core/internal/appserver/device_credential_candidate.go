@@ -3,6 +3,7 @@ package appserver
 import (
 	"context"
 	"errors"
+	"forgeos/forge-core/internal/devicecredentialerror"
 	"net/http"
 
 	"forgeos/forge-core/internal/authn"
@@ -199,7 +200,7 @@ func applyCredentialCandidate(
 		current = &copy
 	}
 	if request.Action == devicecredential.ActionIssue && image.Device.CredentialState == devicecredential.CredentialRevoked {
-		return devicecredential.Transition{}, devicecredential.ErrCredentialTerminal
+		return devicecredential.Transition{}, devicecredentialerror.ErrCredentialTerminal
 	}
 	if request.Action == devicecredential.ActionIssue &&
 		(request.ApprovalState != image.Device.ApprovalState || request.KeyID != image.Device.KeyID || request.PublicKeySHA256 != image.Device.PublicKeySHA256) {
@@ -209,7 +210,7 @@ func applyCredentialCandidate(
 		return devicecredential.Transition{}, errLifecycleCredentialCandidateBinding
 	}
 	if request.Action != devicecredential.ActionIssue && current == nil {
-		return devicecredential.Transition{}, devicecredential.ErrCurrentRequired
+		return devicecredential.Transition{}, devicecredentialerror.ErrCurrentRequired
 	}
 	return devicecredential.Apply(devicecredential.Request{
 		Current: current, Action: request.Action, Owner: owner, DeviceID: request.DeviceID,
@@ -276,7 +277,7 @@ func writeLifecycleCredentialCandidateComputeError(w http.ResponseWriter, r *htt
 		errors.Is(err, deviceinventory.ErrLifecycleRegistryInvalidState):
 		writeConversationError(w, r, http.StatusBadGateway, "lifecycle_registry_invalid", "lifecycle registry source response is invalid")
 	default:
-		var credentialErr devicecredential.ErrorCode
+		var credentialErr devicecredentialerror.ErrorCode
 		if errors.As(err, &credentialErr) {
 			writeLifecycleCredentialCandidateError(w, r, err)
 			return
@@ -291,13 +292,13 @@ func writeLifecycleCredentialCandidateError(w http.ResponseWriter, r *http.Reque
 		writeConversationError(w, r, http.StatusConflict, "credential_conflict", "lifecycle registry changed; refresh and retry")
 	case errors.Is(err, deviceinventory.ErrLifecycleRegistryOwnerMismatch):
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "lifecycle registry owner does not match the authenticated principal")
-	case errors.Is(err, devicecredential.ErrCredentialTerminal),
-		errors.Is(err, devicecredential.ErrRotationUnchanged),
-		errors.Is(err, devicecredential.ErrGenerationOverflow),
-		errors.Is(err, devicecredential.ErrCredentialMismatch),
-		errors.Is(err, devicecredential.ErrKeyGenerationMismatch):
+	case errors.Is(err, devicecredentialerror.ErrCredentialTerminal),
+		errors.Is(err, devicecredentialerror.ErrRotationUnchanged),
+		errors.Is(err, devicecredentialerror.ErrGenerationOverflow),
+		errors.Is(err, devicecredentialerror.ErrCredentialMismatch),
+		errors.Is(err, devicecredentialerror.ErrKeyGenerationMismatch):
 		writeConversationError(w, r, http.StatusConflict, "credential_conflict", "device credential lifecycle transition is not allowed")
-	case errors.Is(err, devicecredential.ErrApprovalRevoked):
+	case errors.Is(err, devicecredentialerror.ErrApprovalRevoked):
 		writeConversationError(w, r, http.StatusConflict, "approval_required", "device owner approval does not permit a credential candidate")
 	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryFileCASWrite):
 		writeConversationBackendUnavailable(w, r)
