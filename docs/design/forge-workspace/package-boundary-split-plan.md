@@ -1,6 +1,11 @@
 # Package-boundary split plan (architecture debt)
 
 Status: **proposed** — no production code changes are made by this document.
+
+Progress (2026-10-23): §3.1 `deviceidentity` done (`82f9d36`, 36 -> 27 + 9); the
+pattern in §2 already landed for `executionlease` (`2344481`), `devicecredential`
+(`4cd93d0`) and `deviceheartbeat` (`25ccd01`). Package violations: 12 -> 4
+(`appserver`, `deviceinventory`, `deviceplacement`, `interfaces/src`).
 Owner: architecture. Related: `.arch/rules.yaml` (`package`, `fanin`), `harness/arch/arch-check.mjs`,
 `.agent/AGENTS.md` (single responsibility, 先拆分再继续), `CURRENT_SPRINT` / `SPRINT_NOTES_AUTOLOOP`.
 
