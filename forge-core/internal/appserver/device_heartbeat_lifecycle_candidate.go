@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"forgeos/forge-core/internal/devicehearterror"
+	"forgeos/forge-core/internal/deviceidentityproof"
 	"net/http"
 
 	"forgeos/forge-core/internal/authn"
@@ -217,11 +218,11 @@ func writeLifecycleHeartbeatCandidateError(w http.ResponseWriter, r *http.Reques
 		errors.Is(err, deviceidentity.ErrDeviceMismatch),
 		errors.Is(err, deviceidentity.ErrKeyMismatch),
 		errors.Is(err, errSignedHeartbeatDigestMismatch),
-		errors.Is(err, deviceidentity.ErrInvalidSignedProof),
-		errors.Is(err, deviceidentity.ErrPublicKeyEncoding),
-		errors.Is(err, deviceidentity.ErrPublicKeyDigestMismatch),
-		errors.Is(err, deviceidentity.ErrSignatureEncoding),
-		errors.Is(err, deviceidentity.ErrSignatureInvalid),
+		errors.Is(err, deviceidentityproof.ErrInvalidSignedProof),
+		errors.Is(err, deviceidentityproof.ErrPublicKeyEncoding),
+		errors.Is(err, deviceidentityproof.ErrPublicKeyDigestMismatch),
+		errors.Is(err, deviceidentityproof.ErrSignatureEncoding),
+		errors.Is(err, deviceidentityproof.ErrSignatureInvalid),
 		errors.Is(err, deviceidentity.ErrCredentialRevoked),
 		errors.Is(err, deviceidentity.ErrCredentialExpired),
 		errors.Is(err, deviceidentity.ErrChallengeMismatch),

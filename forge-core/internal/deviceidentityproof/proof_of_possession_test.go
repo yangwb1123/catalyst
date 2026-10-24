@@ -1,4 +1,4 @@
-package deviceidentity
+package deviceidentityproof
 
 import (
 	"crypto/ed25519"
@@ -6,17 +6,18 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"forgeos/forge-core/internal/deviceidentity"
 	"testing"
 )
 
 func TestVerifySignedProofAcceptsExactOwnerDeviceChallengeBinding(t *testing.T) {
-	owner := Owner{Issuer: "https://id.example", Subject: "user-1", TenantID: "tenant-1"}
+	owner := deviceidentity.Owner{Issuer: "https://id.example", Subject: "user-1", TenantID: "tenant-1"}
 	publicKey, privateKey, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	keyDigest := sha256.Sum256(publicKey)
-	device := DeviceBinding{
+	device := deviceidentity.DeviceBinding{
 		DeviceID:        "device-a",
 		Owner:           owner,
 		KeyID:           "key-a",
@@ -24,7 +25,7 @@ func TestVerifySignedProofAcceptsExactOwnerDeviceChallengeBinding(t *testing.T) 
 		ApprovalState:   "approved",
 		CredentialState: "active",
 	}
-	challenge := Challenge{
+	challenge := deviceidentity.Challenge{
 		ChallengeID:     "challenge-a",
 		ChallengeSHA256: stringsDigest("challenge-a"),
 		IssuedAtMS:      100,
@@ -60,17 +61,21 @@ func TestVerifySignedProofRejectsCryptographicAndBindingDrift(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		mutate func(*SignedProof, *Challenge, *DeviceBinding)
+		mutate func(*SignedProof, *deviceidentity.Challenge, *deviceidentity.DeviceBinding)
 		want   error
 	}{
-		{name: "signature mutation", mutate: func(proof *SignedProof, _ *Challenge, _ *DeviceBinding) {
+		{name: "signature mutation", mutate: func(proof *SignedProof, _ *deviceidentity.Challenge, _ *deviceidentity.DeviceBinding) {
 			proof.SignatureBase64URL = base64.RawURLEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
 		}, want: ErrSignatureInvalid},
-		{name: "public key digest mutation", mutate: func(_ *SignedProof, _ *Challenge, device *DeviceBinding) {
+		{name: "public key digest mutation", mutate: func(_ *SignedProof, _ *deviceidentity.Challenge, device *deviceidentity.DeviceBinding) {
 			device.PublicKeySHA256 = stringsDigest("different-key")
 		}, want: ErrPublicKeyDigestMismatch},
-		{name: "foreign owner", mutate: func(proof *SignedProof, _ *Challenge, _ *DeviceBinding) { proof.Owner.Subject = "other-user" }, want: ErrSignatureInvalid},
-		{name: "challenge replay", mutate: func(_ *SignedProof, challenge *Challenge, _ *DeviceBinding) { challenge.Consumed = true }, want: ErrChallengeReplayed},
+		{name: "foreign owner", mutate: func(proof *SignedProof, _ *deviceidentity.Challenge, _ *deviceidentity.DeviceBinding) {
+			proof.Owner.Subject = "other-user"
+		}, want: ErrSignatureInvalid},
+		{name: "challenge replay", mutate: func(_ *SignedProof, challenge *deviceidentity.Challenge, _ *deviceidentity.DeviceBinding) {
+			challenge.Consumed = true
+		}, want: deviceidentity.ErrChallengeReplayed},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -86,15 +91,15 @@ func TestVerifySignedProofRejectsCryptographicAndBindingDrift(t *testing.T) {
 	}
 }
 
-func signedProofDriftFixture(t *testing.T) (Owner, DeviceBinding, Challenge, func() SignedProof) {
+func signedProofDriftFixture(t *testing.T) (deviceidentity.Owner, deviceidentity.DeviceBinding, deviceidentity.Challenge, func() SignedProof) {
 	t.Helper()
-	owner := Owner{Issuer: "https://id.example", Subject: "user-1", TenantID: "tenant-1"}
+	owner := deviceidentity.Owner{Issuer: "https://id.example", Subject: "user-1", TenantID: "tenant-1"}
 	publicKey, privateKey, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	keyDigest := sha256.Sum256(publicKey)
-	device := DeviceBinding{
+	device := deviceidentity.DeviceBinding{
 		DeviceID:        "device-a",
 		Owner:           owner,
 		KeyID:           "key-a",
@@ -102,7 +107,7 @@ func signedProofDriftFixture(t *testing.T) (Owner, DeviceBinding, Challenge, fun
 		ApprovalState:   "approved",
 		CredentialState: "active",
 	}
-	challenge := Challenge{ChallengeID: "challenge-a", ChallengeSHA256: stringsDigest("challenge-a"), IssuedAtMS: 100, ExpiresAtMS: 1_000}
+	challenge := deviceidentity.Challenge{ChallengeID: "challenge-a", ChallengeSHA256: stringsDigest("challenge-a"), IssuedAtMS: 100, ExpiresAtMS: 1_000}
 	makeProof := func() SignedProof {
 		proof := SignedProof{
 			DeviceID:           device.DeviceID,
@@ -133,7 +138,7 @@ func TestSignedProofSigningBytesBindAllReviewedFields(t *testing.T) {
 		DeviceID:           "device-a",
 		KeyID:              "key-a",
 		PublicKeyBase64URL: base64.RawURLEncoding.EncodeToString(publicKey),
-		Owner:              Owner{Issuer: "https://id.example", Subject: "user-1", TenantID: "tenant-1"},
+		Owner:              deviceidentity.Owner{Issuer: "https://id.example", Subject: "user-1", TenantID: "tenant-1"},
 		ChallengeID:        "challenge-a",
 		ChallengeSHA256:    stringsDigest("challenge-a"),
 		IssuedAtMS:         200,
@@ -173,7 +178,7 @@ func TestSignedProofRejectsInvalidUTF8OwnerClaims(t *testing.T) {
 		DeviceID:           "device-a",
 		KeyID:              "key-a",
 		PublicKeyBase64URL: base64.RawURLEncoding.EncodeToString(publicKey),
-		Owner:              Owner{Issuer: string([]byte{0xff}), Subject: "user-1", TenantID: "tenant-1"},
+		Owner:              deviceidentity.Owner{Issuer: string([]byte{0xff}), Subject: "user-1", TenantID: "tenant-1"},
 		ChallengeID:        "challenge-a",
 		ChallengeSHA256:    stringsDigest("challenge-a"),
 		IssuedAtMS:         200,

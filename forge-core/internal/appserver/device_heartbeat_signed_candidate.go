@@ -3,6 +3,7 @@ package appserver
 import (
 	"context"
 	"errors"
+	"forgeos/forge-core/internal/deviceidentityproof"
 	"net/http"
 
 	"forgeos/forge-core/internal/authn"
@@ -20,13 +21,13 @@ const lifecycleSignedHeartbeatCandidatePath = "/api/v1/device-enrollment-heartbe
 const lifecycleSignedHeartbeatCandidateScope = "forge:devices:lifecycle:heartbeat:signed"
 
 type lifecycleSignedHeartbeatCandidateRequest struct {
-	DeviceID               string                     `json:"device_id"`
-	Challenge              deviceidentity.Challenge   `json:"challenge"`
-	Proof                  deviceidentity.SignedProof `json:"signed_proof"`
-	Heartbeat              deviceheartbeat.Heartbeat  `json:"heartbeat"`
-	HeartbeatSHA256        string                     `json:"heartbeat_sha256"`
-	LeaseTTLMS             uint64                     `json:"lease_ttl_ms"`
-	ExpectedDeviceRevision uint64                     `json:"expected_device_revision"`
+	DeviceID               string                          `json:"device_id"`
+	Challenge              deviceidentity.Challenge        `json:"challenge"`
+	Proof                  deviceidentityproof.SignedProof `json:"signed_proof"`
+	Heartbeat              deviceheartbeat.Heartbeat       `json:"heartbeat"`
+	HeartbeatSHA256        string                          `json:"heartbeat_sha256"`
+	LeaseTTLMS             uint64                          `json:"lease_ttl_ms"`
+	ExpectedDeviceRevision uint64                          `json:"expected_device_revision"`
 }
 
 type lifecycleSignedHeartbeatCandidateResponse struct {
@@ -259,7 +260,7 @@ func verifySignedHeartbeat(
 	request lifecycleSignedHeartbeatCandidateRequest,
 	nowMS uint64,
 ) (deviceidentity.Decision, deviceidentity.Proof, error) {
-	decision, err := deviceidentity.VerifySignedProof(owner, current.Device, request.Challenge, request.Proof, nowMS)
+	decision, err := deviceidentityproof.VerifySignedProof(owner, current.Device, request.Challenge, request.Proof, nowMS)
 	if err != nil {
 		return deviceidentity.Decision{}, deviceidentity.Proof{}, err
 	}

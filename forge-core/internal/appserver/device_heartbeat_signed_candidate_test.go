@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceidentityproof"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -132,7 +133,7 @@ func issueSignedHeartbeatCandidateProof(
 	t *testing.T, handler http.Handler, identity *conversationTestIdentity, owner deviceidentity.Owner,
 	publicKey ed25519.PublicKey, privateKey ed25519.PrivateKey,
 	heartbeat deviceheartbeat.Heartbeat, heartbeatDigest string,
-) (deviceidentity.SignedProof, deviceidentity.Challenge) {
+) (deviceidentityproof.SignedProof, deviceidentity.Challenge) {
 	t.Helper()
 	challengeRequest, err := json.Marshal(map[string]any{
 		"device_id": heartbeat.DeviceID, "heartbeat_sha256": heartbeatDigest,
@@ -152,7 +153,7 @@ func issueSignedHeartbeatCandidateProof(
 		t.Fatal(err)
 	}
 	challenge := issued.Challenge
-	proof := deviceidentity.SignedProof{
+	proof := deviceidentityproof.SignedProof{
 		DeviceID: heartbeat.DeviceID, KeyID: "key-a",
 		PublicKeyBase64URL: base64.RawURLEncoding.EncodeToString(publicKey),
 		Owner:              owner, ChallengeID: challenge.ChallengeID,
@@ -168,7 +169,7 @@ func issueSignedHeartbeatCandidateProof(
 
 func assertSignedHeartbeatCandidateReplaysRejected(
 	t *testing.T, handler http.Handler, identity *conversationTestIdentity, body string,
-	proof deviceidentity.SignedProof, challenge deviceidentity.Challenge, heartbeat deviceheartbeat.Heartbeat, heartbeatDigest string,
+	proof deviceidentityproof.SignedProof, challenge deviceidentity.Challenge, heartbeat deviceheartbeat.Heartbeat, heartbeatDigest string,
 ) {
 	t.Helper()
 	replay := requestConversationAPI(t, handler, identity, http.MethodPost,
@@ -257,7 +258,7 @@ func replaceHeartbeatSeedIdentity(t *testing.T, body, deviceID, instanceID strin
 
 func signedHeartbeatCandidateBody(
 	t *testing.T,
-	proof deviceidentity.SignedProof,
+	proof deviceidentityproof.SignedProof,
 	challenge deviceidentity.Challenge,
 	heartbeat deviceheartbeat.Heartbeat,
 	heartbeatDigest string,

@@ -1,4 +1,4 @@
-package deviceidentity
+package deviceidentityproof
 
 import (
 	"crypto/ed25519"
@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"forgeos/forge-core/internal/deviceidentity"
 	"unicode/utf8"
 )
 
@@ -15,15 +16,15 @@ import (
 // It is still a pure input: verification consumes no challenge, issues no
 // credential, and changes no device or inventory state.
 type SignedProof struct {
-	DeviceID           string `json:"device_id"`
-	KeyID              string `json:"key_id"`
-	PublicKeyBase64URL string `json:"public_key_base64url"`
-	Owner              Owner  `json:"owner"`
-	ChallengeID        string `json:"challenge_id"`
-	ChallengeSHA256    string `json:"challenge_sha256"`
-	IssuedAtMS         uint64 `json:"issued_at_ms"`
-	ExpiresAtMS        uint64 `json:"expires_at_ms"`
-	SignatureBase64URL string `json:"signature_base64url"`
+	DeviceID           string               `json:"device_id"`
+	KeyID              string               `json:"key_id"`
+	PublicKeyBase64URL string               `json:"public_key_base64url"`
+	Owner              deviceidentity.Owner `json:"owner"`
+	ChallengeID        string               `json:"challenge_id"`
+	ChallengeSHA256    string               `json:"challenge_sha256"`
+	IssuedAtMS         uint64               `json:"issued_at_ms"`
+	ExpiresAtMS        uint64               `json:"expires_at_ms"`
+	SignatureBase64URL string               `json:"signature_base64url"`
 }
 
 const signedProofDomain = "forge.device-identity-proof/ed25519/v1"
@@ -73,33 +74,33 @@ func (proof SignedProof) SigningBytes() ([]byte, error) {
 // result remains a binding decision; IdentityBound never means task or
 // inventory authority.
 func VerifySignedProof(
-	owner Owner,
-	device DeviceBinding,
-	challenge Challenge,
+	owner deviceidentity.Owner,
+	device deviceidentity.DeviceBinding,
+	challenge deviceidentity.Challenge,
 	proof SignedProof,
 	nowMS uint64,
-) (Decision, error) {
+) (deviceidentity.Decision, error) {
 	publicKey, err := decodeRawBase64URL(proof.PublicKeyBase64URL, ed25519.PublicKeySize)
 	if err != nil {
-		return Decision{}, ErrPublicKeyEncoding
+		return deviceidentity.Decision{}, ErrPublicKeyEncoding
 	}
 	keyDigest := sha256.Sum256(publicKey)
 	if hex.EncodeToString(keyDigest[:]) != device.PublicKeySHA256 {
-		return Decision{}, ErrPublicKeyDigestMismatch
+		return deviceidentity.Decision{}, ErrPublicKeyDigestMismatch
 	}
 	signingBytes, err := proof.SigningBytes()
 	if err != nil {
-		return Decision{}, err
+		return deviceidentity.Decision{}, err
 	}
 	signature, err := decodeRawBase64URL(proof.SignatureBase64URL, ed25519.SignatureSize)
 	if err != nil {
-		return Decision{}, ErrSignatureEncoding
+		return deviceidentity.Decision{}, ErrSignatureEncoding
 	}
 	if !ed25519.Verify(ed25519.PublicKey(publicKey), signingBytes, signature) {
-		return Decision{}, ErrSignatureInvalid
+		return deviceidentity.Decision{}, ErrSignatureInvalid
 	}
 	proofDigest := sha256.Sum256(signingBytes)
-	decision, err := Evaluate(owner, device, challenge, Proof{
+	decision, err := deviceidentity.Evaluate(owner, device, challenge, deviceidentity.Proof{
 		DeviceID:        proof.DeviceID,
 		KeyID:           proof.KeyID,
 		PublicKeySHA256: hex.EncodeToString(keyDigest[:]),
@@ -114,15 +115,15 @@ func VerifySignedProof(
 }
 
 type signedProofPayload struct {
-	Domain          string `json:"domain"`
-	DeviceID        string `json:"device_id"`
-	KeyID           string `json:"key_id"`
-	PublicKeySHA256 string `json:"public_key_sha256"`
-	Owner           Owner  `json:"owner"`
-	ChallengeID     string `json:"challenge_id"`
-	ChallengeSHA256 string `json:"challenge_sha256"`
-	IssuedAtMS      uint64 `json:"issued_at_ms"`
-	ExpiresAtMS     uint64 `json:"expires_at_ms"`
+	Domain          string               `json:"domain"`
+	DeviceID        string               `json:"device_id"`
+	KeyID           string               `json:"key_id"`
+	PublicKeySHA256 string               `json:"public_key_sha256"`
+	Owner           deviceidentity.Owner `json:"owner"`
+	ChallengeID     string               `json:"challenge_id"`
+	ChallengeSHA256 string               `json:"challenge_sha256"`
+	IssuedAtMS      uint64               `json:"issued_at_ms"`
+	ExpiresAtMS     uint64               `json:"expires_at_ms"`
 }
 
 func decodeRawBase64URL(value string, size int) ([]byte, error) {
@@ -133,7 +134,7 @@ func decodeRawBase64URL(value string, size int) ([]byte, error) {
 	return decoded, nil
 }
 
-func validOwner(owner Owner) bool {
+func validOwner(owner deviceidentity.Owner) bool {
 	return validOwnerPart(owner.Issuer) && validOwnerPart(owner.Subject) && validOwnerPart(owner.TenantID)
 }
 
