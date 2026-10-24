@@ -70,3 +70,13 @@
 **completion_boundary:** 这只证明"双实现者并发能安全拆不重叠模块"，不代表整体架构债清偿完成。
 剩余 315 条 function-length（约 250 文件）+ 12 package exports + 2 fan-in + 1 naming 仍是整仓 `forge accept`
 的 `architecture` 红灯；按同一 pipeline 扩大作用域即可继续，但每轮仍需人工复验与真实测试。
+
+## 2026-10-23 — 结构性债务第一刀（package 12 → 8）
+
+- `forge-core/internal/{deviceapproval,runnertransport,devicefabricgate,executionattempt}` 的导出面降到 30：
+  只把**包外零引用**的标识符降为私有（含包内测试在内的调用点全部更新），
+  `go build ./...` 与 `go test ./internal/... ./cmd/...` 通过。
+- 仍超预算且**不能靠改名解决**的 8 项需要拆包：`deviceplacement 245`、`deviceinventory 136`、
+  `executionlease 78`（32 个可降私有，但仍 46）、`appserver 59`（17）、`devicecredential 49`（12）、
+  `deviceheartbeat 48`（13）、`deviceidentity 36`（0）、`crates/interfaces/src 145 files`。
+- 下一步是 ADR 级包边界拆分；`fan-in` 的 `runtimebridge/model 52` 与 `crates/domain 65` 同期拆子包。
