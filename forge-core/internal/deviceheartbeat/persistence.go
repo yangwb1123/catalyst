@@ -1,5 +1,7 @@
 package deviceheartbeat
 
+import herror "forgeos/forge-core/internal/devicehearterror"
+
 import "math"
 
 // PersistedInstance is the bounded state that a future transaction would
@@ -9,23 +11,12 @@ type PersistedInstance struct {
 	Instance Instance `json:"instance"`
 }
 
-// PersistenceError is a stable, authority-neutral transaction result.
-type PersistenceError ErrorCode
-
-const (
-	ErrRevisionConflict      PersistenceError = "revision_conflict"
-	ErrInvalidPersistedState PersistenceError = "invalid_persisted_state"
-	ErrRevisionOverflow      PersistenceError = "revision_overflow"
-)
-
-func (e PersistenceError) Error() string { return string(e) }
-
 // ValidatePersistedInstance checks the value-level invariants a future
 // storage adapter must enforce when it restores one runner observation. It
 // does not read storage, acquire a clock, or verify device identity.
 func ValidatePersistedInstance(value PersistedInstance) error {
 	if value.Revision == 0 || !validPersistedInstance(value.Instance) {
-		return ErrInvalidPersistedState
+		return herror.ErrInvalidPersistedState
 	}
 	return nil
 }
@@ -50,10 +41,10 @@ func Commit(
 		prior = &current.Instance
 	}
 	if expectedRevision != actualRevision {
-		return PersistedInstance{}, ErrRevisionConflict
+		return PersistedInstance{}, herror.ErrRevisionConflict
 	}
 	if actualRevision == math.MaxUint64 {
-		return PersistedInstance{}, ErrRevisionOverflow
+		return PersistedInstance{}, herror.ErrRevisionOverflow
 	}
 	next, err := Apply(device, prior, heartbeat, serverObservedAtMS, leaseTTLMS)
 	if err != nil {

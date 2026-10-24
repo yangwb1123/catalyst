@@ -4,6 +4,8 @@
 // accepted enrollment decision.
 package deviceheartbeat
 
+import herror "forgeos/forge-core/internal/devicehearterror"
+
 const (
 	MinLeaseTTLMS uint64 = 1_000
 	MaxLeaseTTLMS uint64 = 600_000
@@ -37,33 +39,6 @@ type Instance struct {
 	Capabilities               CapabilitySnapshot `json:"capabilities"`
 }
 
-// ErrorCode is a stable, authority-neutral rejection reason for this model.
-type ErrorCode string
-
-const (
-	ErrDeviceMismatch                  ErrorCode = "device_mismatch"
-	ErrDeviceRevoked                   ErrorCode = "device_revoked"
-	ErrUnknownApproval                 ErrorCode = "unknown_approval_state"
-	ErrInvalidDeviceID                 ErrorCode = "invalid_device_id"
-	ErrInvalidInstanceID               ErrorCode = "invalid_instance_id"
-	ErrGenerationMustStartAtOne        ErrorCode = "generation_must_start_at_one"
-	ErrOldGeneration                   ErrorCode = "old_generation"
-	ErrGenerationSkipped               ErrorCode = "generation_skipped"
-	ErrInstanceChangedWithinGeneration ErrorCode = "instance_changed_within_generation"
-	ErrSequenceMustStartAtOne          ErrorCode = "sequence_must_start_at_one"
-	ErrSequenceNotIncreasing           ErrorCode = "sequence_not_increasing"
-	ErrServerTimeWentBackwards         ErrorCode = "server_time_went_backwards"
-	ErrInvalidLeaseDuration            ErrorCode = "invalid_lease_duration"
-	ErrLeaseExpiryOverflow             ErrorCode = "lease_expiry_overflow"
-)
-
-func (e ErrorCode) Error() string { return string(e) }
-
-// ErrUnknownApprovalState is the descriptive alias used by callers that
-// prefer the full state-oriented name. Both names carry the same stable wire
-// value so a transition cannot accidentally grow two rejection contracts.
-const ErrUnknownApprovalState ErrorCode = ErrUnknownApproval
-
 // Apply validates one heartbeat against an optional prior observation. The
 // supplied serverObservedAtMS and leaseTTLMS are explicit inputs so this
 // transition cannot acquire authority from a local clock or storage layer.
@@ -80,7 +55,7 @@ func Apply(device Device, current *Instance, heartbeat Heartbeat, serverObserved
 	}
 	expiresAtMS := serverObservedAtMS + leaseTTLMS
 	if expiresAtMS < serverObservedAtMS {
-		return Instance{}, ErrLeaseExpiryOverflow
+		return Instance{}, herror.ErrLeaseExpiryOverflow
 	}
 	return Instance{
 		DeviceID:                   heartbeat.DeviceID,
@@ -98,29 +73,29 @@ func Apply(device Device, current *Instance, heartbeat Heartbeat, serverObserved
 // malformed capability declaration never masks an earlier boundary failure.
 func validateHeartbeatEnvelope(device Device, heartbeat Heartbeat, leaseTTLMS uint64) error {
 	if heartbeat.DeviceID != device.DeviceID {
-		return ErrDeviceMismatch
+		return herror.ErrDeviceMismatch
 	}
 	if !validHeartbeatIdentifier(device.DeviceID) {
-		return ErrInvalidDeviceID
+		return herror.ErrInvalidDeviceID
 	}
 	switch device.ApprovalState {
 	case "approved", "pending":
 	case "revoked":
-		return ErrDeviceRevoked
+		return herror.ErrDeviceRevoked
 	default:
-		return ErrUnknownApproval
+		return herror.ErrUnknownApproval
 	}
 	if !validHeartbeatIdentifier(heartbeat.InstanceID) {
-		return ErrInvalidInstanceID
+		return herror.ErrInvalidInstanceID
 	}
 	if heartbeat.Generation == 0 {
-		return ErrGenerationMustStartAtOne
+		return herror.ErrGenerationMustStartAtOne
 	}
 	if heartbeat.Sequence == 0 {
-		return ErrSequenceMustStartAtOne
+		return herror.ErrSequenceMustStartAtOne
 	}
 	if leaseTTLMS < MinLeaseTTLMS || leaseTTLMS > MaxLeaseTTLMS {
-		return ErrInvalidLeaseDuration
+		return herror.ErrInvalidLeaseDuration
 	}
 	return nil
 }
@@ -135,7 +110,7 @@ func canonicalHeartbeatCapabilities(heartbeat Heartbeat, current *Instance) (Cap
 	}
 	if current != nil {
 		if err := current.Capabilities.Validate(); err != nil {
-			return CapabilitySnapshot{}, ErrInvalidCapabilityValue
+			return CapabilitySnapshot{}, herror.ErrInvalidCapabilityValue
 		}
 	}
 	return capabilities, nil
@@ -149,36 +124,36 @@ func validHeartbeatIdentifier(value string) bool {
 func validateIncarnation(current *Instance, heartbeat Heartbeat, device Device, serverNowMS uint64) error {
 	if current == nil {
 		if heartbeat.Generation != 1 {
-			return ErrGenerationMustStartAtOne
+			return herror.ErrGenerationMustStartAtOne
 		}
 		if heartbeat.Sequence != 1 {
-			return ErrSequenceMustStartAtOne
+			return herror.ErrSequenceMustStartAtOne
 		}
 		return nil
 	}
 	if current.DeviceID != device.DeviceID {
-		return ErrDeviceMismatch
+		return herror.ErrDeviceMismatch
 	}
 	if serverNowMS < current.ServerObservedAtMS {
-		return ErrServerTimeWentBackwards
+		return herror.ErrServerTimeWentBackwards
 	}
 	if heartbeat.Generation < current.Generation {
-		return ErrOldGeneration
+		return herror.ErrOldGeneration
 	}
 	if heartbeat.Generation == current.Generation {
 		if heartbeat.InstanceID != current.InstanceID {
-			return ErrInstanceChangedWithinGeneration
+			return herror.ErrInstanceChangedWithinGeneration
 		}
 		if heartbeat.Sequence <= current.HeartbeatSequence {
-			return ErrSequenceNotIncreasing
+			return herror.ErrSequenceNotIncreasing
 		}
 		return nil
 	}
 	if current.Generation == ^uint64(0) || heartbeat.Generation != current.Generation+1 {
-		return ErrGenerationSkipped
+		return herror.ErrGenerationSkipped
 	}
 	if heartbeat.Sequence != 1 {
-		return ErrSequenceMustStartAtOne
+		return herror.ErrSequenceMustStartAtOne
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package deviceinventory
 
 import (
+	"forgeos/forge-core/internal/devicehearterror"
 	"math"
 	"reflect"
 	"testing"
@@ -100,8 +101,8 @@ func TestPersistedEnrollmentHeartbeatLifecycleRejectsReplayAndOverflow(t *testin
 	if err != nil {
 		t.Fatalf("build lifecycle image: %v", err)
 	}
-	if _, _, err := CommitPersistedEnrollmentHeartbeatLifecycle(&state, 1, input); err != deviceheartbeat.ErrSequenceNotIncreasing {
-		t.Fatalf("replayed heartbeat error=%v, want %v", err, deviceheartbeat.ErrSequenceNotIncreasing)
+	if _, _, err := CommitPersistedEnrollmentHeartbeatLifecycle(&state, 1, input); err != devicehearterror.ErrSequenceNotIncreasing {
+		t.Fatalf("replayed heartbeat error=%v, want %v", err, devicehearterror.ErrSequenceNotIncreasing)
 	}
 	serverStateDrift := lifecyclePersistenceInput(t, 1, 2)
 	serverStateDrift.CordonState = "cordoned"

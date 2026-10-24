@@ -1,6 +1,7 @@
 package deviceheartbeat
 
 import (
+	herror "forgeos/forge-core/internal/devicehearterror"
 	"reflect"
 	"strconv"
 	"testing"
@@ -48,30 +49,30 @@ func TestCapabilitySnapshotRejectsCapacityAndCollectionBoundaryViolations(t *tes
 	tests := []struct {
 		name   string
 		mutate func(*CapabilitySnapshot)
-		want   CapabilityError
+		want   herror.CapabilityError
 	}{
-		{name: "zero cpu", mutate: func(value *CapabilitySnapshot) { value.CPUCores = 0 }, want: ErrInvalidCapabilityValue},
-		{name: "available cpu exceeds total", mutate: func(value *CapabilitySnapshot) { value.AvailableCPUCores = value.CPUCores + 1 }, want: ErrInvalidCapabilityValue},
-		{name: "cpu limit", mutate: func(value *CapabilitySnapshot) { value.CPUCores = MaxDeviceCPUCores + 1 }, want: ErrInvalidCapabilityValue},
-		{name: "zero memory", mutate: func(value *CapabilitySnapshot) { value.MemoryBytes = 0; value.AvailableMemoryBytes = 0 }, want: ErrInvalidCapabilityValue},
-		{name: "memory available exceeds total", mutate: func(value *CapabilitySnapshot) { value.AvailableMemoryBytes = value.MemoryBytes + 1 }, want: ErrInvalidCapabilityValue},
-		{name: "memory limit", mutate: func(value *CapabilitySnapshot) { value.MemoryBytes = MaxDeviceCapabilityBytes + 1 }, want: ErrInvalidCapabilityValue},
-		{name: "storage available exceeds total", mutate: func(value *CapabilitySnapshot) { value.AvailableStorageBytes = value.StorageBytes + 1 }, want: ErrInvalidCapabilityValue},
-		{name: "storage limit", mutate: func(value *CapabilitySnapshot) { value.StorageBytes = MaxDeviceCapabilityBytes + 1 }, want: ErrInvalidCapabilityValue},
-		{name: "gpu available exceeds total", mutate: func(value *CapabilitySnapshot) { value.GPUs[0].AvailableMemoryBytes = value.GPUs[0].MemoryBytes + 1 }, want: ErrInvalidCapabilityValue},
-		{name: "gpu zero memory", mutate: func(value *CapabilitySnapshot) { value.GPUs[0].MemoryBytes = 0; value.GPUs[0].AvailableMemoryBytes = 0 }, want: ErrInvalidCapabilityValue},
+		{name: "zero cpu", mutate: func(value *CapabilitySnapshot) { value.CPUCores = 0 }, want: herror.ErrInvalidCapabilityValue},
+		{name: "available cpu exceeds total", mutate: func(value *CapabilitySnapshot) { value.AvailableCPUCores = value.CPUCores + 1 }, want: herror.ErrInvalidCapabilityValue},
+		{name: "cpu limit", mutate: func(value *CapabilitySnapshot) { value.CPUCores = MaxDeviceCPUCores + 1 }, want: herror.ErrInvalidCapabilityValue},
+		{name: "zero memory", mutate: func(value *CapabilitySnapshot) { value.MemoryBytes = 0; value.AvailableMemoryBytes = 0 }, want: herror.ErrInvalidCapabilityValue},
+		{name: "memory available exceeds total", mutate: func(value *CapabilitySnapshot) { value.AvailableMemoryBytes = value.MemoryBytes + 1 }, want: herror.ErrInvalidCapabilityValue},
+		{name: "memory limit", mutate: func(value *CapabilitySnapshot) { value.MemoryBytes = MaxDeviceCapabilityBytes + 1 }, want: herror.ErrInvalidCapabilityValue},
+		{name: "storage available exceeds total", mutate: func(value *CapabilitySnapshot) { value.AvailableStorageBytes = value.StorageBytes + 1 }, want: herror.ErrInvalidCapabilityValue},
+		{name: "storage limit", mutate: func(value *CapabilitySnapshot) { value.StorageBytes = MaxDeviceCapabilityBytes + 1 }, want: herror.ErrInvalidCapabilityValue},
+		{name: "gpu available exceeds total", mutate: func(value *CapabilitySnapshot) { value.GPUs[0].AvailableMemoryBytes = value.GPUs[0].MemoryBytes + 1 }, want: herror.ErrInvalidCapabilityValue},
+		{name: "gpu zero memory", mutate: func(value *CapabilitySnapshot) { value.GPUs[0].MemoryBytes = 0; value.GPUs[0].AvailableMemoryBytes = 0 }, want: herror.ErrInvalidCapabilityValue},
 		{name: "too many gpus", mutate: func(value *CapabilitySnapshot) {
 			value.GPUs = make([]GPUCapability, MaxDeviceGPUCount+1)
 			for index := range value.GPUs {
 				value.GPUs[index] = GPUCapability{ID: "gpu-" + strconv.Itoa(index), Vendor: "vendor", MemoryBytes: 1}
 			}
-		}, want: ErrCapabilityLimitExceeded},
+		}, want: herror.ErrCapabilityLimitExceeded},
 		{name: "too many runtimes", mutate: func(value *CapabilitySnapshot) {
 			value.Runtimes = make([]string, MaxDeviceRuntimeCount+1)
 			for index := range value.Runtimes {
 				value.Runtimes[index] = "runtime-" + strconv.Itoa(index)
 			}
-		}, want: ErrCapabilityLimitExceeded},
+		}, want: herror.ErrCapabilityLimitExceeded},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -91,29 +92,29 @@ func TestCapabilitySnapshotRejectsDuplicateAndMalformedDeclarations(t *testing.T
 	tests := []struct {
 		name   string
 		mutate func(*CapabilitySnapshot)
-		want   CapabilityError
+		want   herror.CapabilityError
 	}{
 		{name: "duplicate gpu id", mutate: func(value *CapabilitySnapshot) {
 			value.GPUs = append(value.GPUs, value.GPUs[0])
-		}, want: ErrDuplicateGPUIdentifier},
+		}, want: herror.ErrDuplicateGPUIdentifier},
 		{name: "duplicate runtime after case folding", mutate: func(value *CapabilitySnapshot) {
 			value.Runtimes = []string{"Docker", "docker"}
-		}, want: ErrDuplicateRuntime},
+		}, want: herror.ErrDuplicateRuntime},
 		{name: "invalid runtime punctuation", mutate: func(value *CapabilitySnapshot) {
 			value.Runtimes = []string{"oci/container"}
-		}, want: ErrInvalidCapabilityValue},
+		}, want: herror.ErrInvalidCapabilityValue},
 		{name: "invalid gpu id", mutate: func(value *CapabilitySnapshot) {
 			value.GPUs[0].ID = "gpu/id"
-		}, want: ErrInvalidCapabilityValue},
+		}, want: herror.ErrInvalidCapabilityValue},
 		{name: "empty vendor", mutate: func(value *CapabilitySnapshot) {
 			value.GPUs[0].Vendor = "  "
-		}, want: ErrInvalidCapabilityValue},
+		}, want: herror.ErrInvalidCapabilityValue},
 		{name: "oversized label", mutate: func(value *CapabilitySnapshot) {
 			value.OperatingSystem = "x"
 			for len(value.OperatingSystem) <= MaxDeviceRuntimeNameBytes {
 				value.OperatingSystem += "x"
 			}
-		}, want: ErrInvalidCapabilityValue},
+		}, want: herror.ErrInvalidCapabilityValue},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

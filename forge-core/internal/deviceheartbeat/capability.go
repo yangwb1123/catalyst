@@ -1,6 +1,7 @@
 package deviceheartbeat
 
 import (
+	herror "forgeos/forge-core/internal/devicehearterror"
 	"sort"
 	"strings"
 	"unicode"
@@ -18,19 +19,6 @@ const (
 	MaxDeviceRuntimeCount     = 64
 	MaxDeviceRuntimeNameBytes = 64
 )
-
-// CapabilityError is a stable, authority-neutral validation result for a
-// Runner capability snapshot.
-type CapabilityError string
-
-const (
-	ErrInvalidCapabilityValue  CapabilityError = "invalid_capability_value"
-	ErrCapabilityLimitExceeded CapabilityError = "capability_limit_exceeded"
-	ErrDuplicateGPUIdentifier  CapabilityError = "duplicate_gpu_identifier"
-	ErrDuplicateRuntime        CapabilityError = "duplicate_runtime"
-)
-
-func (e CapabilityError) Error() string { return string(e) }
 
 // GPUCapability is a Runner-declared accelerator value. It is an observation,
 // not hardware proof, and is carried only by the pure heartbeat model.
@@ -139,14 +127,14 @@ func (value CapabilitySnapshot) normalizedEnvironment() (string, string, error) 
 // any element is normalized, preserving the documented rejection precedence.
 func (value CapabilitySnapshot) validateSnapshotBounds() error {
 	if value.CPUCores == 0 || value.CPUCores > MaxDeviceCPUCores || value.AvailableCPUCores > value.CPUCores {
-		return ErrInvalidCapabilityValue
+		return herror.ErrInvalidCapabilityValue
 	}
 	if !validCapacity(value.MemoryBytes, value.AvailableMemoryBytes, true) ||
 		!validCapacity(value.StorageBytes, value.AvailableStorageBytes, false) {
-		return ErrInvalidCapabilityValue
+		return herror.ErrInvalidCapabilityValue
 	}
 	if len(value.GPUs) > MaxDeviceGPUCount || len(value.Runtimes) > MaxDeviceRuntimeCount {
-		return ErrCapabilityLimitExceeded
+		return herror.ErrCapabilityLimitExceeded
 	}
 	return nil
 }
@@ -165,7 +153,7 @@ func canonicalGPUs(gpus []GPUCapability) ([]GPUCapability, error) {
 			return nil, err
 		}
 		if !validCapacity(gpu.MemoryBytes, gpu.AvailableMemoryBytes, true) {
-			return nil, ErrInvalidCapabilityValue
+			return nil, herror.ErrInvalidCapabilityValue
 		}
 		canonical[index] = GPUCapability{
 			ID:                   id,
@@ -177,7 +165,7 @@ func canonicalGPUs(gpus []GPUCapability) ([]GPUCapability, error) {
 	sort.Slice(canonical, func(left, right int) bool { return canonical[left].ID < canonical[right].ID })
 	for index := 1; index < len(canonical); index++ {
 		if canonical[index-1].ID == canonical[index].ID {
-			return nil, ErrDuplicateGPUIdentifier
+			return nil, herror.ErrDuplicateGPUIdentifier
 		}
 	}
 	return canonical, nil
@@ -197,7 +185,7 @@ func canonicalRuntimes(runtimes []string) ([]string, error) {
 	sort.Strings(canonical)
 	for index := 1; index < len(canonical); index++ {
 		if canonical[index-1] == canonical[index] {
-			return nil, ErrDuplicateRuntime
+			return nil, herror.ErrDuplicateRuntime
 		}
 	}
 	return canonical, nil
@@ -239,18 +227,18 @@ func validCapacity(total, available uint64, requireNonzero bool) bool {
 
 func normalizeIdentifier(value string) (string, error) {
 	if len(value) == 0 || len(value) > MaxDeviceIdentifierBytes {
-		return "", ErrInvalidCapabilityValue
+		return "", herror.ErrInvalidCapabilityValue
 	}
 	for index, character := range value {
 		valid := character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9'
 		if index == 0 {
 			if !valid {
-				return "", ErrInvalidCapabilityValue
+				return "", herror.ErrInvalidCapabilityValue
 			}
 			continue
 		}
 		if !valid && character != '.' && character != '_' && character != ':' && character != '-' {
-			return "", ErrInvalidCapabilityValue
+			return "", herror.ErrInvalidCapabilityValue
 		}
 	}
 	return value, nil
@@ -258,13 +246,13 @@ func normalizeIdentifier(value string) (string, error) {
 
 func normalizeTag(value string) (string, error) {
 	if len(value) == 0 || len(value) > MaxDeviceRuntimeNameBytes {
-		return "", ErrInvalidCapabilityValue
+		return "", herror.ErrInvalidCapabilityValue
 	}
 	var normalized strings.Builder
 	normalized.Grow(len(value))
 	for _, character := range value {
 		if !(character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' || character == '.' || character == '_' || character == '-' || character == '+') {
-			return "", ErrInvalidCapabilityValue
+			return "", herror.ErrInvalidCapabilityValue
 		}
 		if character >= 'A' && character <= 'Z' {
 			character += 'a' - 'A'
@@ -277,11 +265,11 @@ func normalizeTag(value string) (string, error) {
 func normalizeLabel(value string) (string, error) {
 	trimmed := strings.TrimSpace(value)
 	if !utf8.ValidString(trimmed) || len(trimmed) == 0 || len(trimmed) > MaxDeviceRuntimeNameBytes {
-		return "", ErrInvalidCapabilityValue
+		return "", herror.ErrInvalidCapabilityValue
 	}
 	for _, character := range trimmed {
 		if unicode.IsControl(character) {
-			return "", ErrInvalidCapabilityValue
+			return "", herror.ErrInvalidCapabilityValue
 		}
 	}
 	return trimmed, nil

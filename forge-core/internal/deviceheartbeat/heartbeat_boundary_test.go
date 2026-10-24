@@ -1,6 +1,7 @@
 package deviceheartbeat
 
 import (
+	herror "forgeos/forge-core/internal/devicehearterror"
 	"reflect"
 	"testing"
 )
@@ -22,19 +23,19 @@ func TestApplyPreservesBoundaryErrorPrecedenceBeforeCapabilityValidation(t *test
 			name:   "device mismatch",
 			device: Device{DeviceID: "device-foreign", ApprovalState: "approved"},
 			lease:  60_000,
-			want:   ErrDeviceMismatch,
+			want:   herror.ErrDeviceMismatch,
 		},
 		{
 			name:   "revoked device",
 			device: Device{DeviceID: "device-a", ApprovalState: "revoked"},
 			lease:  60_000,
-			want:   ErrDeviceRevoked,
+			want:   herror.ErrDeviceRevoked,
 		},
 		{
 			name:   "invalid lease",
 			device: Device{DeviceID: "device-a", ApprovalState: "approved"},
 			lease:  MinLeaseTTLMS - 1,
-			want:   ErrInvalidLeaseDuration,
+			want:   herror.ErrInvalidLeaseDuration,
 		},
 	}
 	for _, test := range tests {
@@ -85,7 +86,7 @@ func identityShapeBoundaryCases(capabilities CapabilitySnapshot) []identityBound
 			name:      "empty instance id",
 			device:    Device{DeviceID: "device-a", ApprovalState: "approved"},
 			heartbeat: Heartbeat{DeviceID: "device-a", Generation: 1, Sequence: 1, Capabilities: capabilities},
-			want:      ErrInvalidInstanceID,
+			want:      herror.ErrInvalidInstanceID,
 		},
 		{
 			name:   "invalid instance id",
@@ -94,13 +95,13 @@ func identityShapeBoundaryCases(capabilities CapabilitySnapshot) []identityBound
 				DeviceID: "device-a", InstanceID: "runner/a", Generation: 1, Sequence: 1,
 				Capabilities: capabilities,
 			},
-			want: ErrInvalidInstanceID,
+			want: herror.ErrInvalidInstanceID,
 		},
 		{
 			name:      "invalid device id",
 			device:    Device{DeviceID: "", ApprovalState: "approved"},
 			heartbeat: Heartbeat{DeviceID: "", InstanceID: "runner-a", Generation: 1, Sequence: 1, Capabilities: capabilities},
-			want:      ErrInvalidDeviceID,
+			want:      herror.ErrInvalidDeviceID,
 		},
 	}
 }
@@ -114,7 +115,7 @@ func approvalBoundaryCases(capabilities CapabilitySnapshot) []identityBoundaryCa
 				DeviceID: "device-a", InstanceID: "runner-a", Generation: 1, Sequence: 1,
 				Capabilities: capabilities,
 			},
-			want: ErrUnknownApproval,
+			want: herror.ErrUnknownApproval,
 		},
 		{
 			name:   "zero generation with prior observation",
@@ -123,7 +124,7 @@ func approvalBoundaryCases(capabilities CapabilitySnapshot) []identityBoundaryCa
 				DeviceID: "device-a", InstanceID: "runner-a", Generation: 0, Sequence: 2,
 				Capabilities: capabilities,
 			},
-			want: ErrGenerationMustStartAtOne,
+			want: herror.ErrGenerationMustStartAtOne,
 		},
 		{
 			name:   "zero sequence with prior observation",
@@ -132,7 +133,7 @@ func approvalBoundaryCases(capabilities CapabilitySnapshot) []identityBoundaryCa
 				DeviceID: "device-a", InstanceID: "runner-a", Generation: 1, Sequence: 0,
 				Capabilities: capabilities,
 			},
-			want: ErrSequenceMustStartAtOne,
+			want: herror.ErrSequenceMustStartAtOne,
 		},
 	}
 }
@@ -165,8 +166,8 @@ func TestCommitInheritsHeartbeatBoundaryValidationWithoutReplacingCurrent(t *tes
 		DeviceID: "device-a", InstanceID: "", Generation: 1, Sequence: 2,
 		Capabilities: validTestCapabilities(),
 	}, 110_000, 60_000)
-	if err != ErrInvalidInstanceID || result.Revision != 0 || result.Instance.DeviceID != "" {
-		t.Fatalf("result=%#v err=%v, want zero result and %v", result, err, ErrInvalidInstanceID)
+	if err != herror.ErrInvalidInstanceID || result.Revision != 0 || result.Instance.DeviceID != "" {
+		t.Fatalf("result=%#v err=%v, want zero result and %v", result, err, herror.ErrInvalidInstanceID)
 	}
 	if !reflect.DeepEqual(*current, original) {
 		t.Fatalf("boundary rejection replaced current: got=%#v want=%#v", *current, original)
@@ -176,8 +177,8 @@ func TestCommitInheritsHeartbeatBoundaryValidationWithoutReplacingCurrent(t *tes
 		DeviceID: "device-a", InstanceID: "runner-a", Generation: 1, Sequence: 2,
 		Capabilities: validTestCapabilities(),
 	}, 110_000, 60_000)
-	if err != ErrUnknownApproval || result.Revision != 0 || result.Instance.DeviceID != "" {
-		t.Fatalf("unknown approval result=%#v err=%v, want zero result and %v", result, err, ErrUnknownApproval)
+	if err != herror.ErrUnknownApproval || result.Revision != 0 || result.Instance.DeviceID != "" {
+		t.Fatalf("unknown approval result=%#v err=%v, want zero result and %v", result, err, herror.ErrUnknownApproval)
 	}
 	if !reflect.DeepEqual(*current, original) {
 		t.Fatalf("unknown approval rejection replaced current: got=%#v want=%#v", *current, original)

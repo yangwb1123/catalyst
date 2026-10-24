@@ -3,6 +3,7 @@ package appserver
 import (
 	"context"
 	"errors"
+	"forgeos/forge-core/internal/devicehearterror"
 	"net/http"
 
 	"forgeos/forge-core/internal/authn"
@@ -236,11 +237,11 @@ func writeLifecycleHeartbeatCandidateError(w http.ResponseWriter, r *http.Reques
 		writeConversationError(w, r, http.StatusForbidden, "device_identity_rejected", "device identity proof was rejected")
 	case errors.Is(err, deviceinventory.ErrApprovalRequired):
 		writeConversationError(w, r, http.StatusConflict, "device_approval_required", "device owner approval is required")
-	case errors.Is(err, deviceheartbeat.ErrRevisionConflict),
-		errors.Is(err, deviceheartbeat.ErrOldGeneration),
-		errors.Is(err, deviceheartbeat.ErrGenerationSkipped),
-		errors.Is(err, deviceheartbeat.ErrInstanceChangedWithinGeneration),
-		errors.Is(err, deviceheartbeat.ErrSequenceNotIncreasing),
+	case errors.Is(err, devicehearterror.ErrRevisionConflict),
+		errors.Is(err, devicehearterror.ErrOldGeneration),
+		errors.Is(err, devicehearterror.ErrGenerationSkipped),
+		errors.Is(err, devicehearterror.ErrInstanceChangedWithinGeneration),
+		errors.Is(err, devicehearterror.ErrSequenceNotIncreasing),
 		errors.Is(err, deviceinventory.ErrLifecycleRevisionConflict),
 		errors.Is(err, deviceinventory.ErrLifecycleRegistryRevisionConflict),
 		errors.Is(err, deviceinventory.ErrLifecycleBindingChanged),

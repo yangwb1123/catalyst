@@ -1,6 +1,7 @@
 package deviceheartbeat
 
 import (
+	herror "forgeos/forge-core/internal/devicehearterror"
 	"reflect"
 	"testing"
 )
@@ -38,8 +39,8 @@ func TestCommitRejectsMalformedPersistedSnapshot(t *testing.T) {
 				DeviceID: "device-a", InstanceID: "runner-a", Generation: 1, Sequence: 2,
 				Capabilities: capabilities,
 			}, 110_000, 60_000)
-			if err != ErrInvalidPersistedState || !reflect.DeepEqual(result, PersistedInstance{}) {
-				t.Fatalf("result=%#v err=%v, want zero result and %v", result, err, ErrInvalidPersistedState)
+			if err != herror.ErrInvalidPersistedState || !reflect.DeepEqual(result, PersistedInstance{}) {
+				t.Fatalf("result=%#v err=%v, want zero result and %v", result, err, herror.ErrInvalidPersistedState)
 			}
 		})
 	}
@@ -115,8 +116,8 @@ func assertNonCanonicalPersistedCapabilitiesRejected(
 	before.Instance.Capabilities.GPUs = append([]GPUCapability(nil), current.Instance.Capabilities.GPUs...)
 	before.Instance.Capabilities.Runtimes = append([]string(nil), current.Instance.Capabilities.Runtimes...)
 	result, err := Commit(Device{DeviceID: "device-a", ApprovalState: "approved"}, &current, current.Revision, heartbeat, 110_000, 60_000)
-	if err != ErrInvalidPersistedState || !reflect.DeepEqual(result, PersistedInstance{}) {
-		t.Fatalf("result=%#v err=%v, want zero result and %v", result, err, ErrInvalidPersistedState)
+	if err != herror.ErrInvalidPersistedState || !reflect.DeepEqual(result, PersistedInstance{}) {
+		t.Fatalf("result=%#v err=%v, want zero result and %v", result, err, herror.ErrInvalidPersistedState)
 	}
 	if !reflect.DeepEqual(current, before) {
 		t.Fatalf("rejected noncanonical snapshot mutated current: got=%#v want=%#v", current, before)
@@ -200,8 +201,8 @@ func TestCommitLeavesCurrentSnapshotUntouchedOnSuccessAndRejection(t *testing.T)
 	if _, err := Commit(device, current, 0, Heartbeat{
 		DeviceID: "device-a", InstanceID: "runner-a", Generation: 1, Sequence: 2,
 		Capabilities: capabilities,
-	}, 110_000, 60_000); err != ErrRevisionConflict {
-		t.Fatalf("stale revision error=%v, want %v", err, ErrRevisionConflict)
+	}, 110_000, 60_000); err != herror.ErrRevisionConflict {
+		t.Fatalf("stale revision error=%v, want %v", err, herror.ErrRevisionConflict)
 	}
 	if !reflect.DeepEqual(*current, original) {
 		t.Fatalf("rejected commit mutated current: got=%#v want=%#v", *current, original)
