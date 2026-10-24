@@ -80,3 +80,20 @@
   `executionlease 78`（32 个可降私有，但仍 46）、`appserver 59`（17）、`devicecredential 49`（12）、
   `deviceheartbeat 48`（13）、`deviceidentity 36`（0）、`crates/interfaces/src 145 files`。
 - 下一步是 ADR 级包边界拆分；`fan-in` 的 `runtimebridge/model 52` 与 `crates/domain 65` 同期拆子包。
+
+## 2026-10-23 — 包边界拆分第二轮（package 8 → 5）
+
+成功（已提交）：
+- `executionlease 78 → 30` + 新建 `executionleaseregistry 28`（`2344481`）；
+- `devicecredential 49 → 23` + 新建 `devicecredentialerror 26`（`4cd93d0`）；
+- `deviceheartbeat 48 → 20` + 新建 `devicehearterror 28`（`25ccd01`）。
+
+模式：把"无状态的稳定词表"（错误码/类型 + Error 方法）整块移到独立包，父包保留值模型；
+只镜像纯谓词/冻结边界，不扩大公开 API；消费方按符号清单脚本重指，`go build`/全量测试兜底。
+
+尝试后回滚：`deviceidentity` 拆 `proof` 子包（proof 文件还依赖 `DeviceBinding`/`Challenge`/
+`validDigest` 等父包符号，级联扩大，收益小）；`crates/interfaces/src` 扁平目录搬迁
+（Rust 模块解析 + `include_str!` 多行 + 声明行漂移，机械脚本不可靠）。
+
+剩余：`package` 5 项（appserver 59 · deviceidentity 36 · deviceinventory 136 · deviceplacement 245 ·
+interfaces 145 files）+ `fan-in` 2 项。需按值域/子域拆包，属 ADR 级设计。
