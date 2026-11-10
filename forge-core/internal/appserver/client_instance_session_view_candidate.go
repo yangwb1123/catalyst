@@ -4,11 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
-
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	"net/http"
 )
 
 // clientInstanceSessionViewCandidatePath is mounted only by the accepted
@@ -23,10 +22,10 @@ const clientInstanceSessionViewCandidatePath = "/api/v1/client-instances/session
 const clientInstanceSessionViewCandidateScope = "forge:conversations:read"
 
 type clientInstanceSessionViewReadSource interface {
-	ReadOwnedClientInstanceSessionView(
+	readOwnedClientInstanceSessionView(
 		context.Context,
-		model.Owner,
-	) (deviceplacement.ClientInstanceSessionViewObservation, error)
+		sessionOwner,
+	) (placementclient.ClientInstanceSessionViewObservation, error)
 }
 
 type clientInstanceSessionViewCandidateConfig struct {
@@ -42,7 +41,7 @@ func newClientInstanceSessionViewCandidateRoutes(config *clientInstanceSessionVi
 		return http.HandlerFunc(serveDisabledClientInstanceSessionViewCandidate)
 	}
 	return authn.RequireScopes(
-		http.HandlerFunc(clientInstanceSessionViewCandidateHandler{source: config.Source}.ServeHTTP),
+		http.HandlerFunc(clientInstanceSessionViewCandidateHandler{source: config.Source}.serveHTTP),
 		clientInstanceSessionViewCandidateScope,
 	)
 }
@@ -55,7 +54,7 @@ type clientInstanceSessionViewCandidateHandler struct {
 	source clientInstanceSessionViewReadSource
 }
 
-func (handler clientInstanceSessionViewCandidateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler clientInstanceSessionViewCandidateHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.EscapedPath() != clientInstanceSessionViewCandidatePath {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
 		return
@@ -73,7 +72,7 @@ func (handler clientInstanceSessionViewCandidateHandler) ServeHTTP(w http.Respon
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "client-instance session view query is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -82,7 +81,7 @@ func (handler clientInstanceSessionViewCandidateHandler) ServeHTTP(w http.Respon
 		writeConversationBackendUnavailable(w, r)
 		return
 	}
-	view, err := handler.source.ReadOwnedClientInstanceSessionView(r.Context(), owner)
+	view, err := handler.source.readOwnedClientInstanceSessionView(r.Context(), owner)
 	if err != nil {
 		writeConversationBackendError(w, r, err)
 		return
@@ -100,10 +99,10 @@ func (handler clientInstanceSessionViewCandidateHandler) ServeHTTP(w http.Respon
 }
 
 func validClientInstanceSessionViewCandidate(
-	value deviceplacement.ClientInstanceSessionViewObservation,
-	owner model.Owner,
+	value placementclient.ClientInstanceSessionViewObservation,
+	owner sessionOwner,
 ) bool {
-	return value.Owner == (deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) &&
+	return value.Owner == (owner.placementOwner()) &&
 		value.Validate() == nil
 }
 
@@ -111,18 +110,18 @@ func validClientInstanceSessionViewCandidate(
 // accepts an injected observation and does not discover or persist clients.
 // It is useful for small integration tests without creating a second authority.
 type staticClientInstanceSessionViewSource struct {
-	value deviceplacement.ClientInstanceSessionViewObservation
+	value placementclient.ClientInstanceSessionViewObservation
 }
 
-func (source staticClientInstanceSessionViewSource) ReadOwnedClientInstanceSessionView(
+func (source staticClientInstanceSessionViewSource) readOwnedClientInstanceSessionView(
 	ctx context.Context,
-	_ model.Owner,
-) (deviceplacement.ClientInstanceSessionViewObservation, error) {
+	_ sessionOwner,
+) (placementclient.ClientInstanceSessionViewObservation, error) {
 	if ctx == nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, fmt.Errorf("client-instance session view source requires a context")
+		return placementclient.ClientInstanceSessionViewObservation{}, fmt.Errorf("client-instance session view source requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, err
+		return placementclient.ClientInstanceSessionViewObservation{}, err
 	}
 	return source.value, nil
 }

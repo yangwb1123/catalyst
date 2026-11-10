@@ -4,12 +4,11 @@ package appserver
 
 import (
 	"encoding/json"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 // TestSnaplinkAuthenticatedRuntimeClientInstanceChangesStreamCLIE2EWhenConfigured
@@ -22,7 +21,7 @@ func TestSnaplinkAuthenticatedRuntimeClientInstanceChangesStreamCLIE2EWhenConfig
 	}
 	executable := configuredRuntimeExecutable(t, "FORGE_RUNTIME_BIN", "Runtime CLI instance-filtered changes E2E")
 	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	sessionView, resourceView := runtimeClientInstanceChangesViews(t, owner)
 	backend := runtimeClientInstanceChangesBackend("instance-stream-visible", "instance-stream-hidden")
 	harness := newRuntimeClientInstanceChangesHarness(t, authenticator, sessionView, resourceView, backend)

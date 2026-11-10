@@ -3,15 +3,14 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	"forgeos/forge-core/internal/statefs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/statefs"
 )
 
 func TestLifecycleHeartbeatCandidateDefaultsClosedAndProductionRemainsUnregistered(t *testing.T) {
@@ -104,11 +103,11 @@ func assertLifecycleHeartbeatPublishedResponse(t *testing.T, identity *conversat
 		t.Fatalf("decode heartbeat response: %v", err)
 	}
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	if published.SchemaVersion != deviceinventory.EnrollmentHeartbeatLifecycleSchemaVersion ||
+	if published.SchemaVersion != inventorylifecycle.EnrollmentHeartbeatLifecycleSchemaVersion ||
 		published.Owner != owner || published.DeviceID != "device-a" || published.Revision != 1 ||
 		published.Heartbeat.Revision != 1 || published.Inventory.Revision != 1 ||
 		published.Projection.Status != "online" || !published.PreviewOnly ||
-		!published.CandidatePublished || published.Authority != (deviceinventory.LifecycleAuthority{}) {
+		!published.CandidatePublished || published.Authority != (inventorylifecycle.LifecycleAuthority{}) {
 		t.Fatalf("unexpected heartbeat response=%#v", published)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {

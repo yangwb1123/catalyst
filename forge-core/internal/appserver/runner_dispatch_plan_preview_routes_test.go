@@ -2,11 +2,11 @@ package appserver
 
 import (
 	"encoding/json"
+	placementdispatchplan "forgeos/forge-core/internal/deviceplacement/dispatchplan"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestRunnerDispatchPlanPreviewCandidateBindsOwnerAndPath(t *testing.T) {
@@ -18,7 +18,7 @@ func TestRunnerDispatchPlanPreviewCandidateBindsOwnerAndPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	preflight := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-1", "run-1")
 	body, err := json.Marshal(preflight.DispatchPlan)
 	if err != nil {
@@ -30,7 +30,7 @@ func TestRunnerDispatchPlanPreviewCandidateBindsOwnerAndPath(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("dispatch-plan preview status=%d body=%q", response.Code, response.Body.String())
 	}
-	var observation deviceplacement.RunnerDispatchPlanPreviewObservation
+	var observation placementdispatchplan.RunnerDispatchPlanPreviewObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatalf("decode dispatch-plan preview: %v body=%q", err, response.Body.String())
 	}
@@ -39,7 +39,7 @@ func TestRunnerDispatchPlanPreviewCandidateBindsOwnerAndPath(t *testing.T) {
 	}
 	if observation.Owner != owner || observation.ConversationID != "conversation-1" ||
 		observation.RunID != "run-1" || observation.SelectedTargetID != nil ||
-		observation.Authority != (deviceplacement.RunnerDispatchPlanPreviewAuthority{}) {
+		observation.Authority != (placementdispatchplan.RunnerDispatchPlanPreviewAuthority{}) {
 		t.Fatalf("dispatch-plan preview observation=%#v", observation)
 	}
 	assertContractHeaders(t, response.Header(), response.Body.Len(), "")
@@ -82,7 +82,7 @@ func assertRunnerDispatchPlanPreviewBindings(
 func TestRunnerDispatchPlanPreviewCandidateRejectsAmbiguousBodiesAndProductionStaysClosed(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	candidate := authenticator.Handler(newAuthenticatedSessionRoutesWithObservationCandidates(nil, nil))
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	preflight := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-1", "run-1")
 	body, err := json.Marshal(preflight.DispatchPlan)
 	if err != nil {

@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"forgeos/forge-core/internal/devicefabricgate"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
 	"forgeos/forge-core/internal/executionprofile"
 	"forgeos/forge-core/internal/runtimebridge"
-	intentmodel "forgeos/forge-core/internal/runtimebridge/intentmodel"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	"forgeos/forge-core/internal/runtimebridge/intentmodel"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"io"
 	"net/http"
 	"os"
@@ -137,7 +137,7 @@ func seedAcceptedSessionReceiptRun(t *testing.T, runtimeExecutable, runtimeState
 func acceptedSessionReceiptServerConfig(t *testing.T, owner deviceidentity.Owner, stateDir, runtimeExecutable, runtimeStateDir, issuer string, ssoClient *http.Client, executionProfiles []executionprofile.Binding) Config {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-session-receipt-e2e", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	activation := acceptedInventoryActivation()
 	activation.Mode = devicefabricgate.ModeExecute
 	activation.P4 = devicefabricgate.Decision{
@@ -224,7 +224,7 @@ func assertAcceptedSessionReceiptClients(t *testing.T, ready Ready, token string
 	if status != http.StatusOK {
 		t.Fatalf("session Runner receipt status=%d body=%q", status, responseBody)
 	}
-	var observation deviceplacement.SessionRunnerReceiptObservation
+	var observation placementreceipts.SessionRunnerReceiptObservation
 	if err := json.Unmarshal(responseBody, &observation); err != nil {
 		t.Fatalf("decode session Runner receipt: %v body=%q", err, responseBody)
 	}
@@ -274,7 +274,7 @@ func readAcceptedSessionReceiptHistory(t *testing.T, postPath func(string, []byt
 	if historyStatus != http.StatusOK {
 		t.Fatalf("session Runner reconciliation history status=%d body=%q", historyStatus, canonicalHistoryBody)
 	}
-	var canonicalHistory deviceplacement.SessionRunnerReceiptHistoryObservation
+	var canonicalHistory placementreceipts.SessionRunnerReceiptHistoryObservation
 	if err := json.Unmarshal(canonicalHistoryBody, &canonicalHistory); err != nil {
 		t.Fatalf("decode session Runner reconciliation history: %v body=%q", err, canonicalHistoryBody)
 	}
@@ -288,7 +288,7 @@ func readAcceptedSessionReceiptHistory(t *testing.T, postPath func(string, []byt
 	if reconciliationStatus != http.StatusOK {
 		t.Fatalf("session Runner reconciliation projection status=%d body=%q", reconciliationStatus, projectionBody)
 	}
-	var projection deviceplacement.SessionRunnerReconciliationProjection
+	var projection placementreceipts.SessionRunnerReconciliationProjection
 	if err := json.Unmarshal(projectionBody, &projection); err != nil {
 		t.Fatalf("decode session Runner reconciliation projection: %v body=%q", err, projectionBody)
 	}

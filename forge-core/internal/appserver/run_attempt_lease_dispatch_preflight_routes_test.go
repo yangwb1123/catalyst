@@ -2,11 +2,13 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementdispatchplan "forgeos/forge-core/internal/deviceplacement/dispatchplan"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
 	"net/http"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestRunAttemptLeaseDispatchPreflightCandidateBindsOwnerAndPath(t *testing.T) {
@@ -18,7 +20,7 @@ func TestRunAttemptLeaseDispatchPreflightCandidateBindsOwnerAndPath(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	request := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-1", "run-1")
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -33,7 +35,7 @@ func TestRunAttemptLeaseDispatchPreflightCandidateBindsOwnerAndPath(t *testing.T
 	if !strings.Contains(response.Body.String(), `"rejection_reasons":[]`) {
 		t.Fatalf("preflight must encode an empty rejection list as an array: body=%q", response.Body.String())
 	}
-	var observation deviceplacement.RunAttemptLeaseDispatchPreflightObservation
+	var observation placementdispatchplan.RunAttemptLeaseDispatchPreflightObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatalf("decode preflight: %v body=%q", err, response.Body.String())
 	}
@@ -42,7 +44,7 @@ func TestRunAttemptLeaseDispatchPreflightCandidateBindsOwnerAndPath(t *testing.T
 	}
 	if observation.Owner != owner || observation.ConversationID != "conversation-1" ||
 		observation.RunID != "run-1" || !observation.DeclarativePreflightReady ||
-		observation.SelectedTargetID != nil || observation.Authority != (deviceplacement.RunAttemptLeaseDispatchPreflightAuthority{}) {
+		observation.SelectedTargetID != nil || observation.Authority != (placementdispatchplan.RunAttemptLeaseDispatchPreflightAuthority{}) {
 		t.Fatalf("preflight observation=%#v", observation)
 	}
 	assertContractHeaders(t, response.Header(), response.Body.Len(), "")
@@ -87,7 +89,7 @@ func assertRunAttemptPreflightBindingRejections(t *testing.T, routes http.Handle
 func TestRunAttemptLeaseDispatchPreflightCandidateRejectsAmbiguousBodiesAndProductionStaysClosed(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	candidate := authenticator.Handler(newAuthenticatedSessionRoutesWithObservationCandidates(nil, nil))
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	request := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-1", "run-1")
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -122,10 +124,10 @@ func TestRunAttemptLeaseDispatchPreflightCandidateRejectsAmbiguousBodiesAndProdu
 }
 
 func runAttemptLeaseDispatchPreflightRequest(
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	conversationID string,
 	runID string,
-) deviceplacement.RunAttemptLeaseDispatchPreflightRequest {
+) placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest {
 	commandSHA := strings.Repeat("a", 64)
 	placement := deviceplacement.Request{
 		SchemaVersion: deviceplacement.RequestSchemaVersion, EvaluatedAtMS: 1_800_000_000_000,
@@ -141,19 +143,19 @@ func runAttemptLeaseDispatchPreflightRequest(
 			preflightDevice(owner, "runner-2"),
 		},
 	}
-	intent := deviceplacement.RunnerExecutionIntentObservation{
-		SchemaVersion:  deviceplacement.RunnerExecutionIntentSchemaVersion,
-		EvaluationMode: deviceplacement.RunnerExecutionIntentEvaluationMode,
+	intent := placementrunner.RunnerExecutionIntentObservation{
+		SchemaVersion:  placementrunner.RunnerExecutionIntentSchemaVersion,
+		EvaluationMode: placementrunner.RunnerExecutionIntentEvaluationMode,
 		Owner:          owner, ConversationID: conversationID, PromptID: "prompt-1", RunID: runID,
 		AttemptID: "attempt-1", CommandID: "command-1", TargetID: "runner-1",
 		CommandSHA256: commandSHA, IdempotencyKey: runID + ":attempt-1:command-1",
 		PromptRunBindingValid: true, RunnerCommandBindingValid: true, PreviewOnly: true,
 	}
-	return deviceplacement.RunAttemptLeaseDispatchPreflightRequest{
+	return placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest{
 		Owner: owner, ConversationID: conversationID, RunID: runID, RunStatus: "nonterminal",
-		DispatchPlan: deviceplacement.RunnerDispatchPlanPreviewRequest{
+		DispatchPlan: placementdispatchplan.RunnerDispatchPlanPreviewRequest{
 			AttemptState: "accepted", Placement: placement, Intent: intent,
-			Lease: deviceplacement.RunnerTerminalLeaseGrant{
+			Lease: placementrunner.RunnerTerminalLeaseGrant{
 				V: 1, AttemptID: "attempt-1", TargetID: "runner-1", Epoch: 1,
 				FencingToken: "fence-1", IssuedAtMS: 1_799_999_999_000, ExpiresAtMS: 1_800_000_005_000,
 			},
@@ -161,7 +163,7 @@ func runAttemptLeaseDispatchPreflightRequest(
 	}
 }
 
-func preflightDevice(owner deviceplacement.Owner, id string) deviceplacement.Device {
+func preflightDevice(owner placementowner.Owner, id string) deviceplacement.Device {
 	return deviceplacement.Device{
 		DeviceID: id, Owner: owner, ApprovalState: "approved", CordonState: "clear", Liveness: "online",
 		SnapshotObservedAtMS: 1_799_999_999_000, LeaseExpiresAtMS: 1_800_000_060_000,

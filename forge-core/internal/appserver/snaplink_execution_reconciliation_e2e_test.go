@@ -5,6 +5,14 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/executionlease"
+	"forgeos/forge-core/internal/executionreconcile"
+	"forgeos/forge-core/internal/runtimebridge"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"net/http"
 	"os"
 	"os/exec"
@@ -12,15 +20,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
-	"forgeos/forge-core/internal/executionreconcile"
-	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // TestRunAcceptedExecuteExecutionReconciliationAcrossClients crosses the
@@ -154,7 +153,7 @@ func acceptedExecutionReconciliationConfig(
 ) Config {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-reconciliation-e2e", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	activation := acceptedInventoryActivation()
 	activation.Mode = devicefabricgate.ModeExecute
 	activation.P4 = devicefabricgate.Decision{
@@ -184,7 +183,7 @@ func acceptedExecutionReconciliationConfig(
 }
 
 func assertAcceptedExecutionReconciliationResponse(
-	t *testing.T, status int, responseBody []byte, input executionreconcile.Input, owner deviceplacement.Owner,
+	t *testing.T, status int, responseBody []byte, input executionreconcile.Input, owner placementowner.Owner,
 ) {
 	t.Helper()
 	if status != http.StatusOK {
@@ -207,7 +206,7 @@ func executionReconciliationPathIDsURL(conversationID, runID string) string {
 }
 
 func acceptedExecutionReconciliationInput(
-	t *testing.T, owner deviceplacement.Owner, conversationID, runID string,
+	t *testing.T, owner placementowner.Owner, conversationID, runID string,
 ) executionreconcile.Input {
 	t.Helper()
 	lease, err := executionlease.Issue(
@@ -232,7 +231,7 @@ func acceptedExecutionReconciliationInput(
 
 func assertExecutionReconciliationE2E(
 	t *testing.T, observation executionreconcile.Observation,
-	input executionreconcile.Input, owner deviceplacement.Owner,
+	input executionreconcile.Input, owner placementowner.Owner,
 ) {
 	t.Helper()
 	if err := observation.Validate(); err != nil || observation.Owner != owner ||
@@ -249,7 +248,7 @@ func assertExecutionReconciliationE2E(
 
 func runForgeRuntimeExecutionReconciliationRemoteCLI(
 	t *testing.T, executable, apiURL, accessToken string, body []byte,
-	input executionreconcile.Input, owner deviceplacement.Owner,
+	input executionreconcile.Input, owner placementowner.Owner,
 ) {
 	t.Helper()
 	inputPath := filepath.Join(t.TempDir(), "execution-reconciliation-request.json")
@@ -311,7 +310,7 @@ func runForgeRuntimeExecutionReconciliationRemoteTUI(
 }
 
 func runForgeConsoleExecutionReconciliationE2EWithToken(
-	t *testing.T, apiURL, token string, input executionreconcile.Input, owner deviceplacement.Owner,
+	t *testing.T, apiURL, token string, input executionreconcile.Input, owner placementowner.Owner,
 ) {
 	t.Helper()
 	consoleRoot := forgeConsoleE2ERoot(t)

@@ -11,6 +11,8 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,9 +21,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceRunnerExecutionIntentTUIConvergenceE2EWhenConfigured(t *testing.T) {
@@ -43,7 +42,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerExecutionIntentTUIConvergenceE
 
 	issuer, _, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	sessionSource, resourceSource, inventorySource := newRunnerTUIProjectionSources(t, owner)

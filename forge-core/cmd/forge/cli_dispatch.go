@@ -3,12 +3,8 @@ package main
 import (
 	"flag"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-
 	"forgeos/forge-core/internal/capabilityregistry"
-	"forgeos/forge-core/internal/deviceplacement"
+	placementcommand "forgeos/forge-core/internal/deviceplacement/command"
 	"forgeos/forge-core/internal/gate"
 	"forgeos/forge-core/internal/goimpactprescan"
 	"forgeos/forge-core/internal/graphdispatch"
@@ -25,6 +21,9 @@ import (
 	"forgeos/forge-core/internal/projectsnapshot"
 	"forgeos/forge-core/internal/scheduledterminal"
 	"forgeos/forge-core/internal/sessionworktree"
+	"os"
+	"os/exec"
+	"path/filepath"
 )
 
 // subcommands keeps run's body a short lookup under the function-line budget.
@@ -57,7 +56,7 @@ var subcommands = map[string]func([]string) int{
 	},
 	"capability-registry": func(rest []string) int { return capabilityregistry.Command(rest, os.Stdin, os.Stdout, os.Stderr) },
 	"device-placement": func(rest []string) int {
-		return deviceplacement.Command(rest, os.Stdin, os.Stdout, os.Stderr)
+		return placementcommand.Command(rest, os.Stdin, os.Stdout, os.Stderr)
 	},
 	"graph-plan":          func(rest []string) int { return graphplan.Command(rest, os.Stdin, os.Stdout, os.Stderr) },
 	"go-impact-prescan":   func(rest []string) int { return goimpactprescan.Command(rest, os.Stdin, os.Stdout, os.Stderr) },

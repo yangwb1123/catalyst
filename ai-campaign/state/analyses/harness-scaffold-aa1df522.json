@@ -1,0 +1,62 @@
+[
+  {
+    "title": "Make initialization no-clobber and recoverable",
+    "problem": "Init preflights destinations but subsequently opens them non-exclusively and writes ownership state last. Verified temporary fixtures showed a late-created README overwritten without --force, and a late I/O failure leaving copied governance without its ownership ledger.",
+    "value": 9,
+    "risk_reduction": 9,
+    "effort": 6,
+    "confidence": 10,
+    "evidence": [
+      "harness/scaffold/forge-init.mjs:366",
+      "harness/scaffold/forge-init.mjs:407",
+      "harness/scaffold/forge-init.mjs:433",
+      "harness/scaffold/scaffold-fs.mjs:192",
+      "harness/scaffold/upgrade-classification.mjs:59"
+    ],
+    "acceptance": [
+      "A deterministic concurrent-create test preserves README.md bytes and refuses initialization without --force.",
+      "Injected late failures and SIGKILL leave either a complete scaffold with matching ownership state or a safely recoverable installation.",
+      "node --test harness/scaffold/test_forge-init.mjs harness/scaffold/test_scaffold_security.mjs passes."
+    ]
+  },
+  {
+    "title": "Bound upgrade descriptor usage for full-template updates",
+    "problem": "Upgrade retains prior-file, staging-file and directory descriptors across the complete transaction. Verified full-projection fixtures with 896 changed files failed under ulimit -n 1024, both with and without backups; cleanup also encountered EMFILE.",
+    "value": 9,
+    "risk_reduction": 8,
+    "effort": 7,
+    "confidence": 10,
+    "evidence": [
+      "harness/scaffold/upgrade-added-reservations.mjs:66",
+      "harness/scaffold/upgrade-added-reservations.mjs:384",
+      "harness/scaffold/upgrade-transaction-journal.mjs:77",
+      "harness/scaffold/transaction/upgrade-stage-claim.mjs:createTransactionClaim",
+      "harness/scaffold/upgrade-path-boundary.mjs:178"
+    ],
+    "acceptance": [
+      "A full-current-projection upgrade completes under ulimit -n 1024 with backups enabled and disabled; repeating it reports no drift.",
+      "Injected descriptor exhaustion preserves governed bytes and ownership state, with successful cleanup or restart recovery.",
+      "Existing transaction-authority, recovery and target-binding tests pass without weakening inode checks."
+    ]
+  },
+  {
+    "title": "Validate init configuration and safely serialize project identity",
+    "problem": "Argument parsing checks presence but not mode/lifecycle validity, while YAML rendering interpolates raw strings. Verified probes showed name 'true' becoming a boolean, 'Acme: API' producing invalid YAML, and a newline-bearing mode injecting another key. The Go init interface forwards these values unchanged.",
+    "value": 8,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/scaffold/forge-init.mjs:153",
+      "harness/scaffold/forge-init.mjs:332",
+      "harness/scaffold/forge-init.mjs:433",
+      "forge-core/cmd/forge/cli_dispatch.go:167",
+      ".agent/policies/modes.yml:37"
+    ],
+    "acceptance": [
+      "Node CLI and direct scaffold API reject unknown mode/lifecycle values and control-character injection before writing anything.",
+      "Accepted names including 'true', 'null' and 'Acme: API' round-trip through YAML as exact strings without additional keys.",
+      "Go forge init enforces equivalent validation, and a valid default scaffold still passes node harness/acceptance.mjs."
+    ]
+  }
+]

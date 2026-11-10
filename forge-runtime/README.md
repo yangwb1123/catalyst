@@ -1,5 +1,29 @@
 # forge-runtime
 
+Execute one local admitted intent with
+`-C PATH run execute-intent INTENT_ID --owner OWNER_FILE --profile PROFILE_FILE`.
+It prepares the unique Run under the Hub execution guard and checks the original
+consent before each model/tool call. Only an untouched two-event seed can start;
+advanced or uncertain Runs require explicit recovery. Terminal retries return
+metadata without calling a provider. The checks are cooperative call-boundary
+checks, with a check-to-dispatch race; they do not interrupt in-flight effects.
+
+Inspect the canonical profile pin using `run intent-profile PROFILE_FILE`.
+Separate effect-free preparation remains available through
+`-C PATH run prepare-intent INTENT_ID --owner OWNER_FILE --profile PROFILE_FILE`.
+Ordinary `run resume`, `run restart`, and `run branch` remain independent local
+operator actions. Execution output is metadata-only, including with `--json`;
+use `run show` or `run explain` explicitly to inspect the Run.
+See [Local intent preparation and execution](../docs/design/local-intent-run-v1.md)
+for consent failures, idempotent writeback, and recovery boundaries. These are
+synchronous local commands; there is no automatic queue worker or new HTTP route.
+
+Use `-C PATH run list-intents --owner OWNER_FILE` or `run show-intent INTENT_ID`
+with the same Project and owner options to inspect local queue metadata.
+`-C PATH run cancel-intent INTENT_ID --owner OWNER_FILE` cancels unprepared work
+or a prepared Run before its first turn, with durable replay and execution-lock
+protection. SQLite v36 keeps cancellation separate from the admission receipt.
+
 First-party Rust Dev Agent Runtime and local Conversation Hub.
 
 For a standalone Linux binary, see [Build and use a developer preview](PREVIEW.md).

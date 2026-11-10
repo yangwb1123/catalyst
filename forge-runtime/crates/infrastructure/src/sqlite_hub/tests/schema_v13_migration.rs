@@ -362,6 +362,7 @@ fn old_schema(snapshot: &[SchemaRow]) -> Vec<SchemaRow> {
                 && !super::V32_OWNER_CURSOR_OBJECTS.contains(&name.as_str())
                 && !super::V33_PROJECT_CONSENT_OBJECTS.contains(&name.as_str())
                 && !super::V34_PENDING_RUN_INTENT_OBJECTS.contains(&name.as_str())
+                && !super::V36_LOCAL_INTENT_CANCELLATION_OBJECTS.contains(&name.as_str())
                 && !matches!(
                     name.as_str(),
                     "governance_record_append_batches"

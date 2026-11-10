@@ -1,6 +1,36 @@
 # Package-boundary split plan (architecture debt)
 
-Status: **proposed** — no production code changes are made by this document.
+Status: **implemented** — source moves and targeted validation are complete;
+the full repository acceptance result is reported separately.
+
+Progress (2026-11-05): the remaining six measured violations are resolved without
+changing architecture thresholds or detector rules. See
+[ADR-0118](../../adr/ADR-0118-capability-owned-package-boundaries.md) for ownership,
+compatibility, and reviewed-boundary decisions.
+
+| measured boundary | before | after |
+|---|---:|---:|
+| `appserver` public exports | 59 | 22 |
+| `deviceinventory` public exports | 136 in one package | 9 capability packages, maximum 22 |
+| `deviceplacement` public exports | 245 in one package | 16 capability packages, maximum 26 |
+| CLI `interfaces/src` production files | 145 | 51 |
+| `runtimebridge/model` production importers | 52 | 27 |
+| Runtime domain production importers | 68 | 26; extracted Device 22 and Runner 29 |
+
+The unchanged architecture detector passes all eight checks. Contract-test
+selectors now follow the actual owning packages, including corrected fixture
+environment names and a previously misspelled preflight selector. Activating the
+previously skipped local Runner preview fixture exposed one validator defect:
+nested intent authority/binding drift was not fully checked. That invalid input
+is now rejected through the existing session-receipt validator; valid wire bytes
+and preview execution behavior are preserved. The placement invalid-request
+sentinel has one owner so cross-package error identity remains stable.
+
+Acceptance follow-up also identified an existing concurrent Hub-open race: a
+pre-lock version could become stale before target-schema validation. Expected
+contract caches now warm independently of the target; version and catalog are
+validated together under the existing transaction. Deterministic two-connection
+regressions preserve corruption rejection and demonstrate the old false failure.
 
 Progress (2026-10-23): §3.1 `deviceidentity` done (`82f9d36`, 36 -> 27 + 9); the
 pattern in §2 already landed for `executionlease` (`2344481`), `devicecredential`
@@ -11,8 +41,8 @@ Owner: architecture. Related: `.arch/rules.yaml` (`package`, `fanin`), `harness/
 
 ## 1. Why
 
-`forge accept` is green on 9 criteria; the only failing criterion is `architecture`. Its remaining
-violations are package boundaries, not file/function shape:
+The original debt snapshot below records package boundaries rather than
+file/function shape. The progress table above records the implemented result:
 
 ```
 package (5):  deviceplacement 245 exports · deviceinventory 136 · appserver 59 · deviceidentity 36
@@ -55,6 +85,15 @@ A previous attempt cascaded because it also tried to rewrite `Owner` field names
 qualify **type positions only** (struct field types, parameter/return types), never field names.
 
 ### 3.2 `appserver` 59 → ≤30
+
+Implemented through a narrower API boundary: methods used only by private source
+interfaces and methods already wrapped in `http.HandlerFunc` are private. Methods
+required by actual external interfaces remain exported. The authenticated HTTP
+owner is now an app-server value, converted explicitly at bridge/placement DTO
+boundaries. This resolves the measured surface without moving the server's
+shared authentication, transport validation, or activation assembly into multiple
+route packages. The route-group decomposition below remains a future option if
+the assembly again exceeds its budgets.
 
 Measured export groups (by file prefix): device 22, client 6, config 5, runner 5, scheduler 4,
 lifecycle 3, limits 3, run 3, execution 2, instance 2, routes 2, conversations 1.
@@ -109,6 +148,17 @@ Two options; **A is preferred**, B is the documented fallback if A exceeds its t
   and a revisit trigger. This must be an explicit, reviewed decision; it is not a silent raise.
 
 ### 3.6 fan-in
+
+Implemented: `runtimebridge/model` no longer owns the private identity value used
+throughout device/Runner HTTP routes; exact conversions live at the transport
+boundary, reducing its importers to 27 without a forwarding alias. Rust's Device
+and pure Runner protocol definitions moved to `crates/device/domain` and
+`crates/runner/domain`. Their dedicated consumers import the actual owner;
+compatibility re-exports in the original domain preserve the same Rust type
+identity. Protected Attempt/lifecycle/fabric definitions stay in the original
+domain and retain exact-source and adversarial boundary checks.
+
+The original alternatives were:
 
 - `runtimebridge/model` 52 → split into `model/{hub,run,intent,changes}` sub-packages with one
   compatibility façade only if a caller truly needs the union. Measure importers per symbol first.

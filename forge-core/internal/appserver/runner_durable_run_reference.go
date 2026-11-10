@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
@@ -16,7 +15,7 @@ import (
 func verifyOwnedRunReference(
 	ctx context.Context,
 	backend conversationBackend,
-	owner model.Owner,
+	owner sessionOwner,
 	conversationID string,
 	runID string,
 ) error {
@@ -25,7 +24,7 @@ func verifyOwnedRunReference(
 	}
 	var before *runmodel.OwnedRunPageCursor
 	for pageIndex := 0; pageIndex < runnerExecutionIntentReferenceMaxPages; pageIndex++ {
-		page, err := backend.OwnedConversationRuns(ctx, owner, conversationID, before, runnerExecutionIntentRunPageLimit)
+		page, err := backend.OwnedConversationRuns(ctx, owner.bridgeOwner(), conversationID, before, runnerExecutionIntentRunPageLimit)
 		if err != nil {
 			return err
 		}

@@ -1,0 +1,42 @@
+[
+  {
+    "title": "Make standalone validation genuinely read-only",
+    "problem": "Verified in an isolated repository copy: the detector's plain Python invocation succeeds but creates 12 __pycache__ files. The CLI does not disable bytecode before local imports. Its read-only test calls an already-imported main() and compares only temporary input-directory filenames, missing these writes. Proposed: suppress bytecode before imports and test actual subprocess filesystem effects.",
+    "value": 8,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/artifact_evidence_adapter_check.py:6",
+      ".agent/engineering/detectors.yml:500",
+      "harness/test_artifact_evidence_adapter_check.py:349",
+      "harness/check.py:30",
+      "docs/adr/0048-artifact-provenance-evidence-adapter-v1.md"
+    ],
+    "acceptance": [
+      "Fresh subprocess tests invoke both CLI modes without -B or PYTHONDONTWRITEBYTECODE and create no __pycache__ files.",
+      "Recursive before/after snapshots show no created, modified, or deleted repository/database files on valid and invalid inputs.",
+      "python3 -B -m unittest harness.test_artifact_evidence_adapter_check passes; existing golden bytes, digests, and success text remain unchanged."
+    ]
+  },
+  {
+    "title": "Reject blocking special files at the input boundary",
+    "problem": "Verified: supplying a FIFO without a writer as request.json leaves the standalone checker blocked until an external timeout. The shared reader performs a blocking open before checking size and never verifies regular-file type; golden loading uses it too. Byte limits therefore do not prevent this hang. Proposed: use nonblocking opening and descriptor-level regular-file validation for adapter input files.",
+    "value": 7,
+    "risk_reduction": 7,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/governance_contract/codec.py:19",
+      "harness/artifact_evidence_adapter_check.py:56",
+      "harness/artifact_evidence_adapter/fixture.py:_validate_golden_fixture",
+      "harness/test_artifact_evidence_adapter_check.py:369",
+      "harness/planning_capability_ownership_projection/check.py"
+    ],
+    "acceptance": [
+      "On supported Unix hosts, FIFO request, evidence, and golden-fixture inputs fail within one second without success output or tracebacks.",
+      "Tests cover FIFOs without writers, idle writers, and regular-file-to-FIFO replacement; validation checks the opened descriptor before reading.",
+      "Regular golden inputs still pass, and inputs exceeding 131072 bytes remain rejected."
+    ]
+  }
+]

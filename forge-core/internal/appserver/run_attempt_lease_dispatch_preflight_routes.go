@@ -1,13 +1,11 @@
 package appserver
 
 import (
+	"forgeos/forge-core/internal/authn"
+	placementdispatchplan "forgeos/forge-core/internal/deviceplacement/dispatchplan"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // runAttemptLeaseDispatchPreflightPath is a private, stateless candidate. It
@@ -37,7 +35,7 @@ func serveRunAttemptLeaseDispatchPreflight(w http.ResponseWriter, r *http.Reques
 		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	var request deviceplacement.RunAttemptLeaseDispatchPreflightRequest
+	var request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest
 	body, err := readStrictConversationJSON(w, r, &request)
 	if err != nil {
 		writeConversationRequestError(w, r, err)
@@ -51,7 +49,7 @@ func serveRunAttemptLeaseDispatchPreflight(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	observation, err := deviceplacement.ObserveRunAttemptLeaseDispatchPreflight(request)
+	observation, err := placementdispatchplan.ObserveRunAttemptLeaseDispatchPreflight(request)
 	if err != nil {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Run/Attempt/lease preflight request is invalid")
 		return
@@ -65,44 +63,40 @@ func serveRunAttemptLeaseDispatchPreflight(w http.ResponseWriter, r *http.Reques
 
 func runAttemptLeaseDispatchPreflightBinding(
 	w http.ResponseWriter, r *http.Request,
-	request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest,
 	conversationID, runID string,
-) (model.Owner, bool) {
-	owner, ok := conversationOwner(r)
+) (sessionOwner, bool) {
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
-		return model.Owner{}, false
+		return sessionOwner{}, false
 	}
-	if !samePreflightOwner(request.Owner, owner) || !samePreflightOwner(request.DispatchPlan.Intent.Owner, owner) {
+	if !owner.matchesPlacement(request.Owner) || !owner.matchesPlacement(request.DispatchPlan.Intent.Owner) {
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "Run/Attempt/lease preflight owner must match the authenticated principal")
-		return model.Owner{}, false
+		return sessionOwner{}, false
 	}
 	if request.ConversationID != conversationID || request.RunID != runID ||
 		request.DispatchPlan.Intent.ConversationID != conversationID ||
 		request.DispatchPlan.Intent.RunID != runID {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_binding", "Run/Attempt/lease preflight identities must match the path")
-		return model.Owner{}, false
+		return sessionOwner{}, false
 	}
 	return owner, true
 }
 
 func validRunAttemptLeaseDispatchPreflightObservation(
-	value deviceplacement.RunAttemptLeaseDispatchPreflightObservation,
-	owner model.Owner,
+	value placementdispatchplan.RunAttemptLeaseDispatchPreflightObservation,
+	owner sessionOwner,
 	conversationID string,
 	runID string,
 ) bool {
 	return value.Validate() == nil &&
-		samePreflightOwner(value.Owner, owner) &&
+		owner.matchesPlacement(value.Owner) &&
 		value.ConversationID == conversationID &&
 		value.RunID == runID &&
 		value.SelectedTargetID == nil &&
 		value.PreviewOnly &&
-		value.Authority == (deviceplacement.RunAttemptLeaseDispatchPreflightAuthority{})
-}
-
-func samePreflightOwner(value deviceplacement.Owner, owner model.Owner) bool {
-	return value.Issuer == owner.Issuer && value.Subject == owner.Subject && value.TenantID == owner.TenantID
+		value.Authority == (placementdispatchplan.RunAttemptLeaseDispatchPreflightAuthority{})
 }
 
 func runAttemptLeaseDispatchPreflightPathIDs(path string) (string, string, bool) {

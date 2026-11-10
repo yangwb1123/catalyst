@@ -4,14 +4,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"forgeos/forge-core/internal/authn"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	inventorylifecyclefiles "forgeos/forge-core/internal/deviceinventory/lifecyclefiles"
 	"math"
 	"net/http"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // lifecycleChallengeCandidatePath is an injected, owner-scoped challenge
@@ -41,14 +40,14 @@ type lifecycleChallengeCandidateRequest struct {
 }
 
 type lifecycleChallengeCandidateResponse struct {
-	SchemaVersion      string                             `json:"schema_version"`
-	Owner              deviceidentity.Owner               `json:"owner"`
-	DeviceID           string                             `json:"device_id"`
-	Revision           uint64                             `json:"revision"`
-	Challenge          deviceidentity.Challenge           `json:"challenge"`
-	PreviewOnly        bool                               `json:"preview_only"`
-	CandidatePublished bool                               `json:"candidate_published"`
-	Authority          deviceinventory.LifecycleAuthority `json:"authority"`
+	SchemaVersion      string                                `json:"schema_version"`
+	Owner              deviceidentity.Owner                  `json:"owner"`
+	DeviceID           string                                `json:"device_id"`
+	Revision           uint64                                `json:"revision"`
+	Challenge          deviceidentity.Challenge              `json:"challenge"`
+	PreviewOnly        bool                                  `json:"preview_only"`
+	CandidatePublished bool                                  `json:"candidate_published"`
+	Authority          inventorylifecycle.LifecycleAuthority `json:"authority"`
 }
 
 var (
@@ -66,7 +65,7 @@ func newLifecycleChallengeCandidateRoutes(config *lifecycleRegistryCandidateConf
 	handler := lifecycleChallengeCandidateHandler{
 		store: config.Store, clock: config.Heartbeat.Now, random: config.Challenge.Random,
 	}
-	return authn.RequireScopes(http.HandlerFunc(handler.ServeHTTP), lifecycleChallengeCandidateScope)
+	return authn.RequireScopes(http.HandlerFunc(handler.serveHTTP), lifecycleChallengeCandidateScope)
 }
 
 type lifecycleChallengeCandidateHandler struct {
@@ -75,12 +74,12 @@ type lifecycleChallengeCandidateHandler struct {
 	random func([]byte) error
 }
 
-func (handler lifecycleChallengeCandidateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler lifecycleChallengeCandidateHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	request, ok := decodeLifecycleChallengeCandidateRequest(w, r)
 	if !ok {
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -120,7 +119,7 @@ func (handler lifecycleChallengeCandidateHandler) ServeHTTP(w http.ResponseWrite
 func writeLifecycleChallengeCandidateResponse(
 	w http.ResponseWriter,
 	r *http.Request,
-	owner model.Owner,
+	owner sessionOwner,
 	request lifecycleChallengeCandidateRequest,
 	challenge deviceidentity.Challenge,
 ) {
@@ -128,7 +127,7 @@ func writeLifecycleChallengeCandidateResponse(
 		SchemaVersion: lifecycleChallengeCandidateSchemaVersion,
 		Owner:         deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		DeviceID:      request.DeviceID, Revision: request.ExpectedDeviceRevision, Challenge: challenge,
-		PreviewOnly: true, CandidatePublished: true, Authority: deviceinventory.LifecycleAuthority{},
+		PreviewOnly: true, CandidatePublished: true, Authority: inventorylifecycle.LifecycleAuthority{},
 	})
 }
 
@@ -165,13 +164,13 @@ func decodeLifecycleChallengeCandidateRequest(w http.ResponseWriter, r *http.Req
 func (handler lifecycleChallengeCandidateHandler) readCurrent(
 	w http.ResponseWriter,
 	r *http.Request,
-	owner model.Owner,
+	owner sessionOwner,
 	request lifecycleChallengeCandidateRequest,
-) (deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState, int, bool) {
+) (inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState, int, bool) {
 	snapshot, err := handler.store.ReadSnapshot(r.Context(), owner)
 	if err != nil {
 		writeLifecycleRegistryCandidateReadError(w, r, err)
-		return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, -1, false
+		return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, -1, false
 	}
 	for index, state := range snapshot.States() {
 		if state.Device.DeviceID != request.DeviceID {
@@ -179,18 +178,18 @@ func (handler lifecycleChallengeCandidateHandler) readCurrent(
 		}
 		if state.Revision != request.ExpectedDeviceRevision {
 			writeLifecycleChallengeCandidateError(w, r, errLifecycleChallengeStale)
-			return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, -1, false
+			return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, -1, false
 		}
 		return snapshot, state, index, true
 	}
 	writeLifecycleChallengeCandidateError(w, r, errLifecycleChallengeDeviceMissing)
-	return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, -1, false
+	return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, -1, false
 }
 
 func (handler lifecycleChallengeCandidateHandler) issueChallenge(
 	request lifecycleChallengeCandidateRequest,
 	nowMS uint64,
-	current deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	current inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 ) (deviceidentity.Challenge, error) {
 	if current.Device.ApprovalState != "approved" || current.Device.CredentialState != "active" {
 		return deviceidentity.Challenge{}, errLifecycleChallengeNotReady
@@ -236,9 +235,9 @@ func writeLifecycleChallengeCandidateError(w http.ResponseWriter, r *http.Reques
 		writeConversationError(w, r, http.StatusConflict, "challenge_conflict", "challenge state is stale or still active")
 	case errors.Is(err, errLifecycleChallengeNotReady):
 		writeConversationError(w, r, http.StatusForbidden, "device_identity_rejected", "device is not approved for a challenge")
-	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryFileCASConflict):
+	case errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryFileCASConflict):
 		writeConversationError(w, r, http.StatusConflict, "challenge_conflict", "lifecycle registry changed; retry with a fresh revision")
-	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryFileCASWrite):
+	case errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryFileCASWrite):
 		writeConversationBackendUnavailable(w, r)
 	default:
 		writeConversationError(w, r, http.StatusBadGateway, "challenge_candidate_error", "challenge candidate request failed")

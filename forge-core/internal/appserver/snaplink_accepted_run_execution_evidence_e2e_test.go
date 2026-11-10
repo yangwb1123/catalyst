@@ -5,6 +5,15 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/auditprojection"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementevidence "forgeos/forge-core/internal/deviceplacement/evidence"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
+	"forgeos/forge-core/internal/runtimebridge"
+	"forgeos/forge-core/internal/runtimebridge/model"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"io"
 	"net/http"
 	"os"
@@ -13,15 +22,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/auditprojection"
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
-	"forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 // TestRunAcceptedExecuteRunExecutionEvidenceAcrossClients crosses the
@@ -54,7 +54,7 @@ func TestRunAcceptedExecuteRunExecutionEvidenceAcrossClients(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("Run execution evidence status=%d body=%q", status, responseBody)
 	}
-	var evidence deviceplacement.RunExecutionEvidence
+	var evidence placementevidence.RunExecutionEvidence
 	if err := json.Unmarshal(responseBody, &evidence); err != nil {
 		t.Fatalf("decode Run execution evidence: %v body=%q", err, responseBody)
 	}
@@ -156,7 +156,7 @@ func runExecutionEvidenceE2EServerConfig(
 ) Config {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-run-execution-evidence-e2e", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	activation := acceptedInventoryActivation()
 	activation.Mode = devicefabricgate.ModeExecute
 	activation.P4 = devicefabricgate.Decision{
@@ -203,12 +203,12 @@ func startRunExecutionEvidenceE2EServer(t *testing.T, ctx context.Context, cance
 
 func runExecutionEvidenceE2ERequest(
 	t *testing.T, owner deviceidentity.Owner, conversationID, promptID, runID string,
-) ([]byte, auditprojection.RunObserved, deviceplacement.SessionRunnerReceiptObservation) {
+) ([]byte, auditprojection.RunObserved, placementreceipts.SessionRunnerReceiptObservation) {
 	t.Helper()
 	receiptBody := sessionRunnerReceiptObservationPreviewBody(
 		t, owner.Issuer, owner.Subject, owner.TenantID, conversationID, promptID, runID,
 	)
-	var receipt deviceplacement.SessionRunnerReceiptObservation
+	var receipt placementreceipts.SessionRunnerReceiptObservation
 	if err := json.Unmarshal([]byte(receiptBody), &receipt); err != nil {
 		t.Fatal(err)
 	}
@@ -221,8 +221,8 @@ func runExecutionEvidenceE2ERequest(
 		t.Fatal(err)
 	}
 	requestBody, err := json.Marshal(struct {
-		RunObserved            auditprojection.RunObserved                     `json:"run_observed"`
-		SessionReceiptObserved deviceplacement.SessionRunnerReceiptObservation `json:"session_receipt_observed"`
+		RunObserved            auditprojection.RunObserved                       `json:"run_observed"`
+		SessionReceiptObserved placementreceipts.SessionRunnerReceiptObservation `json:"session_receipt_observed"`
 	}{RunObserved: runObserved, SessionReceiptObserved: receipt})
 	if err != nil {
 		t.Fatal(err)
@@ -255,14 +255,14 @@ func runExecutionEvidencePathURL(conversationID, runID string) string {
 	return "/api/v1/conversations/" + conversationID + "/runs/" + runID + "/execution-evidence/preview"
 }
 
-func assertAcceptedRunExecutionEvidenceE2E(t *testing.T, evidence deviceplacement.RunExecutionEvidence, run auditprojection.RunObserved, receipt deviceplacement.SessionRunnerReceiptObservation) {
+func assertAcceptedRunExecutionEvidenceE2E(t *testing.T, evidence placementevidence.RunExecutionEvidence, run auditprojection.RunObserved, receipt placementreceipts.SessionRunnerReceiptObservation) {
 	t.Helper()
-	if evidence.SchemaVersion != deviceplacement.RunExecutionEvidenceSchemaVersion || evidence.ConversationID != run.ConversationID || evidence.RunID != run.RunID || evidence.PromptID != run.PromptID || evidence.OwnerRef != run.OwnerRef || evidence.RunStatus != run.Status || evidence.AttemptID != receipt.ReceiptObservation.AttemptID || evidence.TargetID != receipt.ReceiptObservation.TargetID || evidence.CommandID != receipt.ReceiptObservation.CommandID || evidence.CommandSHA256 != receipt.ReceiptObservation.CommandSHA256 || evidence.DispositionKind != receipt.ReceiptObservation.DispositionKind || evidence.ReceiptObservedAtMS != uint64(receipt.ReceiptObservation.ObservedAtMS) || !evidence.MetadataObserved || evidence.ContentIncluded || evidence.Authority != (deviceplacement.RunExecutionEvidenceAuthority{}) {
+	if evidence.SchemaVersion != placementevidence.RunExecutionEvidenceSchemaVersion || evidence.ConversationID != run.ConversationID || evidence.RunID != run.RunID || evidence.PromptID != run.PromptID || evidence.OwnerRef != run.OwnerRef || evidence.RunStatus != run.Status || evidence.AttemptID != receipt.ReceiptObservation.AttemptID || evidence.TargetID != receipt.ReceiptObservation.TargetID || evidence.CommandID != receipt.ReceiptObservation.CommandID || evidence.CommandSHA256 != receipt.ReceiptObservation.CommandSHA256 || evidence.DispositionKind != receipt.ReceiptObservation.DispositionKind || evidence.ReceiptObservedAtMS != uint64(receipt.ReceiptObservation.ObservedAtMS) || !evidence.MetadataObserved || evidence.ContentIncluded || evidence.Authority != (placementevidence.RunExecutionEvidenceAuthority{}) {
 		t.Fatalf("unexpected Run execution evidence=%#v", evidence)
 	}
 }
 
-func runForgeRuntimeRunExecutionEvidenceRemoteCLI(t *testing.T, executable, apiURL, accessToken string, body []byte, run auditprojection.RunObserved, receipt deviceplacement.SessionRunnerReceiptObservation) {
+func runForgeRuntimeRunExecutionEvidenceRemoteCLI(t *testing.T, executable, apiURL, accessToken string, body []byte, run auditprojection.RunObserved, receipt placementreceipts.SessionRunnerReceiptObservation) {
 	t.Helper()
 	inputPath := filepath.Join(t.TempDir(), "run-execution-evidence-request.json")
 	if err := os.WriteFile(inputPath, body, 0o600); err != nil {
@@ -272,7 +272,7 @@ func runForgeRuntimeRunExecutionEvidenceRemoteCLI(t *testing.T, executable, apiU
 	if err != nil {
 		t.Fatalf("Run execution evidence Runtime CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var evidence deviceplacement.RunExecutionEvidence
+	var evidence placementevidence.RunExecutionEvidence
 	if err := json.Unmarshal([]byte(output), &evidence); err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func runExecutionEvidenceE2EConsole(t *testing.T) (string, string) {
 	return consoleRoot, flutterExecutable
 }
 
-func runForgeConsoleRunExecutionEvidenceE2EWithToken(t *testing.T, apiURL, token string, body []byte, run auditprojection.RunObserved, receipt deviceplacement.SessionRunnerReceiptObservation) {
+func runForgeConsoleRunExecutionEvidenceE2EWithToken(t *testing.T, apiURL, token string, body []byte, run auditprojection.RunObserved, receipt placementreceipts.SessionRunnerReceiptObservation) {
 	t.Helper()
 	consoleRoot, flutterExecutable := runExecutionEvidenceE2EConsole(t)
 	inputJSON, err := json.Marshal(map[string]any{

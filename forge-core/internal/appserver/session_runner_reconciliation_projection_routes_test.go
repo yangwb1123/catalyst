@@ -2,11 +2,10 @@ package appserver
 
 import (
 	"encoding/json"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
 	"net/http"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSessionRunnerReconciliationProjectionPreviewBindsOwnerAndPath(t *testing.T) {
@@ -19,13 +18,13 @@ func TestSessionRunnerReconciliationProjectionPreviewBindsOwnerAndPath(t *testin
 	if response.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%q", response.Code, response.Body.String())
 	}
-	var projection deviceplacement.SessionRunnerReconciliationProjection
+	var projection placementreceipts.SessionRunnerReconciliationProjection
 	if err := json.Unmarshal(response.Body.Bytes(), &projection); err != nil {
 		t.Fatal(err)
 	}
 	if err := projection.Validate(); err != nil || projection.Source.AttemptCount != 2 ||
 		projection.LatestDispositionKind != "uncertain" || projection.AutomaticRetry ||
-		projection.SelectedTargetID != nil || projection.Authority != (deviceplacement.SessionRunnerReceiptHistoryAuthority{}) {
+		projection.SelectedTargetID != nil || projection.Authority != (placementreceipts.SessionRunnerReceiptHistoryAuthority{}) {
 		t.Fatalf("invalid projection: validate=%v value=%#v", err, projection)
 	}
 

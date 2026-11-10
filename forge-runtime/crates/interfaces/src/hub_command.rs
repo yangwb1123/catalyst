@@ -108,6 +108,10 @@ fn execute_run(service: &RunService, command: &RunCommand) -> Result<CliOutput, 
             view: RunLineageView::new(run_id, service.run_lineage(run_id)?),
         })),
         RunCommand::Start { .. }
+        | RunCommand::IntentProfile { .. }
+        | RunCommand::PrepareIntent { .. }
+        | RunCommand::ExecuteIntent { .. }
+        | RunCommand::IntentQueue(_)
         | RunCommand::Resume { .. }
         | RunCommand::Restart { .. }
         | RunCommand::Branch { .. } => {

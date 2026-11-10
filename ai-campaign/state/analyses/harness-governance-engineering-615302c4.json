@@ -1,0 +1,65 @@
+[
+  {
+    "title": "Independently verify portable checkers before executing them",
+    "problem": "Verified in temporary copies: all seven portable package_issues functions returned no issues after check_package.py was replaced with a successful no-op while the pinned manifest remained unchanged. Package integrity currently depends on the code being checked validating itself.",
+    "value": 9,
+    "risk_reduction": 9,
+    "effort": 4,
+    "confidence": 10,
+    "evidence": [
+      "harness/governance_engineering/context_package.py:package_issues",
+      "harness/governance_engineering/evidence_claim_portable.py:package_issues",
+      "harness/governance_engineering/policy_authority_portable.py:package_issues",
+      "harness/governance_engineering/project_source_snapshot.py:package_issues",
+      "skills/evidence-claim-management/references/package-manifest.json"
+    ],
+    "acceptance": [
+      "All seven package integrations reject a no-op checker with an unchanged manifest.",
+      "A checker digest mismatch is reported before any checker subprocess executes.",
+      "Parent-side verification rejects missing, symlinked, or modified checker files.",
+      "Unchanged packages continue passing fresh-scaffold and upgrade verification."
+    ]
+  },
+  {
+    "title": "Replace blocking candidate readers with the existing descriptor-safe reader",
+    "problem": "Verified: the legacy-import, Kernel-operational, and Kernel-decision _read_regular helpers block opening FIFOs before checking file type; isolated probes exceeded one second without returning. Unlike the existing shared reader, these implementations also lack descriptor-bound parent traversal and post-read identity checks.",
+    "value": 8,
+    "risk_reduction": 8,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/governance_engineering/legacy_governance_read_import_candidate.py:_read_regular",
+      "harness/governance_engineering/kernel_operational_reference_candidate.py:_read_regular",
+      "harness/governance_engineering/kernel_decision_reference_candidate.py:_read_regular",
+      "harness/engineering_check_support.py:read_regular_file",
+      "harness/engineering_check_support.py:_read_regular_at"
+    ],
+    "acceptance": [
+      "Each affected integration rejects a FIFO without a writer within two seconds.",
+      "Symlinked parents, hard-linked leaves, and parent or leaf replacement during reading produce issues rather than accepted bytes.",
+      "Oversized inputs are rejected before full allocation.",
+      "Existing regular-file pin and golden-fixture checks remain passing."
+    ]
+  },
+  {
+    "title": "Stream and explicitly bound repository reference inventories",
+    "problem": "Verified implementation behavior: the Decision Capsule reference scan retains every source file's bytes before counting references, sorts complete directory listings, and recursively traverses without aggregate-byte, entry-count, or depth limits. Proposed improvement: streaming reference counts and fail-closed inventory budgets to limit large-tree memory and traversal exhaustion.",
+    "value": 7,
+    "risk_reduction": 7,
+    "effort": 4,
+    "confidence": 9,
+    "evidence": [
+      "harness/governance_engineering/decision_capsule_structural_replay_candidate.py:runtime_reference_issues",
+      "harness/governance_engineering/decision_capsule_structural_replay_candidate.py:_skill_inventory_issues",
+      "harness/engineering_check_support.py:_scan_directory",
+      "harness/engineering_check_support.py:_repository_source_records",
+      "harness/engineering_check_support.py:source_reference_closure_issues"
+    ],
+    "acceptance": [
+      "Synthetic trees exceeding declared aggregate-byte, entry-count, or depth budgets return explicit failures without partial-scan success.",
+      "Reference counting processes files incrementally instead of retaining the complete source corpus.",
+      "In-budget trees preserve existing reference-count and missing-path diagnostics.",
+      "Existing nested-output-directory bypass and nonblocking FIFO regression tests remain passing."
+    ]
+  }
+]

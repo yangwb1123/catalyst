@@ -24,7 +24,7 @@ to `false`. It does not create a durable Attempt, Run, receipt, inventory
 record, reservation, or Audit event.
 
 The Go implementation and focused tests live in
-`forge-core/internal/deviceplacement/local_runner_preview.go` and
+`forge-core/internal/deviceplacement/localrunner/local_runner_preview.go` and
 `local_runner_preview_test.go`. The direct-argv process test is test-only
 evidence for the injected seam and does not enable any production route.
 

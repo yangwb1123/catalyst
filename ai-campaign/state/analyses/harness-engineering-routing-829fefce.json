@@ -1,0 +1,67 @@
+[
+  {
+    "title": "Make required context budgets feasible",
+    "problem": "Verified: base context plus the governance route requires 31 unique files totaling 754659 bytes, exceeding the declared 24-file/524288-byte limits. governance-contracts.yml also exceeds its individual limit. The checker nevertheless returns no issues. Proposed: reduce unconditional context and validate required-set feasibility. This concerns shadow policy, not a verified live-runtime failure.",
+    "value": 9,
+    "risk_reduction": 7,
+    "effort": 5,
+    "confidence": 10,
+    "evidence": [
+      ".agent/engineering/context-routes.yml:7",
+      ".agent/engineering/context-routes.yml:33",
+      ".agent/engineering/governance-contracts.yml",
+      "harness/engineering_routing/contract.py:CONTEXT_BUDGET_MAX",
+      "harness/engineering_routing_check.py:_selection_issues",
+      "harness/governance_engineering/decision_capsule_structural_replay_candidate.py:wiring_issues"
+    ],
+    "acceptance": [
+      "The revised governance-only required selection fits aggregate and individual limits without silently dropping protected requirements.",
+      "Deterministic tests reject required file-count, aggregate-byte and individual-byte overflow; shared refs are counted once and exact boundaries pass.",
+      "Explicit policy/floor/pin updates pass governance validation and fresh/legacy scaffold tests without increasing v1 budget ceilings."
+    ]
+  },
+  {
+    "title": "Make routing validation total and type-strict",
+    "problem": "Verified deterministic mutations cause TypeError for lane mappings, scalar predicates and string execution autonomy. Conversely, required_metadata supplied as a mapping and boolean profile ranks can pass. check.py catches exceptions only around the composed engineering check, aborting its remaining subchecks; the standalone CLI can traceback. Proposed: validate shapes before membership, iteration, set conversion or comparison.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/engineering_routing_check.py:_include_issues",
+      "harness/engineering_routing_check.py:_selection_issues",
+      "harness/engineering_routing_check.py:_route_issues",
+      "harness/engineering_routing_check.py:_monotonic_profile_issues",
+      "harness/engineering_routing_check.py:check_engineering_workflow_profiles",
+      "harness/agent_engineering_check.py:check_agent_engineering_spec",
+      "harness/check.py:run_checks"
+    ],
+    "acceptance": [
+      "Table-driven malformed YAML cases return field-specific issue arrays rather than exceptions.",
+      "Metadata mappings and boolean ranks are rejected; canonical lists and integer ranks remain accepted.",
+      "The standalone CLI exits 1 without traceback, and unrelated engineering subchecks still report failures after malformed routing input."
+    ]
+  },
+  {
+    "title": "Protect the policy-only registry boundary",
+    "problem": "Verified: the full composed engineering check accepts runtime_binding: enforced and missing owner on both registries, although their declared bindings are policy-only and activation explicitly disallows enforcement. These changes do not enable execution, but validated metadata can falsely describe implemented capabilities. Proposed: require canonical v1 boundary declarations.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      ".agent/engineering/context-routes.yml:4",
+      ".agent/engineering/workflow-profiles.yml:4",
+      ".agent/engineering/activation.yml",
+      "harness/engineering_routing_check.py:check_engineering_context_routes",
+      "harness/engineering_routing_check.py:check_engineering_workflow_profiles",
+      "harness/engineering_check_support.py:header_issues",
+      "docs/adr/0040-machine-readable-agent-engineering-governance.md"
+    ],
+    "acceptance": [
+      "Both validators reject missing or changed runtime_binding and owner declarations.",
+      "Canonical selection_policy_only and routing_policy_only registries continue to pass the composed check.",
+      "Fresh and legacy scaffold tests preserve shadow defaults and unchanged legacy project identity; no runtime routing or authentication authority is introduced."
+    ]
+  }
+]

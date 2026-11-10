@@ -3,14 +3,14 @@ package appserver
 import (
 	"context"
 	"errors"
-	"forgeos/forge-core/internal/deviceidentityproof"
-	"net/http"
-
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceheartbeat"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	"forgeos/forge-core/internal/deviceidentityproof"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	inventorylifecyclefiles "forgeos/forge-core/internal/deviceinventory/lifecyclefiles"
+	inventorypersistence "forgeos/forge-core/internal/deviceinventory/persistence"
+	"net/http"
 )
 
 // lifecycleSignedHeartbeatCandidatePath is the cryptographically checked
@@ -31,17 +31,17 @@ type lifecycleSignedHeartbeatCandidateRequest struct {
 }
 
 type lifecycleSignedHeartbeatCandidateResponse struct {
-	SchemaVersion      string                                       `json:"schema_version"`
-	Owner              deviceidentity.Owner                         `json:"owner"`
-	DeviceID           string                                       `json:"device_id"`
-	Revision           uint64                                       `json:"revision"`
-	Heartbeat          deviceheartbeat.PersistedInstance            `json:"heartbeat"`
-	Inventory          deviceinventory.PersistedInventoryState      `json:"inventory"`
-	Projection         deviceinventory.PersistedInventoryProjection `json:"projection"`
-	ProofVerified      bool                                         `json:"proof_verified"`
-	PreviewOnly        bool                                         `json:"preview_only"`
-	CandidatePublished bool                                         `json:"candidate_published"`
-	Authority          deviceinventory.LifecycleAuthority           `json:"authority"`
+	SchemaVersion      string                                            `json:"schema_version"`
+	Owner              deviceidentity.Owner                              `json:"owner"`
+	DeviceID           string                                            `json:"device_id"`
+	Revision           uint64                                            `json:"revision"`
+	Heartbeat          deviceheartbeat.PersistedInstance                 `json:"heartbeat"`
+	Inventory          inventorypersistence.PersistedInventoryState      `json:"inventory"`
+	Projection         inventorypersistence.PersistedInventoryProjection `json:"projection"`
+	ProofVerified      bool                                              `json:"proof_verified"`
+	PreviewOnly        bool                                              `json:"preview_only"`
+	CandidatePublished bool                                              `json:"candidate_published"`
+	Authority          inventorylifecycle.LifecycleAuthority             `json:"authority"`
 }
 
 var errSignedHeartbeatDigestMismatch = errors.New("signed heartbeat payload digest does not match proof challenge")
@@ -52,7 +52,7 @@ func newLifecycleSignedHeartbeatCandidateRoutes(config *lifecycleRegistryCandida
 		return http.HandlerFunc(serveDisabledLifecycleRegistryCandidate)
 	}
 	return authn.RequireScopes(
-		http.HandlerFunc(lifecycleSignedHeartbeatCandidateHandler{config: config.Heartbeat, store: config.Store}.ServeHTTP),
+		http.HandlerFunc(lifecycleSignedHeartbeatCandidateHandler{config: config.Heartbeat, store: config.Store}.serveHTTP),
 		lifecycleSignedHeartbeatCandidateScope,
 	)
 }
@@ -62,7 +62,7 @@ type lifecycleSignedHeartbeatCandidateHandler struct {
 	store  lifecycleRegistryCandidateStore
 }
 
-func (handler lifecycleSignedHeartbeatCandidateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler lifecycleSignedHeartbeatCandidateHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	request, ok := decodeSignedHeartbeatCandidateRequest(w, r)
 	if !ok {
 		return
@@ -90,26 +90,26 @@ func (handler lifecycleSignedHeartbeatCandidateHandler) ServeHTTP(w http.Respons
 		return
 	}
 	writeConversationJSON(w, r, http.StatusOK, lifecycleSignedHeartbeatCandidateResponse{
-		SchemaVersion: deviceinventory.EnrollmentHeartbeatLifecycleSchemaVersion,
+		SchemaVersion: inventorylifecycle.EnrollmentHeartbeatLifecycleSchemaVersion,
 		Owner:         ownerValue, DeviceID: request.DeviceID, Revision: next.Revision,
 		Heartbeat: result.Heartbeat, Inventory: result.Inventory, Projection: result.Projection,
 		ProofVerified: true, PreviewOnly: true, CandidatePublished: true,
-		Authority: deviceinventory.LifecycleAuthority{},
+		Authority: inventorylifecycle.LifecycleAuthority{},
 	})
 }
 
 func (handler lifecycleSignedHeartbeatCandidateHandler) authenticatedNow(
 	w http.ResponseWriter,
 	r *http.Request,
-) (model.Owner, uint64, bool) {
-	owner, ok := conversationOwner(r)
+) (sessionOwner, uint64, bool) {
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
-		return model.Owner{}, 0, false
+		return sessionOwner{}, 0, false
 	}
 	if handler.config == nil || handler.store == nil || handler.config.Now == nil || handler.config.StaleAfterMS == 0 {
 		writeConversationBackendUnavailable(w, r)
-		return model.Owner{}, 0, false
+		return sessionOwner{}, 0, false
 	}
 	nowMS, err := handler.config.Now(r.Context())
 	if err == nil {
@@ -120,27 +120,27 @@ func (handler lifecycleSignedHeartbeatCandidateHandler) authenticatedNow(
 	} else {
 		writeConversationBackendUnavailable(w, r)
 	}
-	return model.Owner{}, 0, false
+	return sessionOwner{}, 0, false
 }
 
 func (handler lifecycleSignedHeartbeatCandidateHandler) commitHeartbeat(
 	w http.ResponseWriter,
 	r *http.Request,
-	owner model.Owner,
+	owner sessionOwner,
 	ownerValue deviceidentity.Owner,
 	request lifecycleSignedHeartbeatCandidateRequest,
-	snapshot deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
-	current deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	snapshot inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+	current inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	structural deviceidentity.Proof,
 	nowMS uint64,
-) (deviceinventory.PersistedEnrollmentHeartbeatLifecycleState, deviceinventory.EnrollmentHeartbeatLifecycleResult, bool) {
+) (inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState, inventorylifecycle.EnrollmentHeartbeatLifecycleResult, bool) {
 	input := signedHeartbeatLifecycleInput(ownerValue, current, request, structural, nowMS, handler.config.StaleAfterMS)
-	next, result, err := deviceinventory.CommitPersistedEnrollmentHeartbeatLifecycle(
+	next, result, err := inventorylifecycle.CommitPersistedEnrollmentHeartbeatLifecycle(
 		&current, request.ExpectedDeviceRevision, input,
 	)
 	if err != nil {
 		writeLifecycleHeartbeatCandidateError(w, r, err)
-		return deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, deviceinventory.EnrollmentHeartbeatLifecycleResult{}, false
+		return inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, inventorylifecycle.EnrollmentHeartbeatLifecycleResult{}, false
 	}
 	states := snapshot.States()
 	for index := range states {
@@ -155,23 +155,23 @@ func (handler lifecycleSignedHeartbeatCandidateHandler) commitHeartbeat(
 	published, err := handler.store.ReplaceStatesIfUnchanged(r.Context(), owner, snapshot, states)
 	if err != nil {
 		writeLifecycleHeartbeatCandidateError(w, r, err)
-		return deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, deviceinventory.EnrollmentHeartbeatLifecycleResult{}, false
+		return inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, inventorylifecycle.EnrollmentHeartbeatLifecycleResult{}, false
 	}
 	if !published.Present() {
 		writeConversationError(w, r, http.StatusBadGateway, "lifecycle_registry_invalid", "signed heartbeat replacement did not publish an image")
-		return deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, deviceinventory.EnrollmentHeartbeatLifecycleResult{}, false
+		return inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, inventorylifecycle.EnrollmentHeartbeatLifecycleResult{}, false
 	}
 	return next, result, true
 }
 
 func signedHeartbeatLifecycleInput(
 	owner deviceidentity.Owner,
-	current deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	current inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	request lifecycleSignedHeartbeatCandidateRequest,
 	proof deviceidentity.Proof,
 	nowMS, staleAfterMS uint64,
-) deviceinventory.EnrollmentHeartbeatLifecycleInput {
-	return deviceinventory.EnrollmentHeartbeatLifecycleInput{
+) inventorylifecycle.EnrollmentHeartbeatLifecycleInput {
+	return inventorylifecycle.EnrollmentHeartbeatLifecycleInput{
 		Owner:                     owner,
 		Device:                    current.Device,
 		Challenge:                 request.Challenge,
@@ -220,13 +220,13 @@ func readSignedHeartbeatCurrent(
 	w http.ResponseWriter,
 	r *http.Request,
 	store lifecycleRegistryCandidateStore,
-	owner model.Owner,
+	owner sessionOwner,
 	request lifecycleSignedHeartbeatCandidateRequest,
-) (deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState, bool) {
+) (inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState, bool) {
 	snapshot, err := store.ReadSnapshot(r.Context(), owner)
 	if err != nil {
 		writeLifecycleRegistryCandidateReadError(w, r, err)
-		return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, false
+		return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, false
 	}
 	for _, state := range snapshot.States() {
 		if state.Device.DeviceID != request.DeviceID {
@@ -234,29 +234,29 @@ func readSignedHeartbeatCurrent(
 		}
 		if state.Revision != request.ExpectedDeviceRevision {
 			writeConversationError(w, r, http.StatusConflict, "heartbeat_conflict", "heartbeat is stale; refresh lifecycle state and retry")
-			return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, false
+			return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, false
 		}
 		if state.ChallengeCandidate == nil {
 			writeLifecycleHeartbeatCandidateError(w, r, deviceidentity.ErrChallengeMismatch)
-			return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, false
+			return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, false
 		}
 		if state.ChallengeCandidate.Consumed {
 			writeLifecycleHeartbeatCandidateError(w, r, deviceidentity.ErrChallengeReplayed)
-			return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, false
+			return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, false
 		}
 		if *state.ChallengeCandidate != request.Challenge {
 			writeLifecycleHeartbeatCandidateError(w, r, deviceidentity.ErrChallengeMismatch)
-			return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, false
+			return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, false
 		}
 		return snapshot, state, true
 	}
 	writeConversationError(w, r, http.StatusNotFound, "device_not_found", "device is not present in the owner lifecycle registry")
-	return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, false
+	return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, false
 }
 
 func verifySignedHeartbeat(
 	owner deviceidentity.Owner,
-	current deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	current inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	request lifecycleSignedHeartbeatCandidateRequest,
 	nowMS uint64,
 ) (deviceidentity.Decision, deviceidentity.Proof, error) {

@@ -3,13 +3,12 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	model "forgeos/forge-core/internal/runtimebridge/model"
 	"net/http"
 	"os/exec"
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // assertTUIInstanceCreatePreflight drives the interactive Runtime TUI through

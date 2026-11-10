@@ -3,11 +3,14 @@ package appserver
 import (
 	"context"
 	"fmt"
-
 	"forgeos/forge-core/internal/deviceheartbeat"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	inventoryfiles "forgeos/forge-core/internal/deviceinventory/files"
+	inventorypersistence "forgeos/forge-core/internal/deviceinventory/persistence"
+	inventorysnapshot "forgeos/forge-core/internal/deviceinventory/snapshot"
+	inventorystatus "forgeos/forge-core/internal/deviceinventory/status"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
 )
 
 // persistedInventoryReadSource is a test-injected bridge from already
@@ -15,15 +18,15 @@ import (
 // wired into production routes and has no storage, listener, credential, or
 // clock dependency.
 type persistedInventoryReadSource struct {
-	values        []deviceinventory.PersistedInventoryState
+	values        []inventorypersistence.PersistedInventoryState
 	evaluatedAtMS uint64
 }
 
 func newPersistedInventoryReadSource(
-	values []deviceinventory.PersistedInventoryState,
+	values []inventorypersistence.PersistedInventoryState,
 	evaluatedAtMS uint64,
 ) deviceInventoryReadSource {
-	copyValues := make([]deviceinventory.PersistedInventoryState, len(values))
+	copyValues := make([]inventorypersistence.PersistedInventoryState, len(values))
 	for index, value := range values {
 		copyValues[index] = value
 		copyValues[index].Runner.Capabilities.GPUs = append([]deviceheartbeat.GPUCapability(nil), value.Runner.Capabilities.GPUs...)
@@ -37,7 +40,7 @@ func newPersistedInventoryReadSource(
 // and remain test-injected; neither reads storage, listens for heartbeats, or
 // grants inventory authority.
 type persistedInventoryReadV2Source struct {
-	values        []deviceinventory.PersistedInventoryState
+	values        []inventorypersistence.PersistedInventoryState
 	evaluatedAtMS uint64
 }
 
@@ -81,30 +84,28 @@ func newPersistedPlacementPolicyFileSource(path string) persistedPlacementPolicy
 	return persistedPlacementPolicyFileSource{path: path}
 }
 
-func (source persistedPlacementPolicyFileSource) ReadOwnedDevicePlacementPolicy(
+func (source persistedPlacementPolicyFileSource) readOwnedDevicePlacementPolicy(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.PlacementPolicyRegistry, error) {
+	owner sessionOwner,
+) (placementpolicy.PlacementPolicyRegistry, error) {
 	if ctx == nil {
-		return deviceplacement.PlacementPolicyRegistry{}, fmt.Errorf("placement policy source requires a context")
+		return placementpolicy.PlacementPolicyRegistry{}, fmt.Errorf("placement policy source requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.PlacementPolicyRegistry{}, err
+		return placementpolicy.PlacementPolicyRegistry{}, err
 	}
-	adapter, err := deviceplacement.NewPlacementPolicyRegistryFileReadAdapter(source.path, deviceplacement.Owner{
-		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
-	})
+	adapter, err := placementpolicy.NewPlacementPolicyRegistryFileReadAdapter(source.path, owner.placementOwner())
 	if err != nil {
-		return deviceplacement.PlacementPolicyRegistry{}, err
+		return placementpolicy.PlacementPolicyRegistry{}, err
 	}
 	return adapter.Read()
 }
 
 func newPersistedInventoryReadV2Source(
-	values []deviceinventory.PersistedInventoryState,
+	values []inventorypersistence.PersistedInventoryState,
 	evaluatedAtMS uint64,
 ) deviceInventoryReadV2Source {
-	copyValues := make([]deviceinventory.PersistedInventoryState, len(values))
+	copyValues := make([]inventorypersistence.PersistedInventoryState, len(values))
 	for index, value := range values {
 		copyValues[index] = value
 		copyValues[index].Runner.Capabilities.GPUs = append([]deviceheartbeat.GPUCapability(nil), value.Runner.Capabilities.GPUs...)
@@ -113,82 +114,82 @@ func newPersistedInventoryReadV2Source(
 	return persistedInventoryReadV2Source{values: copyValues, evaluatedAtMS: evaluatedAtMS}
 }
 
-func (source persistedInventoryReadV2Source) ReadOwnedDeviceInventoryV2(
+func (source persistedInventoryReadV2Source) readOwnedDeviceInventoryV2(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventoryV2, error) {
+	owner sessionOwner,
+) (placementinventory.SessionDeviceObservationInventoryV2, error) {
 	if ctx == nil {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, fmt.Errorf("persisted inventory v2 source requires a context")
+		return placementinventory.SessionDeviceObservationInventoryV2{}, fmt.Errorf("persisted inventory v2 source requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, err
+		return placementinventory.SessionDeviceObservationInventoryV2{}, err
 	}
-	return deviceplacement.BuildPersistedInventoryObservationV2(source.values, deviceinventory.SnapshotOwner{
+	return placementinventory.BuildPersistedInventoryObservationV2(source.values, inventorysnapshot.SnapshotOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}, source.evaluatedAtMS)
 }
 
 func (source persistedInventoryFileReadSource) readState(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceinventory.PersistedInventoryState, error) {
+	owner sessionOwner,
+) (inventorypersistence.PersistedInventoryState, error) {
 	if ctx == nil {
-		return deviceinventory.PersistedInventoryState{}, fmt.Errorf("persisted inventory file source requires a context")
+		return inventorypersistence.PersistedInventoryState{}, fmt.Errorf("persisted inventory file source requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceinventory.PersistedInventoryState{}, err
+		return inventorypersistence.PersistedInventoryState{}, err
 	}
-	adapter, err := deviceinventory.NewPersistedInventoryFileReadAdapter(
+	adapter, err := inventoryfiles.NewPersistedInventoryFileReadAdapter(
 		source.path,
-		deviceinventory.SnapshotOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		inventorysnapshot.SnapshotOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		source.evaluatedAtMS,
-		deviceinventory.DefaultStaleAfterMS,
+		inventorystatus.DefaultStaleAfterMS,
 	)
 	if err != nil {
-		return deviceinventory.PersistedInventoryState{}, err
+		return inventorypersistence.PersistedInventoryState{}, err
 	}
 	return adapter.ReadState()
 }
 
-func (source persistedInventoryFileReadSource) ReadOwnedDeviceInventory(
+func (source persistedInventoryFileReadSource) readOwnedDeviceInventory(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventory, error) {
+	owner sessionOwner,
+) (placementsession.SessionDeviceObservationInventory, error) {
 	state, err := source.readState(ctx, owner)
 	if err != nil {
-		return deviceplacement.SessionDeviceObservationInventory{}, err
+		return placementsession.SessionDeviceObservationInventory{}, err
 	}
-	return deviceplacement.BuildPersistedInventoryObservation([]deviceinventory.PersistedInventoryState{state}, deviceinventory.SnapshotOwner{
+	return placementinventory.BuildPersistedInventoryObservation([]inventorypersistence.PersistedInventoryState{state}, inventorysnapshot.SnapshotOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}, source.evaluatedAtMS)
 }
 
-func (source persistedInventoryFileReadSource) ReadOwnedDeviceInventoryV2(
+func (source persistedInventoryFileReadSource) readOwnedDeviceInventoryV2(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventoryV2, error) {
+	owner sessionOwner,
+) (placementinventory.SessionDeviceObservationInventoryV2, error) {
 	state, err := source.readState(ctx, owner)
 	if err != nil {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, err
+		return placementinventory.SessionDeviceObservationInventoryV2{}, err
 	}
-	return deviceplacement.BuildPersistedInventoryObservationV2([]deviceinventory.PersistedInventoryState{state}, deviceinventory.SnapshotOwner{
+	return placementinventory.BuildPersistedInventoryObservationV2([]inventorypersistence.PersistedInventoryState{state}, inventorysnapshot.SnapshotOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}, source.evaluatedAtMS)
 }
 
 func (source persistedInventoryFileSetReadSource) readStates(
 	ctx context.Context,
-	owner model.Owner,
-) ([]deviceinventory.PersistedInventoryState, error) {
+	owner sessionOwner,
+) ([]inventorypersistence.PersistedInventoryState, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("persisted inventory file-set source requires a context")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	adapter, err := deviceinventory.NewPersistedInventoryFileSetReadAdapter(
+	adapter, err := inventoryfiles.NewPersistedInventoryFileSetReadAdapter(
 		source.path,
-		deviceinventory.SnapshotOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		inventorysnapshot.SnapshotOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 	)
 	if err != nil {
 		return nil, err
@@ -196,43 +197,43 @@ func (source persistedInventoryFileSetReadSource) readStates(
 	return adapter.ReadStates()
 }
 
-func (source persistedInventoryFileSetReadSource) ReadOwnedDeviceInventory(
+func (source persistedInventoryFileSetReadSource) readOwnedDeviceInventory(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventory, error) {
+	owner sessionOwner,
+) (placementsession.SessionDeviceObservationInventory, error) {
 	states, err := source.readStates(ctx, owner)
 	if err != nil {
-		return deviceplacement.SessionDeviceObservationInventory{}, err
+		return placementsession.SessionDeviceObservationInventory{}, err
 	}
-	return deviceplacement.BuildPersistedInventoryObservation(states, deviceinventory.SnapshotOwner{
+	return placementinventory.BuildPersistedInventoryObservation(states, inventorysnapshot.SnapshotOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}, source.evaluatedAtMS)
 }
 
-func (source persistedInventoryFileSetReadSource) ReadOwnedDeviceInventoryV2(
+func (source persistedInventoryFileSetReadSource) readOwnedDeviceInventoryV2(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventoryV2, error) {
+	owner sessionOwner,
+) (placementinventory.SessionDeviceObservationInventoryV2, error) {
 	states, err := source.readStates(ctx, owner)
 	if err != nil {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, err
+		return placementinventory.SessionDeviceObservationInventoryV2{}, err
 	}
-	return deviceplacement.BuildPersistedInventoryObservationV2(states, deviceinventory.SnapshotOwner{
+	return placementinventory.BuildPersistedInventoryObservationV2(states, inventorysnapshot.SnapshotOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}, source.evaluatedAtMS)
 }
 
-func (source persistedInventoryReadSource) ReadOwnedDeviceInventory(
+func (source persistedInventoryReadSource) readOwnedDeviceInventory(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventory, error) {
+	owner sessionOwner,
+) (placementsession.SessionDeviceObservationInventory, error) {
 	if ctx == nil {
-		return deviceplacement.SessionDeviceObservationInventory{}, fmt.Errorf("persisted inventory source requires a context")
+		return placementsession.SessionDeviceObservationInventory{}, fmt.Errorf("persisted inventory source requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.SessionDeviceObservationInventory{}, err
+		return placementsession.SessionDeviceObservationInventory{}, err
 	}
-	return deviceplacement.BuildPersistedInventoryObservation(source.values, deviceinventory.SnapshotOwner{
+	return placementinventory.BuildPersistedInventoryObservation(source.values, inventorysnapshot.SnapshotOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}, source.evaluatedAtMS)
 }

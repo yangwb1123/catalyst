@@ -3,16 +3,15 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
 	"forgeos/forge-core/internal/executionleaseregistry"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 func TestSchedulerSelectionLeaseRenewalRequiresRunButReleaseSurvivesRunDeletion(t *testing.T) {
@@ -65,7 +64,7 @@ func claimSchedulerRunBindingTestLease(t *testing.T, owner deviceidentity.Owner)
 		t.Fatal(err)
 	}
 	leasePath := filepath.Join(root, "leases.json")
-	registry, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
+	registry, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
 		leasePath, owner, func() (string, error) { return "claim-token", nil },
 	)
 	if err != nil {

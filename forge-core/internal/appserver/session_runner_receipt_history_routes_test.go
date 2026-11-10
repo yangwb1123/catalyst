@@ -2,12 +2,12 @@ package appserver
 
 import (
 	"encoding/json"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSessionRunnerReceiptHistoryPreviewBindsOwnerAndPath(t *testing.T) {
@@ -26,7 +26,7 @@ func TestSessionRunnerReceiptHistoryPreviewBindsOwnerAndPath(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("history preview status=%d body=%q", response.Code, response.Body.String())
 	}
-	var observation deviceplacement.SessionRunnerReceiptHistoryObservation
+	var observation placementreceipts.SessionRunnerReceiptHistoryObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatalf("decode history preview: %v body=%q", err, response.Body.String())
 	}
@@ -103,16 +103,16 @@ func sessionRunnerReceiptHistoryPreviewBody(t *testing.T, identity *conversation
 	if err != nil {
 		t.Fatal(err)
 	}
-	var value deviceplacement.SessionRunnerReceiptHistoryObservation
+	var value placementreceipts.SessionRunnerReceiptHistoryObservation
 	if err := json.Unmarshal(encoded, &value); err != nil {
 		t.Fatal(err)
 	}
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	value.Owner = owner
 	for index := range value.Receipts {
 		value.Receipts[index].Owner = owner
 	}
-	derived, err := deviceplacement.ObserveSessionRunnerReceiptHistory(deviceplacement.SessionRunnerReceiptHistoryRequest{
+	derived, err := placementreceipts.ObserveSessionRunnerReceiptHistory(placementreceipts.SessionRunnerReceiptHistoryRequest{
 		Owner: owner, ConversationID: value.ConversationID, PromptID: value.PromptID,
 		RunID: value.RunID, Receipts: value.Receipts,
 	})

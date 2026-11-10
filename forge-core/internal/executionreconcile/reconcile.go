@@ -6,11 +6,11 @@ package executionreconcile
 
 import (
 	"errors"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/executionlease"
 	"strings"
 	"unicode"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
 )
 
 const (
@@ -37,7 +37,7 @@ type Authority struct {
 // Input is a caller-supplied restart snapshot. Lease and terminal values are
 // declarations and are not adopted by a store.
 type Input struct {
-	Owner          deviceplacement.Owner           `json:"owner"`
+	Owner          placementowner.Owner            `json:"owner"`
 	ConversationID string                          `json:"conversation_id"`
 	RunID          string                          `json:"run_id"`
 	AttemptID      string                          `json:"attempt_id"`
@@ -53,28 +53,28 @@ type Input struct {
 // Observation is a deterministic, content-free restart boundary. The next
 // observation is a classification, never a scheduler instruction.
 type Observation struct {
-	SchemaVersion          string                `json:"schema_version"`
-	EvaluationMode         string                `json:"evaluation_mode"`
-	Owner                  deviceplacement.Owner `json:"owner"`
-	ConversationID         string                `json:"conversation_id"`
-	RunID                  string                `json:"run_id"`
-	AttemptID              string                `json:"attempt_id"`
-	CommandID              string                `json:"command_id"`
-	TargetID               string                `json:"target_id"`
-	RunStatus              string                `json:"run_status"`
-	AttemptState           string                `json:"attempt_state"`
-	LeaseEpoch             uint64                `json:"lease_epoch"`
-	LeaseActive            bool                  `json:"lease_active"`
-	ObservedAtMS           uint64                `json:"observed_at_ms"`
-	TerminalObserved       bool                  `json:"terminal_observed"`
-	TerminalDisposition    string                `json:"terminal_disposition"`
-	TerminalStateAligned   bool                  `json:"terminal_state_aligned"`
-	NextObservation        string                `json:"next_observation"`
-	ReconciliationRequired bool                  `json:"reconciliation_required"`
-	ManualReviewRequired   bool                  `json:"manual_review_required"`
-	AutomaticRetry         bool                  `json:"automatic_retry"`
-	PreviewOnly            bool                  `json:"preview_only"`
-	Authority              Authority             `json:"authority"`
+	SchemaVersion          string               `json:"schema_version"`
+	EvaluationMode         string               `json:"evaluation_mode"`
+	Owner                  placementowner.Owner `json:"owner"`
+	ConversationID         string               `json:"conversation_id"`
+	RunID                  string               `json:"run_id"`
+	AttemptID              string               `json:"attempt_id"`
+	CommandID              string               `json:"command_id"`
+	TargetID               string               `json:"target_id"`
+	RunStatus              string               `json:"run_status"`
+	AttemptState           string               `json:"attempt_state"`
+	LeaseEpoch             uint64               `json:"lease_epoch"`
+	LeaseActive            bool                 `json:"lease_active"`
+	ObservedAtMS           uint64               `json:"observed_at_ms"`
+	TerminalObserved       bool                 `json:"terminal_observed"`
+	TerminalDisposition    string               `json:"terminal_disposition"`
+	TerminalStateAligned   bool                 `json:"terminal_state_aligned"`
+	NextObservation        string               `json:"next_observation"`
+	ReconciliationRequired bool                 `json:"reconciliation_required"`
+	ManualReviewRequired   bool                 `json:"manual_review_required"`
+	AutomaticRetry         bool                 `json:"automatic_retry"`
+	PreviewOnly            bool                 `json:"preview_only"`
+	Authority              Authority            `json:"authority"`
 }
 
 // Observe classifies the supplied declarations at ObservedAtMS. It performs
@@ -256,7 +256,7 @@ func validNextObservation(value string) bool {
 	}
 }
 
-func validOwner(value deviceplacement.Owner) bool {
+func validOwner(value placementowner.Owner) bool {
 	return validOwnerPart(value.Issuer, 2048) && validOwnerPart(value.Subject, 255) && validOwnerPart(value.TenantID, 255)
 }
 

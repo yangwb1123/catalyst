@@ -2,8 +2,10 @@
 members = [
   "crates/application",
   "crates/domain",
+  "crates/device/domain",
   "crates/infrastructure",
   "crates/interfaces",
+  "crates/runner/domain",
 ]
 resolver = "3"
 
@@ -15,6 +17,8 @@ publish = false
 
 [workspace.dependencies]
 cap-std = "4.0.2"
+forge-device-domain = { path = "crates/device/domain" }
+forge-runner-domain = { path = "crates/runner/domain" }
 forge-runtime-application = { path = "crates/application" }
 forge-runtime-domain = { path = "crates/domain" }
 forge-runtime-infrastructure = { path = "crates/infrastructure" }

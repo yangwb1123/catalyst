@@ -71,7 +71,7 @@ pub(super) async fn sync_run_observation<W: Write>(
             return Ok(false);
         }
     };
-    crate::device_run_observed_command::write_remote_output(&observation, writer)
+    crate::device::device_run_observed_command::write_remote_output(&observation, writer)
         .map_err(io_error)?;
     state.selected_run_observed = Some(observation);
     Ok(true)

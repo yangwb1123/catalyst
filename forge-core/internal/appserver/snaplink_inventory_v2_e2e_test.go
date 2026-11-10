@@ -8,6 +8,9 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,10 +19,6 @@ import (
 	"reflect"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 func TestSnaplinkAuthenticatedLosslessInventoryV2FlutterE2EWhenConfigured(t *testing.T) {
@@ -39,7 +38,7 @@ func TestSnaplinkAuthenticatedLosslessInventoryV2FlutterE2EWhenConfigured(t *tes
 	}
 	t.Cleanup(authenticator.Close)
 
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	source := &fixtureDeviceInventoryReadV2Source{
@@ -99,14 +98,14 @@ func startSnaplinkInventoryV2CandidateServer(t *testing.T, authenticator *authn.
 	return server
 }
 
-func assertSnaplinkInventoryV2Candidate(t *testing.T, server *httptest.Server, token string, owner deviceplacement.Owner, source *fixtureDeviceInventoryReadV2Source) {
+func assertSnaplinkInventoryV2Candidate(t *testing.T, server *httptest.Server, token string, owner placementowner.Owner, source *fixtureDeviceInventoryReadV2Source) {
 	t.Helper()
 	response := snaplinkConversationRequest(t, server.Client(), server.URL, token,
 		http.MethodGet, deviceInventoryReadCandidateV2Path, "", "")
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("Snaplink JWT v2 candidate status=%d body=%q", response.StatusCode, readConversationClientBody(t, response))
 	}
-	var decoded deviceplacement.SessionDeviceObservationInventoryV2
+	var decoded placementinventory.SessionDeviceObservationInventoryV2
 	if err := json.NewDecoder(response.Body).Decode(&decoded); err != nil {
 		_ = response.Body.Close()
 		t.Fatalf("decode Snaplink JWT v2 candidate: %v", err)
@@ -120,7 +119,7 @@ func assertSnaplinkInventoryV2Candidate(t *testing.T, server *httptest.Server, t
 		len(decoded.Devices[1].Device.GPUs) != 0 {
 		t.Fatalf("Snaplink JWT v2 candidate=%#v source=%#v", decoded, source.value)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(decoded); err != nil {
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(decoded); err != nil {
 		t.Fatalf("Snaplink JWT v2 candidate validation: %v", err)
 	}
 }
@@ -134,7 +133,7 @@ func assertSnaplinkInventoryV2SourceReads(t *testing.T, source *fixtureDeviceInv
 	if os.Getenv("FORGE_RUNTIME_BIN") != "" {
 		expectedSourceCalls += 2
 	}
-	if source.calls != expectedSourceCalls || source.owner != (model.Owner{
+	if source.calls != expectedSourceCalls || source.owner != (sessionOwner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}) {
 		t.Fatalf("v2 candidate source=%#v; expected %d verified-owner reads", source, expectedSourceCalls)
@@ -160,7 +159,7 @@ func assertSnaplinkInventoryV2ProductionUnregistered(t *testing.T, authenticator
 // through the real Rust CLI. The candidate remains mounted only on this test
 // mux; the production constructor check below still proves the route is 404.
 func runForgeRuntimeDeviceInventoryV2CandidateE2EWithToken(
-	t *testing.T, apiURL, token string, expected deviceplacement.SessionDeviceObservationInventoryV2,
+	t *testing.T, apiURL, token string, expected placementinventory.SessionDeviceObservationInventoryV2,
 ) {
 	t.Helper()
 	executable := os.Getenv("FORGE_RUNTIME_BIN")
@@ -173,7 +172,7 @@ func runForgeRuntimeDeviceInventoryV2CandidateE2EWithToken(
 	if err != nil {
 		t.Fatalf("Snaplink JWT Rust CLI v2 inventory candidate failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var decoded deviceplacement.SessionDeviceObservationInventoryV2
+	var decoded placementinventory.SessionDeviceObservationInventoryV2
 	if err := json.Unmarshal([]byte(output), &decoded); err != nil {
 		t.Fatalf("decode Snaplink JWT Rust CLI v2 candidate: %v stdout=%q", err, output)
 	}
@@ -275,16 +274,16 @@ func runForgeConsoleInventoryV2Sessions(t *testing.T, ctx context.Context, flutt
 func runForgeConsoleBrowserDeviceInventoryV2E2EWithToken(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
-	expected deviceplacement.SessionDeviceObservationInventoryV2,
+	owner placementowner.Owner,
+	expected placementinventory.SessionDeviceObservationInventoryV2,
 ) {
 	t.Helper()
 	pythonExecutable, runnerPath := forgeInventoryV2BrowserRunner(t)
 	input := struct {
-		PageURL     string                                              `json:"page_url"`
-		AccessToken string                                              `json:"access_token"`
-		Owner       deviceplacement.Owner                               `json:"owner"`
-		Inventory   deviceplacement.SessionDeviceObservationInventoryV2 `json:"inventory"`
+		PageURL     string                                                 `json:"page_url"`
+		AccessToken string                                                 `json:"access_token"`
+		Owner       placementowner.Owner                                   `json:"owner"`
+		Inventory   placementinventory.SessionDeviceObservationInventoryV2 `json:"inventory"`
 	}{
 		PageURL: apiURL + "/forge/", AccessToken: token,
 		Owner: owner, Inventory: expected,
@@ -344,16 +343,16 @@ func forgeInventoryV2BrowserRunner(t *testing.T) (string, string) {
 	return pythonExecutable, runnerPath
 }
 
-func fixtureDeviceInventoryReadV2ValueMultiple(owner deviceplacement.Owner) deviceplacement.SessionDeviceObservationInventoryV2 {
+func fixtureDeviceInventoryReadV2ValueMultiple(owner placementowner.Owner) placementinventory.SessionDeviceObservationInventoryV2 {
 	value := fixtureDeviceInventoryReadV2Value(owner)
-	value.Devices = append(value.Devices, deviceplacement.SessionPlacementCandidateV2{
+	value.Devices = append(value.Devices, placementinventory.SessionPlacementCandidateV2{
 		InstanceID: "runner-b", Revision: 2, Generation: 2, HeartbeatSequence: 4,
-		Device: deviceplacement.DeviceV2{
+		Device: placementinventory.DeviceV2{
 			DeviceID: "device-b", Owner: owner, ApprovalState: "pending", CordonState: "cordoned",
 			ReservationState: "none", Liveness: "offline", SnapshotObservedAtMS: 100_000,
 			LeaseExpiresAtMS: 200_000, OS: "linux", Architecture: "amd64", AvailableCPUCores: 7,
 			AvailableMemoryBytes: 8 << 30, AvailableStorage: 50 << 30,
-			Runtimes: []string{"go", "rust"}, GPUs: []deviceplacement.GPUDeclarationV2{},
+			Runtimes: []string{"go", "rust"}, GPUs: []placementinventory.GPUDeclarationV2{},
 			DataResidencyZones: []string{}, TrustZone: "unknown", SandboxLevels: []string{},
 			ConcurrencyLimit: 0, ActiveConcurrency: 0,
 		},

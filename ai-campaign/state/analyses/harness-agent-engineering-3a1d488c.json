@@ -1,0 +1,63 @@
+[
+  {
+    "title": "Verify executable detector wiring, not textual presence",
+    "problem": "Verified: inserting an unconditional PASS before probeSecurity's scanner call still produces no detector-validation issues. The validator checks synchronous collect(), while the CLI uses parallel workers. Proposed: shared explicit bindings and behavioral exit-propagation checks covering both execution paths.",
+    "value": 9,
+    "risk_reduction": 9,
+    "effort": 4,
+    "confidence": 10,
+    "evidence": [
+      "harness/agent_engineering/contract.py:SPEC_FILES",
+      "harness/engineering_detector_check.py:_acceptance_wiring_issues",
+      "harness/acceptance.mjs:collectCliRows",
+      "harness/acceptance-worker.mjs:PROBES",
+      "harness/test_agent_engineering_check.py:SpecValidationTest.test_detector_probe_cannot_force_a_pass"
+    ],
+    "acceptance": [
+      "An unconditional early PASS and scanner calls retained only in comments or unreachable branches cause governance validation or its regression suite to fail.",
+      "Removing or remapping an enforced detector in the live worker registry is detected.",
+      "Recording command stubs verify exact argv and exit-zero/nonzero propagation for all four enforced probes through synchronous and worker paths."
+    ]
+  },
+  {
+    "title": "Detect and resolve unsatisfiable context-route budgets",
+    "problem": "Verified: context-route validation passes although governance requires 31 unique files against a 24-file cap and 754659 bytes against a 524288-byte cap. Its required governance-contracts.yml also exceeds its individual 131072-byte limit. These are shadow-policy contradictions, not a verified live-runtime outage. Proposed: explicitly revise context scoping and add offline feasibility checks rather than silently raising budgets or dropping requirements.",
+    "value": 8,
+    "risk_reduction": 6,
+    "effort": 5,
+    "confidence": 10,
+    "evidence": [
+      ".agent/engineering/context-routes.yml:selection",
+      ".agent/engineering/context-routes.yml:routes[id=governance]",
+      ".agent/engineering/governance-contracts.yml",
+      "harness/engineering_routing/contract.py:CONTEXT_BUDGET_MAX",
+      "harness/engineering_routing_check.py:check_engineering_context_routes",
+      ".agent/engineering/activation.yml:enforce_supported"
+    ],
+    "acceptance": [
+      "Offline feasibility validation rejects the current governance route with explicit file-count, aggregate-byte and per-reference overflow diagnostics.",
+      "Every revised route has a positive selection witness fitting its declared budgets; intentional multi-route overflow cases have explicit failing tests.",
+      "Protected trust/required floors and blocking overflow semantics remain enforced, and activation remains shadow-only."
+    ]
+  },
+  {
+    "title": "Make completion-evidence validation shape-safe and path-strict",
+    "problem": "Verified: list-valued receipt status or id raises TypeError instead of returning validation issues; a null schema raises AttributeError. NUL-containing cwd paths are accepted. Proposed: validate shapes before membership/deduplication, stop traversal of invalid schemas, and reject invalid lexical paths while preserving declaration-only evidence semantics.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/completion_evidence_check.py:_safe_report_path",
+      "harness/completion_evidence_check.py:_receipt_semantic_issues",
+      "harness/completion_evidence_check.py:validate_evidence_package",
+      "harness/agent_engineering_check.py:main",
+      "harness/test_agent_engineering_check.py:CompletionReportTest"
+    ],
+    "acceptance": [
+      "Deterministic malformed-schema and wrong-type receipt cases return nonempty issue lists without uncaught exceptions.",
+      "NUL-containing changed_files and cwd values are rejected; valid repository-relative paths retain existing behavior.",
+      "The CLI returns exit 1 with diagnostics and no traceback for malformed evidence; existing valid, non-executed and source-mismatch tests continue passing."
+    ]
+  }
+]

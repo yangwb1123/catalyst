@@ -7,6 +7,9 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementdispatchplan "forgeos/forge-core/internal/deviceplacement/dispatchplan"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,9 +18,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedRunAttemptLeaseDispatchPreflightWhenConfigured(t *testing.T) {
@@ -36,7 +36,7 @@ func TestSnaplinkAuthenticatedRunAttemptLeaseDispatchPreflightWhenConfigured(t *
 		t.Fatal(err)
 	}
 	t.Cleanup(authenticator.Close)
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	request := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-001", "run-001")
@@ -105,7 +105,7 @@ func serveRunAttemptPreflightWebAssets(t *testing.T, handler http.Handler) http.
 
 func assertRunAttemptLeaseDispatchPreflightResponse(
 	t *testing.T, server *httptest.Server, token, path string, body []byte,
-	owner deviceplacement.Owner, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	owner placementowner.Owner, request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest,
 ) {
 	t.Helper()
 	response := snaplinkConversationRequest(t, server.Client(), server.URL, token,
@@ -115,14 +115,14 @@ func assertRunAttemptLeaseDispatchPreflightResponse(
 			readConversationClientBody(t, response))
 	}
 	responseBody := readConversationClientBody(t, response)
-	var observation deviceplacement.RunAttemptLeaseDispatchPreflightObservation
+	var observation placementdispatchplan.RunAttemptLeaseDispatchPreflightObservation
 	if err := json.Unmarshal([]byte(responseBody), &observation); err != nil {
 		t.Fatalf("decode Snaplink Run/Attempt/lease preflight: %v body=%q", err, responseBody)
 	}
 	if err := observation.Validate(); err != nil ||
 		observation.Owner != owner || observation.ConversationID != request.ConversationID ||
 		observation.RunID != request.RunID || observation.SelectedTargetID != nil ||
-		observation.Authority != (deviceplacement.RunAttemptLeaseDispatchPreflightAuthority{}) {
+		observation.Authority != (placementdispatchplan.RunAttemptLeaseDispatchPreflightAuthority{}) {
 		t.Fatalf("Snaplink Run/Attempt/lease preflight=%#v err=%v", observation, err)
 	}
 	if strings.Contains(responseBody, request.DispatchPlan.Lease.FencingToken) {
@@ -130,7 +130,7 @@ func assertRunAttemptLeaseDispatchPreflightResponse(
 	}
 }
 
-func runRunAttemptLeaseDispatchPreflightClients(t *testing.T, serverURL, token, requestPath string, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest) {
+func runRunAttemptLeaseDispatchPreflightClients(t *testing.T, serverURL, token, requestPath string, request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest) {
 	t.Helper()
 	if executable := os.Getenv("FORGE_RUNTIME_BIN"); executable != "" {
 		runForgeRuntimeRunAttemptLeaseDispatchPreflightRemoteCLI(
@@ -173,7 +173,7 @@ func assertRunAttemptLeaseDispatchPreflightProductionClosed(
 func runForgeConsoleRunAttemptLeaseDispatchPreflightBrowserE2EWithToken(
 	t *testing.T,
 	apiURL, token string,
-	request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest,
 ) {
 	t.Helper()
 	pythonBinary := os.Getenv("FORGE_BROWSER_PYTHON")
@@ -185,18 +185,18 @@ func runForgeConsoleRunAttemptLeaseDispatchPreflightBrowserE2EWithToken(
 		t.Fatalf("Python is required for Run/Attempt/lease preflight Chromium E2E: %v", err)
 	}
 	runnerPath := forgeCoreBrowserRunnerPath(t)
-	expected, err := deviceplacement.ObserveRunAttemptLeaseDispatchPreflight(request)
+	expected, err := placementdispatchplan.ObserveRunAttemptLeaseDispatchPreflight(request)
 	if err != nil {
 		t.Fatalf("observe Forge Web preflight fixture: %v", err)
 	}
 	input := struct {
-		PageURL      string                                                      `json:"page_url"`
-		AccessToken  string                                                      `json:"access_token"`
-		Conversation string                                                      `json:"conversation_id"`
-		Prompt       string                                                      `json:"prompt"`
-		Title        string                                                      `json:"conversation_title"`
-		Preflight    deviceplacement.RunAttemptLeaseDispatchPreflightRequest     `json:"run_attempt_lease_dispatch_preflight_request"`
-		Expected     deviceplacement.RunAttemptLeaseDispatchPreflightObservation `json:"run_attempt_lease_dispatch_preflight_expected"`
+		PageURL      string                                                            `json:"page_url"`
+		AccessToken  string                                                            `json:"access_token"`
+		Conversation string                                                            `json:"conversation_id"`
+		Prompt       string                                                            `json:"prompt"`
+		Title        string                                                            `json:"conversation_title"`
+		Preflight    placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest     `json:"run_attempt_lease_dispatch_preflight_request"`
+		Expected     placementdispatchplan.RunAttemptLeaseDispatchPreflightObservation `json:"run_attempt_lease_dispatch_preflight_expected"`
 	}{
 		PageURL: apiURL + "/forge/", AccessToken: token,
 		Conversation: request.ConversationID, Prompt: "", Title: "Preflight fixture",
@@ -251,15 +251,15 @@ func runPreflightBrowserCommand(t *testing.T, pythonExecutable, runnerPath, inpu
 
 func runForgeConsoleRunAttemptLeaseDispatchPreflightE2EWithToken(
 	t *testing.T, apiURL, token string,
-	request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest,
 ) {
 	t.Helper()
 	consoleRoot := forgeConsoleE2ERoot(t)
 	flutterExecutable := forgeConsoleFlutterExecutable(t, "the Run/Attempt/lease preflight E2E")
 	input := struct {
-		APIURL      string                                                  `json:"api_url"`
-		AccessToken string                                                  `json:"access_token"`
-		Request     deviceplacement.RunAttemptLeaseDispatchPreflightRequest `json:"request"`
+		APIURL      string                                                        `json:"api_url"`
+		AccessToken string                                                        `json:"access_token"`
+		Request     placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest `json:"request"`
 	}{APIURL: apiURL, AccessToken: token, Request: request}
 	inputPath, flutterHome := writeForgeConsoleE2EInput(t, input, "run-attempt-lease-dispatch-preflight-e2e-input.json",
 		"encode Flutter Run/Attempt/lease preflight input: %v", "write private Flutter Run/Attempt/lease preflight input: %v", "create isolated Flutter home: %v")
@@ -271,7 +271,7 @@ func runForgeConsoleRunAttemptLeaseDispatchPreflightE2EWithToken(
 func runForgeRuntimeRunAttemptLeaseDispatchPreflightRemoteCLI(
 	t *testing.T,
 	executable, apiURL, accessToken, inputPath string,
-	request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest,
 ) {
 	t.Helper()
 	output, stderr, err := runForgeRuntimeCLI(t, executable, apiURL, accessToken, t.TempDir(),
@@ -279,7 +279,7 @@ func runForgeRuntimeRunAttemptLeaseDispatchPreflightRemoteCLI(
 	if err != nil {
 		t.Fatalf("authenticated Rust Run/Attempt/lease preflight CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var observation deviceplacement.RunAttemptLeaseDispatchPreflightObservation
+	var observation placementdispatchplan.RunAttemptLeaseDispatchPreflightObservation
 	if err := json.Unmarshal([]byte(output), &observation); err != nil {
 		t.Fatalf("decode authenticated Rust Run/Attempt/lease preflight CLI: %v stdout=%q", err, output)
 	}
@@ -287,7 +287,7 @@ func runForgeRuntimeRunAttemptLeaseDispatchPreflightRemoteCLI(
 		observation.Owner != request.Owner ||
 		observation.ConversationID != request.ConversationID ||
 		observation.RunID != request.RunID || observation.SelectedTargetID != nil ||
-		observation.Authority != (deviceplacement.RunAttemptLeaseDispatchPreflightAuthority{}) {
+		observation.Authority != (placementdispatchplan.RunAttemptLeaseDispatchPreflightAuthority{}) {
 		t.Fatalf("authenticated Rust Run/Attempt/lease preflight CLI=%#v err=%v", observation, err)
 	}
 }

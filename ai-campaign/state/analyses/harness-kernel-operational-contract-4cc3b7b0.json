@@ -1,0 +1,46 @@
+[
+  {
+    "title": "Enforce resource limits before allocation and copying",
+    "problem": "Verified: decoding enforces collection limits only after json.loads materializes the tree; a 100,000-object array is fully constructed before rejection. Sealing deep-copies before validation; 1,200-level malformed inputs raise uncaught RecursionError across all four record sealers and seal_closure. Proposed: bounded admission checks before parsing, copying, and encoding.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 6,
+    "confidence": 10,
+    "evidence": [
+      "harness/kernel_operational_contract/codec.py:156",
+      "harness/kernel_operational_contract/records.py:58",
+      "harness/kernel_operational_contract/closure.py:94",
+      "harness/kernel_decision_contract/codec.py:5",
+      "harness/decision_capsule_contract/codec.py:24"
+    ],
+    "acceptance": [
+      "All five sealing APIs reject deeply nested, cyclic, and oversized inputs with ContractError before deepcopy or serialization.",
+      "Custom container subclasses are rejected without executing their deepcopy hooks.",
+      "Oversized JSON collections are rejected before constructing their remaining elements; instrumented 100,000-object inputs demonstrate bounded materialization.",
+      "Existing 40 operational tests pass; canonical golden bytes, identities, and fourteen false attestations remain unchanged.",
+      "Updated source pins and fresh/upgrade scaffold verification pass without introducing dependency cycles."
+    ]
+  },
+  {
+    "title": "Prevent FIFO replacement from blocking explicit-file validation",
+    "problem": "Verified: read_bounded_file checks lstat, then performs blocking os.open without O_NONBLOCK. Replacing the checked regular file with a FIFO blocks before fstat can reject it; a deterministic local probe reproduced this. Decision and capsule checkers reuse this reader. Proposed: nonblocking open followed by the existing descriptor checks.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/kernel_operational_contract/codec.py:19",
+      "harness/kernel_operational_contract/codec.py:28",
+      "harness/kernel_operational_contract_check.py:29",
+      "harness/kernel_decision_contract/codec.py:5",
+      "harness/decision_capsule_contract/codec.py:8",
+      "harness/test_kernel_operational_contract.py:378"
+    ],
+    "acceptance": [
+      "A deterministic regular-file-to-FIFO replacement between lstat and open returns ContractError promptly without requiring a FIFO writer.",
+      "The checker reports that raced input with exit code 2, empty stdout, and no traceback.",
+      "Regular-file success and missing, directory, symlink, hardlink, identity-change, and size-limit rejection tests continue passing.",
+      "Focused operational tests and source-distribution verification pass with refreshed implementation pins."
+    ]
+  }
+]

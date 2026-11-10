@@ -44,9 +44,10 @@ mod schema_version_object_support;
 use schema_version_object_support::{
     DROP_V29_CONTROLLER_SQL, DROP_V30_CONVERSATION_CHANGES_SQL, DROP_V31_CONVERSATION_OWNERS_SQL,
     DROP_V32_OWNER_CURSOR_OBJECTS_SQL, DROP_V33_PROJECT_CONSENT_OBJECTS_SQL,
-    DROP_V34_PENDING_RUN_INTENT_OBJECTS_SQL, V29_CONTROLLER_OBJECTS, V30_CHANGE_OBJECTS,
-    V31_OWNER_OBJECTS, V32_OWNER_CURSOR_OBJECTS, V33_PROJECT_CONSENT_OBJECTS,
-    V34_PENDING_RUN_INTENT_OBJECTS,
+    DROP_V34_PENDING_RUN_INTENT_OBJECTS_SQL, DROP_V36_LOCAL_INTENT_CANCELLATION_OBJECTS_SQL,
+    V29_CONTROLLER_OBJECTS, V30_CHANGE_OBJECTS, V31_OWNER_OBJECTS, V32_OWNER_CURSOR_OBJECTS,
+    V33_PROJECT_CONSENT_OBJECTS, V34_PENDING_RUN_INTENT_OBJECTS,
+    V36_LOCAL_INTENT_CANCELLATION_OBJECTS,
 };
 #[path = "tests/schema_migration_support.rs"]
 mod schema_migration_support;
@@ -90,6 +91,10 @@ mod schema_v32_migration_tests;
 mod schema_v33_migration_tests;
 #[path = "tests/schema_v34_migration.rs"]
 mod schema_v34_migration_tests;
+#[path = "tests/schema_v35_migration.rs"]
+mod schema_v35_migration_tests;
+#[path = "tests/schema_v36_migration.rs"]
+mod schema_v36_migration_tests;
 #[path = "tests/schema_v5_migration.rs"]
 mod schema_v5_migration_tests;
 #[path = "tests/schema_v6_migration.rs"]

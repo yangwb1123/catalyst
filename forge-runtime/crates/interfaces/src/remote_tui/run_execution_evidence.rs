@@ -18,10 +18,12 @@ pub(super) fn preview<W: Write>(argument: &str, writer: &mut W) -> Result<(), Re
     let command = crate::args::DeviceCommand::RunExecutionEvidencePreview {
         input: input.to_owned(),
     };
-    match crate::device_run_execution_evidence_command::execute(&command) {
+    match crate::device::device_run_execution_evidence_command::execute(&command) {
         Ok(output) => {
-            crate::device_run_execution_evidence_command::write_output(&output, false, writer)
-                .map_err(io_error)?;
+            crate::device::device_run_execution_evidence_command::write_output(
+                &output, false, writer,
+            )
+            .map_err(io_error)?;
         }
         Err(error) => {
             writeln!(writer, "Run execution-evidence preview failed: {error}").map_err(io_error)?;

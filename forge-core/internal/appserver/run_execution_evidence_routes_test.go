@@ -2,14 +2,14 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/auditprojection"
+	placementevidence "forgeos/forge-core/internal/deviceplacement/evidence"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
+	model "forgeos/forge-core/internal/runtimebridge/model"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/auditprojection"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
-	"forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 func TestRunExecutionEvidencePreviewBindsRunAndReceipt(t *testing.T) {
@@ -29,15 +29,15 @@ func TestRunExecutionEvidencePreviewBindsRunAndReceipt(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("Run execution evidence status=%d body=%q", response.Code, response.Body.String())
 	}
-	var evidence deviceplacement.RunExecutionEvidence
+	var evidence placementevidence.RunExecutionEvidence
 	if err := json.Unmarshal(response.Body.Bytes(), &evidence); err != nil {
 		t.Fatalf("decode Run execution evidence: %v body=%q", err, response.Body.String())
 	}
-	if evidence.SchemaVersion != deviceplacement.RunExecutionEvidenceSchemaVersion ||
+	if evidence.SchemaVersion != placementevidence.RunExecutionEvidenceSchemaVersion ||
 		evidence.ConversationID != conversationID || evidence.RunID != runID ||
 		evidence.PromptID != "prompt-001" || evidence.DispositionKind != "completed" ||
 		!evidence.MetadataObserved || evidence.ContentIncluded ||
-		evidence.Authority != (deviceplacement.RunExecutionEvidenceAuthority{}) {
+		evidence.Authority != (placementevidence.RunExecutionEvidenceAuthority{}) {
 		t.Fatalf("unexpected Run execution evidence: %#v", evidence)
 	}
 	if strings.Contains(response.Body.String(), "issuer") || strings.Contains(response.Body.String(), "fencing_token") || strings.Contains(response.Body.String(), "prompt_content") {
@@ -134,13 +134,13 @@ func runExecutionEvidencePreviewBody(t *testing.T, issuer, subject, tenant, conv
 	if err != nil {
 		t.Fatal(err)
 	}
-	var receipt deviceplacement.SessionRunnerReceiptObservation
+	var receipt placementreceipts.SessionRunnerReceiptObservation
 	if err := json.Unmarshal([]byte(sessionRunnerReceiptObservationPreviewBody(t, issuer, subject, tenant, conversationID, promptID, runID)), &receipt); err != nil {
 		t.Fatal(err)
 	}
 	encoded, err := json.Marshal(struct {
-		RunObserved            auditprojection.RunObserved                     `json:"run_observed"`
-		SessionReceiptObserved deviceplacement.SessionRunnerReceiptObservation `json:"session_receipt_observed"`
+		RunObserved            auditprojection.RunObserved                       `json:"run_observed"`
+		SessionReceiptObserved placementreceipts.SessionRunnerReceiptObservation `json:"session_receipt_observed"`
 	}{RunObserved: run, SessionReceiptObserved: receipt})
 	if err != nil {
 		t.Fatal(err)

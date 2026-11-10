@@ -5,7 +5,16 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
 	"forgeos/forge-core/internal/executionleaseregistry"
+	"forgeos/forge-core/internal/runnertransport"
+	"forgeos/forge-core/internal/runtimebridge"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"io"
 	"net/http"
 	"os"
@@ -14,14 +23,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/runnertransport"
-	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // TestRunAcceptedExecuteRunnerTransportAdmissionAcrossClients crosses the
@@ -144,9 +145,9 @@ func seedRunnerTransportAdmissionRun(t *testing.T, root, runtimeStateDir, runtim
 func claimRunnerTransportAdmissionLease(t *testing.T, owner deviceidentity.Owner, conversationID, runID string) (string, string, executionleaseregistry.RegistryEntry) {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	leaseAdapter, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
+	leaseAdapter, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
 		leasePath, owner, func() (string, error) { return "token-transport-admission-a", nil },
 	)
 	if err != nil {
@@ -240,12 +241,12 @@ func newRunnerTransportAdmissionPost(t *testing.T, client *http.Client, token, l
 	}
 }
 
-func assertRunnerTransportAdmissionResponse(t *testing.T, status int, responseBody []byte, request deviceplacement.RunnerTransportAdmissionRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
+func assertRunnerTransportAdmissionResponse(t *testing.T, status int, responseBody []byte, request placementdispatch.RunnerTransportAdmissionRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
 	t.Helper()
 	if status != http.StatusOK {
 		t.Fatalf("runner transport admission status=%d body=%q", status, responseBody)
 	}
-	var observation deviceplacement.RunnerTransportAdmissionObservation
+	var observation placementdispatch.RunnerTransportAdmissionObservation
 	if err := json.Unmarshal(responseBody, &observation); err != nil {
 		t.Fatalf("decode runner transport admission: %v body=%q", err, responseBody)
 	}
@@ -259,7 +260,7 @@ func assertRunnerTransportAdmissionResponse(t *testing.T, status int, responseBo
 
 func runRunnerTransportAdmissionClients(
 	t *testing.T, runtimeExecutable, configuredRuntime, listen, token string, body []byte,
-	request deviceplacement.RunnerTransportAdmissionRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner,
+	request placementdispatch.RunnerTransportAdmissionRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner,
 ) {
 	t.Helper()
 	if configuredRuntime != "" {
@@ -309,13 +310,13 @@ func assertReleasedRunnerTransportAdmission(t *testing.T, status int, responseBo
 	if status != http.StatusOK {
 		t.Fatalf("released runner transport admission status=%d body=%q", status, responseBody)
 	}
-	var observation deviceplacement.RunnerTransportAdmissionObservation
+	var observation placementdispatch.RunnerTransportAdmissionObservation
 	if err := json.Unmarshal(responseBody, &observation); err != nil {
 		t.Fatal(err)
 	}
 	if err := observation.Validate(); err != nil || observation.AdmissionReady || observation.LeaseActive ||
 		!containsAdmissionReason(observation.RejectionReasons, "lease_inactive_at_evaluated_time") ||
-		observation.Authority != (deviceplacement.RunnerTransportAdmissionAuthority{}) {
+		observation.Authority != (placementdispatch.RunnerTransportAdmissionAuthority{}) {
 		t.Fatalf("released runner transport admission=%#v err=%v", observation, err)
 	}
 }
@@ -324,9 +325,9 @@ func runnerTransportAdmissionPathIDsURL(conversationID, runID string) string {
 	return "/api/v1/conversations/" + conversationID + "/runs/" + runID + "/runner-transport-admission/preview"
 }
 
-func runnerTransportAdmissionE2ERequest(t *testing.T, owner deviceidentity.Owner, entry executionleaseregistry.RegistryEntry) deviceplacement.RunnerTransportAdmissionRequest {
+func runnerTransportAdmissionE2ERequest(t *testing.T, owner deviceidentity.Owner, entry executionleaseregistry.RegistryEntry) placementdispatch.RunnerTransportAdmissionRequest {
 	t.Helper()
-	path := deviceplacement.TransportPayloadBindingPath(entry.Grant.TargetID)
+	path := placementdispatch.TransportPayloadBindingPath(entry.Grant.TargetID)
 	payload := []byte(`{"attempt_id":"attempt-transport-admission-e2e","command_id":"command-transport-admission-e2e-1","target_id":"runner-a"}`)
 	timestamp := time.Now().Unix()
 	// secret-scan:ignore — deterministic HMAC fixture, never used outside this test.
@@ -341,34 +342,34 @@ func runnerTransportAdmissionE2ERequest(t *testing.T, owner deviceidentity.Owner
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := deviceplacement.RunnerExecutionCommand{
+	command := placementrunner.RunnerExecutionCommand{
 		V: 1, CommandID: "command-transport-admission-e2e-1",
-		LeaseProof: deviceplacement.RunnerExecutionLeaseProof{
+		LeaseProof: placementrunner.RunnerExecutionLeaseProof{
 			AttemptID: entry.AttemptID, TargetID: entry.Grant.TargetID, Epoch: entry.Grant.Epoch, FencingToken: entry.Grant.FencingToken,
 		},
 		IdempotencyKey: entry.RunID + ":" + entry.AttemptID + ":command-transport-admission-e2e-1",
 		WorkspaceRef:   "workspace-transport-admission-e2e", Argv: []string{"forge-task", "--prompt-ref", "prompt-transport-admission-e2e"},
 		TimeoutMS: 5_000, MaxOutputBytes: 65_536,
 	}
-	return deviceplacement.RunnerTransportAdmissionRequest{
+	return placementdispatch.RunnerTransportAdmissionRequest{
 		Owner: ownerToPlacement(owner), ConversationID: entry.ConversationID, RunID: entry.RunID, AttemptID: entry.AttemptID,
 		AttemptState: "accepted", Command: command,
-		Lease:     deviceplacement.RunnerDispatchAdmissionLease{TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch, IssuedAtMS: entry.Grant.IssuedAtMS, ExpiresAtMS: entry.Grant.ExpiresAtMS, Current: true, Active: true},
+		Lease:     placementdispatch.RunnerDispatchAdmissionLease{TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch, IssuedAtMS: entry.Grant.IssuedAtMS, ExpiresAtMS: entry.Grant.ExpiresAtMS, Current: true, Active: true},
 		Transport: transport, ExpectedPayloadSHA256: transport.PayloadSHA256, EvaluatedAtMS: 1,
 	}
 }
 
-func assertRunnerTransportAdmissionE2EReady(t *testing.T, observation deviceplacement.RunnerTransportAdmissionObservation, request deviceplacement.RunnerTransportAdmissionRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
+func assertRunnerTransportAdmissionE2EReady(t *testing.T, observation placementdispatch.RunnerTransportAdmissionObservation, request placementdispatch.RunnerTransportAdmissionRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
 	t.Helper()
 	if err := observation.Validate(); err != nil || !observation.AdmissionReady || !observation.TransportBindingValid || !observation.LeaseProofCurrent || !observation.LeaseActive ||
 		!observation.CommandBindingValid || !observation.AttemptStateAdmissible || observation.ConversationID != request.ConversationID || observation.RunID != request.RunID || observation.AttemptID != request.AttemptID ||
-		observation.TargetID != entry.Grant.TargetID || observation.LeaseEpoch != entry.Grant.Epoch || observation.Owner != ownerToPlacement(owner) || observation.TransportPath != deviceplacement.TransportPayloadBindingPath(entry.Grant.TargetID) ||
-		observation.Authority != (deviceplacement.RunnerTransportAdmissionAuthority{}) || len(observation.RejectionReasons) != 0 {
+		observation.TargetID != entry.Grant.TargetID || observation.LeaseEpoch != entry.Grant.Epoch || observation.Owner != ownerToPlacement(owner) || observation.TransportPath != placementdispatch.TransportPayloadBindingPath(entry.Grant.TargetID) ||
+		observation.Authority != (placementdispatch.RunnerTransportAdmissionAuthority{}) || len(observation.RejectionReasons) != 0 {
 		t.Fatalf("runner transport admission observation=%#v err=%v", observation, err)
 	}
 }
 
-func runForgeRuntimeRunnerTransportAdmissionRemoteCLI(t *testing.T, executable, apiURL, accessToken string, body []byte, request deviceplacement.RunnerTransportAdmissionRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
+func runForgeRuntimeRunnerTransportAdmissionRemoteCLI(t *testing.T, executable, apiURL, accessToken string, body []byte, request placementdispatch.RunnerTransportAdmissionRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
 	t.Helper()
 	inputPath := filepath.Join(t.TempDir(), "runner-transport-admission-request.json")
 	if err := os.WriteFile(inputPath, body, 0o600); err != nil {
@@ -378,14 +379,14 @@ func runForgeRuntimeRunnerTransportAdmissionRemoteCLI(t *testing.T, executable, 
 	if err != nil {
 		t.Fatalf("authenticated Runner transport admission Runtime CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var value deviceplacement.RunnerTransportAdmissionObservation
+	var value placementdispatch.RunnerTransportAdmissionObservation
 	if err := json.Unmarshal([]byte(output), &value); err != nil {
 		t.Fatalf("decode Runner transport admission Runtime CLI: %v stdout=%q", err, output)
 	}
 	assertRunnerTransportAdmissionE2EReady(t, value, request, entry, owner)
 }
 
-func runForgeRuntimeRunnerTransportAdmissionRemoteTUI(t *testing.T, executable, apiURL, accessToken string, body []byte, request deviceplacement.RunnerTransportAdmissionRequest, entry executionleaseregistry.RegistryEntry) {
+func runForgeRuntimeRunnerTransportAdmissionRemoteTUI(t *testing.T, executable, apiURL, accessToken string, body []byte, request placementdispatch.RunnerTransportAdmissionRequest, entry executionleaseregistry.RegistryEntry) {
 	t.Helper()
 	ptyScript, err := exec.LookPath("script")
 	if err != nil {
@@ -422,15 +423,15 @@ func runForgeRuntimeRunnerTransportAdmissionRemoteTUI(t *testing.T, executable, 
 	}
 }
 
-func runForgeConsoleRunnerTransportAdmissionE2EWithToken(t *testing.T, apiURL, token string, request deviceplacement.RunnerTransportAdmissionRequest, owner deviceidentity.Owner) {
+func runForgeConsoleRunnerTransportAdmissionE2EWithToken(t *testing.T, apiURL, token string, request placementdispatch.RunnerTransportAdmissionRequest, owner deviceidentity.Owner) {
 	t.Helper()
 	consoleRoot := forgeConsoleE2ERoot(t)
 	flutterExecutable := forgeConsoleFlutterExecutable(t, "Runner transport admission E2E")
 	input := struct {
-		APIURL      string                                          `json:"api_url"`
-		AccessToken string                                          `json:"access_token"`
-		Owner       model.Owner                                     `json:"owner"`
-		Request     deviceplacement.RunnerTransportAdmissionRequest `json:"request"`
+		APIURL      string                                            `json:"api_url"`
+		AccessToken string                                            `json:"access_token"`
+		Owner       model.Owner                                       `json:"owner"`
+		Request     placementdispatch.RunnerTransportAdmissionRequest `json:"request"`
 	}{
 		APIURL: apiURL, AccessToken: token,
 		Owner: model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}, Request: request,
@@ -444,15 +445,15 @@ func runForgeConsoleRunnerTransportAdmissionE2EWithToken(t *testing.T, apiURL, t
 }
 
 func runForgeConsoleRunnerTransportAdmissionGateE2EWithToken(
-	t *testing.T, apiURL, token string, request deviceplacement.RunnerTransportAdmissionRequest,
+	t *testing.T, apiURL, token string, request placementdispatch.RunnerTransportAdmissionRequest,
 ) {
 	t.Helper()
 	consoleRoot := forgeConsoleE2ERoot(t)
 	flutterExecutable := forgeConsoleFlutterExecutable(t, "Runner transport admission Gate E2E")
 	input := struct {
-		APIURL      string                                          `json:"api_url"`
-		AccessToken string                                          `json:"access_token"`
-		Request     deviceplacement.RunnerTransportAdmissionRequest `json:"request"`
+		APIURL      string                                            `json:"api_url"`
+		AccessToken string                                            `json:"access_token"`
+		Request     placementdispatch.RunnerTransportAdmissionRequest `json:"request"`
 	}{APIURL: apiURL, AccessToken: token, Request: request}
 	inputPath, flutterHome := writeForgeConsoleE2EInput(t, input, "runner-transport-admission-gate-e2e-input.json",
 		"encode Flutter Runner transport admission Gate input: %v", "write private Flutter Runner transport admission Gate input: %v", "create isolated Flutter home: %v")

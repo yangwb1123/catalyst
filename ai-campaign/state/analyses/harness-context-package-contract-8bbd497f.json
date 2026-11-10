@@ -1,0 +1,61 @@
+[
+  {
+    "title": "Reject lossy Go package decoding",
+    "problem": "Verified: replacing a golden package's instruction_allowed:false or required:false with null still passes Go decoding and ValidatePackage, but re-encoding changes the supplied bytes. Unlike request decoding, package decoding lacks a typed round-trip equality check. Proposed: reject such coercion rather than validating a normalized representation.",
+    "value": 9,
+    "risk_reduction": 8,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "forge-core/internal/contextpackagecontract/package_decode.go:DecodeCanonicalPackage",
+      "forge-core/internal/contextpackagecontract/request_codec.go:DecodeCanonicalRequest",
+      "harness/context_package_contract/shape.py:_validate_snippet",
+      "docs/contracts/context-package-v1.schema.json:$defs.snippet"
+    ],
+    "acceptance": [
+      "Go rejects null in non-nullable boolean and integer package fields, including instruction_allowed and required.",
+      "Every successfully decoded package re-encodes byte-for-byte identically; explicitly nullable fields remain supported.",
+      "Python, Go and Rust reject the same deterministic null-substitution cases, while existing golden and compatibility tests pass."
+    ]
+  },
+  {
+    "title": "Enforce structural limits before JSON materialization",
+    "problem": "Verified: Python calls json.loads before checking structural bounds. A 2,000,003-byte input materializes 1,000,001 array elements before the 256-item rejection; oversized objects are similarly constructed before checking 32 fields. Proposed: enforce structural limits during parsing or a bounded preliminary scan, reducing allocation amplification within the existing 20 MiB input cap.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 5,
+    "confidence": 10,
+    "evidence": [
+      "harness/context_package_contract/codec.py:_decode",
+      "harness/context_package_contract/codec.py:_walk",
+      "harness/context_package_contract/constants.py",
+      "skills/context-engineering/scripts/_vendor/context_package_contract/codec.py:_decode",
+      "forge-core/internal/contextpackagecontract/json_codec.go:decodeArray"
+    ],
+    "acceptance": [
+      "Instrumented cases reject the 257th array item, 33rd object member and excessive nesting before constructing the complete oversized container.",
+      "Quoted brackets, escaped quotes and multibyte content do not cause incorrect structural counting.",
+      "Harness and portable codecs retain identical golden bytes and existing canonicalization, Unicode and redaction behavior."
+    ]
+  },
+  {
+    "title": "Snapshot requests across token-counter callbacks",
+    "problem": "Verified: assemble hashes the mutable request before invoking TokenCounter, then reads bindings from that request afterward. A counter changing task_binding returns a successful package combining the original request digest with the changed task; validation rejects it against both requests. Proposed: use one private validated snapshot throughout assembly, or detect mutation and fail closed.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/context_package_contract/assembler.py:assemble",
+      "harness/context_package_contract/assembler.py:_package_body",
+      "harness/context_package_contract/token_counter.py:checked_count",
+      "skills/context-engineering/scripts/_vendor/context_package_contract/assembler.py:assemble",
+      "harness/knowledge_update_proposal_contract/compatibility.py:assess_reassembled_context_compatibility"
+    ],
+    "acceptance": [
+      "Counters mutating nested task, source, budget or redaction inputs cannot produce mixed-snapshot packages.",
+      "Assembly either raises ContractError or produces a package that validates against its captured input using an unchanged deterministic counter.",
+      "Harness and vendored implementations remain behaviorally consistent, with updated package pins and passing portable-package checks."
+    ]
+  }
+]

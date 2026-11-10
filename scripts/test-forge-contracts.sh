@@ -453,46 +453,46 @@ export FORGE_EXECUTION_RECONCILIATION_FIXTURE
   FORGE_PROMPT_APPEND_RECEIPT_FIXTURE="$FORGE_PROMPT_APPEND_RECEIPT_FIXTURE" go test ./internal/promptappendreceipt -run '^TestPromptAppendReceipt' -count=1
   go test ./internal/runtimebridge -run '^TestRunObserverResumeContractFixture$' -count=1
   FORGE_PENDING_RUN_INTENT_FIXTURE="$FORGE_PENDING_RUN_INTENT_FIXTURE" go test ./internal/runtimebridge -run '^TestPendingRunIntentContractFixture$' -count=1
-  go test ./internal/deviceplacement -run '^TestInventoryObservationContractFixture$' -count=1
+  go test ./internal/deviceplacement/session -run '^TestInventoryObservationContractFixture$' -count=1
   go test ./internal/deviceheartbeat -run '^TestHeartbeatContractFixture$' -count=1
 	go test ./internal/deviceheartbeat -run '^TestApply(RejectsInvalidIdentityAndApprovalBoundariesBeforeCapabilityValidation|AcceptsKnownPendingApprovalAsPureHeartbeatInput|PreservesBoundaryErrorPrecedenceBeforeCapabilityValidation)$|^TestCommitInheritsHeartbeatBoundaryValidationWithoutReplacingCurrent$' -count=1
 	go test ./internal/deviceidentity -run '^TestIdentityProofContractFixture$' -count=1
 	go test ./internal/deviceidentity -run '^TestVerifySignedProof|^TestSignedProof' -count=1
   go test ./internal/deviceheartbeat -run '^TestHeartbeatPersistenceContractFixture$' -count=1
-  FORGE_INVENTORY_PERSISTENCE_CONTRACT_FIXTURE="$FORGE_INVENTORY_PERSISTENCE_CONTRACT_FIXTURE" go test ./internal/deviceinventory -run '^TestPersistedInventoryContractFixture$' -count=1
-  go test ./internal/deviceinventory -run '^TestPersistedInventoryFileReadAdapter' -count=1
-  FORGE_DEVICE_INVENTORY_PLACEMENT_INPUT_FIXTURE="$FORGE_INVENTORY_PLACEMENT_INPUT_CONTRACT_FIXTURE" go test ./internal/deviceplacement -run '^TestPersistedInventoryPlacementInputContractFixture$' -count=1
-  FORGE_DEVICE_INVENTORY_PLACEMENT_EVALUATION_FIXTURE="$FORGE_INVENTORY_PLACEMENT_EVALUATION_FIXTURE" go test ./internal/deviceplacement -run '^TestPersistedInventoryPlacementEvaluationContractFixture$' -count=1
-  FORGE_DEVICE_INVENTORY_PLACEMENT_BATCH_EVALUATION_FIXTURE="$FORGE_INVENTORY_PLACEMENT_BATCH_EVALUATION_FIXTURE" go test ./internal/deviceplacement -run '^TestPersistedInventoryPlacementBatchContractFixture$' -count=1
-  go test ./internal/deviceplacement -run '^TestBuildPersistedInventoryObservation' -count=1
-  FORGE_INVENTORY_PERSISTED_OBSERVATION_FIXTURE="$FORGE_INVENTORY_PERSISTED_OBSERVATION_FIXTURE" go test ./internal/deviceplacement -run '^TestPersistedInventoryObservationContractFixture$' -count=1
-  go test ./internal/deviceplacement -run '^Test.*PersistedInventoryObservationV2' -count=1
-  FORGE_DEVICE_INVENTORY_PLACEMENT_V2_FIXTURE="$FORGE_INVENTORY_PLACEMENT_V2_FIXTURE" go test ./internal/deviceplacement -run '^TestPersistedInventoryPlacementV2' -count=1
-  go test ./internal/deviceplacement -run '^TestPlacementPolicyRegistry|^TestEvaluatePolicyComplete' -count=1
-  go test ./internal/deviceplacement -run '^TestPersistedObservationV2Command' -count=1
-  go test ./internal/deviceinventory -run '^TestInventoryStatusContractFixture$' -count=1
-  go test ./internal/deviceinventory -run '^TestInventorySnapshotCanonicalContractFixture$' -count=1
+  FORGE_DEVICE_INVENTORY_PERSISTENCE_FIXTURE="$FORGE_INVENTORY_PERSISTENCE_CONTRACT_FIXTURE" go test ./internal/deviceinventory/persistence -run '^TestPersistedInventoryContractFixture$' -count=1
+  go test ./internal/deviceinventory/files -run '^TestPersistedInventoryFileReadAdapter' -count=1
+  FORGE_DEVICE_INVENTORY_PLACEMENT_INPUT_FIXTURE="$FORGE_INVENTORY_PLACEMENT_INPUT_CONTRACT_FIXTURE" go test ./internal/deviceplacement/inventory -run '^TestPersistedInventoryPlacementInputContractFixture$' -count=1
+  FORGE_DEVICE_INVENTORY_PLACEMENT_EVALUATION_FIXTURE="$FORGE_INVENTORY_PLACEMENT_EVALUATION_FIXTURE" go test ./internal/deviceplacement/inventory -run '^TestPersistedInventoryPlacementEvaluationContractFixture$' -count=1
+  FORGE_DEVICE_INVENTORY_PLACEMENT_BATCH_EVALUATION_FIXTURE="$FORGE_INVENTORY_PLACEMENT_BATCH_EVALUATION_FIXTURE" go test ./internal/deviceplacement/inventory -run '^TestPersistedInventoryPlacementBatchContractFixture$' -count=1
+  go test ./internal/deviceplacement/inventory -run '^TestBuildPersistedInventoryObservation' -count=1
+  FORGE_INVENTORY_PERSISTED_OBSERVATION_FIXTURE="$FORGE_INVENTORY_PERSISTED_OBSERVATION_FIXTURE" go test ./internal/deviceplacement/inventory -run '^TestPersistedInventoryObservationContractFixture$' -count=1
+  go test ./internal/deviceplacement/inventory -run '^Test.*PersistedInventoryObservationV2' -count=1
+  FORGE_DEVICE_INVENTORY_PLACEMENT_V2_FIXTURE="$FORGE_INVENTORY_PLACEMENT_V2_FIXTURE" go test ./internal/deviceplacement/inventorypolicy -run '^TestPersistedInventoryPlacementV2' -count=1
+  go test ./internal/deviceplacement/inventorypolicy -run '^TestPlacementPolicyRegistry|^TestEvaluatePolicyComplete' -count=1
+  go test ./internal/deviceplacement/command -run '^TestPersistedObservationV2Command' -count=1
+  go test ./internal/deviceinventory/status -run '^TestInventoryStatusContractFixture$' -count=1
+  go test ./internal/deviceinventory/snapshot -run '^TestInventorySnapshotCanonicalContractFixture$' -count=1
   go test ./internal/deviceplacement -run '^(TestPolicyParityFixture|TestGpuPolicyParityFixture)$' -count=1
-  go test ./internal/deviceplacement -run '^TestSessionPlacementObservationContractFixture$' -count=1
-  go test ./internal/deviceplacement -run '^TestRunIntentObservationContractFixture$' -count=1
-  go test ./internal/deviceplacement -run '^TestDeviceResourceSummaryContractFixture$' -count=1
-  go test ./internal/deviceplacement -run '^TestSessionDeviceObservationSharedFixture$' -count=1
-  go test ./internal/deviceplacement -run '^TestDecodeSessionPlacementObservationRequestRequiresNestedShape$' -count=1
-  go test ./internal/deviceplacement -run '^TestRunnerExecutionIntent' -count=1
-  FORGE_RUNNER_COMMAND_DIGEST_FIXTURE="$FORGE_RUNNER_COMMAND_DIGEST_FIXTURE" go test ./internal/deviceplacement -run '^TestRunnerCommandDigestVectors' -count=1
-  FORGE_RUNNER_TERMINAL_RECEIPT_VECTORS_FIXTURE="$FORGE_RUNNER_TERMINAL_RECEIPT_VECTORS_FIXTURE" go test ./internal/deviceplacement -run '^TestRunnerTerminalReceiptVectors' -count=1
-  FORGE_RUNNER_ATTEMPT_BOUNDARY_FIXTURE="$FORGE_RUNNER_ATTEMPT_BOUNDARY_FIXTURE" go test ./internal/deviceplacement -run '^TestRunnerAttemptBoundaryContractFixture' -count=1
-  FORGE_SESSION_RUNNER_RECEIPT_VECTORS_FIXTURE="$FORGE_SESSION_RUNNER_RECEIPT_VECTORS_FIXTURE" go test ./internal/deviceplacement -run '^TestSessionRunnerReceiptVectors' -count=1
-  FORGE_SESSION_RUNNER_RECEIPT_HISTORY_FIXTURE="$FORGE_SESSION_RUNNER_RECEIPT_HISTORY_FIXTURE" go test ./internal/deviceplacement -run '^TestSessionRunnerReceiptHistory' -count=1
-  FORGE_SESSION_RUNNER_RECEIPT_HISTORY_FIXTURE="$FORGE_SESSION_RUNNER_RECEIPT_HISTORY_FIXTURE" FORGE_SESSION_RUNNER_RECONCILIATION_PROJECTION_FIXTURE="$FORGE_SESSION_RUNNER_RECONCILIATION_PROJECTION_FIXTURE" go test ./internal/deviceplacement -run '^TestSessionRunnerReconciliationProjection' -count=1
-  go test ./internal/deviceplacement -run '^TestRunnerTerminalReceipt' -count=1
-  go test ./internal/deviceplacement -run '^TestRunnerDispatchPlanPreview' -count=1
-  go test ./internal/deviceplacement -run '^TestRunnerDispatchAdmission' -count=1
-  go test ./internal/deviceplacement -run '^TestRunnerTransportAdmission' -count=1
-  go test ./internal/deviceplacement -run '^TestRunnerExecutionBoundary' -count=1
-  go test ./internal/deviceplacement -run '^TestRunnerExecutionBoundary' -count=1
-  FORGE_RUN_ATTEMPT_LEASE_DISPATCH_PREFLIGHT_FIXTURE="$FORGE_RUN_ATTEMPT_LEASE_DISPATCH_PREFLIGHT_FIXTURE" go test ./internal/deviceplacement -run '^TestRunAttemptLeaseDispatchPreflightCanonicalFixtureValidates$' -count=1
-  go test ./internal/deviceplacement -run '^TestSessionRunnerReceiptObservation' -count=1
+  go test ./internal/deviceplacement/session -run '^TestSessionPlacementObservationContractFixture$' -count=1
+  go test ./internal/deviceplacement/session -run '^TestRunIntentObservationContractFixture$' -count=1
+  go test ./internal/deviceplacement/session -run '^TestDeviceResourceSummaryContractFixture$' -count=1
+  go test ./internal/deviceplacement/session -run '^TestSessionDeviceObservationSharedFixture$' -count=1
+  go test ./internal/deviceplacement/session -run '^TestDecodeSessionPlacementObservationRequestRequiresNestedShape$' -count=1
+  go test ./internal/deviceplacement/runner -run '^TestRunnerExecutionIntent' -count=1
+  FORGE_RUNNER_COMMAND_DIGEST_FIXTURE="$FORGE_RUNNER_COMMAND_DIGEST_FIXTURE" go test ./internal/deviceplacement/runner -run '^TestRunnerCommandDigestVectors' -count=1
+  FORGE_RUNNER_TERMINAL_RECEIPT_VECTORS_FIXTURE="$FORGE_RUNNER_TERMINAL_RECEIPT_VECTORS_FIXTURE" go test ./internal/deviceplacement/runner -run '^TestRunnerTerminalReceiptVectors' -count=1
+  FORGE_RUNNER_ATTEMPT_BOUNDARY_FIXTURE="$FORGE_RUNNER_ATTEMPT_BOUNDARY_FIXTURE" go test ./internal/deviceplacement/attempt -run '^TestRunnerAttemptBoundaryContractFixture' -count=1
+  FORGE_SESSION_RUNNER_RECEIPT_VECTORS_FIXTURE="$FORGE_SESSION_RUNNER_RECEIPT_VECTORS_FIXTURE" go test ./internal/deviceplacement/receipts -run '^TestSessionRunnerReceiptVectors' -count=1
+  FORGE_SESSION_RUNNER_RECEIPT_HISTORY_FIXTURE="$FORGE_SESSION_RUNNER_RECEIPT_HISTORY_FIXTURE" go test ./internal/deviceplacement/receipts -run '^TestSessionRunnerReceiptHistory' -count=1
+  FORGE_SESSION_RUNNER_RECEIPT_HISTORY_FIXTURE="$FORGE_SESSION_RUNNER_RECEIPT_HISTORY_FIXTURE" FORGE_SESSION_RUNNER_RECONCILIATION_PROJECTION_FIXTURE="$FORGE_SESSION_RUNNER_RECONCILIATION_PROJECTION_FIXTURE" go test ./internal/deviceplacement/receipts -run '^TestSessionRunnerReconciliationProjection' -count=1
+  go test ./internal/deviceplacement/runner -run '^TestRunnerTerminalReceipt' -count=1
+  go test ./internal/deviceplacement/dispatchplan -run '^TestRunnerDispatchPlanPreview' -count=1
+  go test ./internal/deviceplacement/dispatch -run '^TestRunnerDispatchAdmission' -count=1
+  go test ./internal/deviceplacement/dispatch -run '^TestRunnerTransportAdmission' -count=1
+  go test ./internal/deviceplacement/dispatch -run '^TestRunnerExecutionBoundary' -count=1
+  FORGE_LOCAL_RUNNER_PREVIEW_FIXTURE="$FORGE_RUNNER_LOCAL_EXECUTION_PREVIEW_FIXTURE" go test ./internal/deviceplacement/localrunner -run '^TestLocalRunnerPreview' -count=1
+  FORGE_RUN_ATTEMPT_LEASE_DISPATCH_PREFLIGHT_FIXTURE="$FORGE_RUN_ATTEMPT_LEASE_DISPATCH_PREFLIGHT_FIXTURE" go test ./internal/deviceplacement/dispatchplan -run '^TestRunAttemptLeaseDispatchPreflightCanonicalFixture$' -count=1
+  go test ./internal/deviceplacement/receipts -run '^TestSessionRunnerReceiptObservation' -count=1
   go test ./internal/pendingwrite -run '^TestRecoveryContractFixture$' -count=1
   go test ./internal/authn -run '^TestSnaplinkProfileContractFixture$' -count=1
   FORGE_AERO_ID_PROFILE_PROJECTION_FIXTURE="$FORGE_AERO_ID_PROFILE_PROJECTION_FIXTURE" go test ./internal/aeroidprofile -run '^TestProjection' -count=1
@@ -500,14 +500,14 @@ export FORGE_EXECUTION_RECONCILIATION_FIXTURE
   FORGE_EXECUTION_LEASE_CHECKPOINT_FIXTURE="$FORGE_EXECUTION_LEASE_CHECKPOINT_FIXTURE" go test ./internal/executionlease -run '^TestLeaseCheckpointContractFixture$' -count=1
   go test ./internal/executionlease -run '^TestClaim' -count=1
   go test ./internal/executionlease -run '^TestRelease' -count=1
-  go test ./internal/deviceinventory -run '^TestPersistedExecutionLeaseRegistry' -count=1
+  go test ./internal/deviceinventory/leasefiles -run '^TestPersistedExecutionLeaseRegistry' -count=1
   FORGE_ATTEMPT_LIFECYCLE_FIXTURE="$FORGE_ATTEMPT_LIFECYCLE_FIXTURE" go test ./internal/executionattempt -run '^TestAttemptLifecycleContractFixture$' -count=1
   FORGE_ATTEMPT_REQUEST_FIXTURE="$FORGE_ATTEMPT_REQUEST_FIXTURE" go test ./internal/executionattempt -run '^TestAttemptRequestContractFixture$' -count=1
   go test ./internal/auditprojection -run '^TestRunObserved' -count=1
   go test ./internal/auditprojection -run '^TestPromptAccepted(Projection|Schema)' -count=1
-  FORGE_RUN_EXECUTION_EVIDENCE_FIXTURE="$FORGE_RUN_EXECUTION_EVIDENCE_FIXTURE" go test ./internal/deviceplacement -run '^TestRunExecutionEvidence' -count=1
-  go test ./internal/deviceplacement -run '^TestDecodeClientInstanceSessionViewFixtureAndRejectsMutations$' -count=1
-  go test ./internal/deviceplacement -run '^TestDecodeClientInstanceResourceViewFixtureAndRejectsMutations$' -count=1
+  FORGE_RUN_EXECUTION_EVIDENCE_FIXTURE="$FORGE_RUN_EXECUTION_EVIDENCE_FIXTURE" go test ./internal/deviceplacement/evidence -run '^TestRunExecutionEvidence' -count=1
+  go test ./internal/deviceplacement/client -run '^TestDecodeClientInstanceSessionViewFixtureAndRejectsMutations$' -count=1
+  go test ./internal/deviceplacement/client -run '^TestDecodeClientInstanceResourceViewFixtureAndRejectsMutations$' -count=1
   go test ./internal/auditprojection -run '^Test(ProjectionPackageHasNoOutboundOrExecutionBoundary|ForgeDoesNotDependOnUnapprovedEcosystemServices)$' -count=1
   go test ./internal/appserver -run '^TestSnaplinkAuthenticatedConversationOwnerParity$' -count=1
   go test ./internal/appserver -run '^TestSnaplink(IntrospectionAuthenticatedConversationOwnerParity|IntrospectionFailsClosedForAudienceTenantSecretAndScope)$' -count=1
@@ -532,12 +532,12 @@ export FORGE_EXECUTION_RECONCILIATION_FIXTURE
   go test ./internal/appserver -run '^TestRunExecutionEvidencePreview|^TestRunAcceptedExecuteRunExecutionEvidenceAcrossClients$' -count=1
   go test ./internal/appserver -run '^TestClientInstanceSessionViewCandidate' -count=1
   FORGE_EXECUTION_CONSENT_PREVIEW_FIXTURE="$FORGE_EXECUTION_CONSENT_PREVIEW_FIXTURE" go test ./internal/appserver -run '^TestExecutionConsentPreviewCandidateIsStrictReadOnly$|^TestExecutionConsentPreviewContractFixture$' -count=1
-  FORGE_DEVICE_ENROLLMENT_HEARTBEAT_LIFECYCLE_FIXTURE="$FORGE_DEVICE_ENROLLMENT_HEARTBEAT_LIFECYCLE_FIXTURE" go test ./internal/deviceinventory -run '^TestEnrollmentHeartbeatLifecycleContractFixture$' -count=1
-  go test ./internal/deviceinventory -run '^TestPersistedEnrollmentHeartbeatLifecycle' -count=1
-  go test ./internal/deviceinventory -run '^TestPersistedEnrollmentHeartbeatLifecycleFileSetReadAdapter' -count=1
-  go test ./internal/deviceinventory -run '^TestCommitPersistedEnrollmentHeartbeatLifecycleRegistry' -count=1
-  go test ./internal/deviceinventory -run '^TestCanonicalizePersistedEnrollmentHeartbeatLifecycleRegistry' -count=1
-  go test ./internal/deviceinventory -run '^TestPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter' -count=1
+  FORGE_DEVICE_ENROLLMENT_HEARTBEAT_LIFECYCLE_FIXTURE="$FORGE_DEVICE_ENROLLMENT_HEARTBEAT_LIFECYCLE_FIXTURE" go test ./internal/deviceinventory/lifecycle -run '^TestEnrollmentHeartbeatLifecycleContractFixture$' -count=1
+  go test ./internal/deviceinventory/lifecycle ./internal/deviceinventory/lifecyclefiles -run '^TestPersistedEnrollmentHeartbeatLifecycle' -count=1
+  go test ./internal/deviceinventory/lifecyclefiles -run '^TestPersistedEnrollmentHeartbeatLifecycleFileSetReadAdapter' -count=1
+  go test ./internal/deviceinventory/registry -run '^TestCommitPersistedEnrollmentHeartbeatLifecycleRegistry' -count=1
+  go test ./internal/deviceinventory/registry -run '^TestCanonicalizePersistedEnrollmentHeartbeatLifecycleRegistry' -count=1
+  go test ./internal/deviceinventory/lifecyclefiles -run '^TestPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter' -count=1
   go test ./internal/appserver -run '^TestPersistedLifecycleRegistryFileSetReadSource' -count=1
   go test ./internal/appserver -run '^TestLifecycleRegistryCandidate' -count=1
   go test ./internal/appserver -run '^TestLifecycleRegistryClientInstanceCandidates' -count=1
@@ -1271,29 +1271,29 @@ export FORGE_EXECUTION_RECONCILIATION_FIXTURE
   cargo test -p forge-runtime-cli --bin forge-runtime remote_tui_attempt_request_preview_requires_a_file_path
   cargo test -p forge-runtime-cli --bin forge-runtime tui_sync_refreshes_the_selected_run_timeline_incrementally
   cargo test -p forge-runtime-cli --bin forge-runtime remote_tui
-  cargo test -p forge-runtime-domain --lib placement_parity
-  cargo test -p forge-runtime-domain --lib prompt_append_receipt
-  cargo test -p forge-runtime-domain --lib shared_run_intent_fixture_binds_prompt_receipt_to_placement_preview
-  cargo test -p forge-runtime-domain --lib resource_summary_fixture_aggregates_unverified_declarations
-  cargo test -p forge-runtime-domain --lib inventory_observation_contract
-  cargo test -p forge-runtime-domain --lib heartbeat_contract
-  cargo test -p forge-runtime-domain --lib identity_proof_contract_fixture
-  cargo test -p forge-runtime-domain --lib heartbeat_persistence_contract_fixture
-  cargo test -p forge-runtime-domain --lib persisted_inventory_contract
-  cargo test -p forge-runtime-domain --lib persisted_inventory_observation
-  cargo test -p forge-runtime-domain --lib persisted_inventory_observation_v2
-  cargo test -p forge-runtime-domain --lib persisted_placement_v2
-  cargo test -p forge-runtime-domain --lib persisted_inventory_placement_input_contract_fixture
-  cargo test -p forge-runtime-domain --lib persisted_inventory_offline_placement_evaluation_contract_fixture
-  cargo test -p forge-runtime-domain --lib persisted_inventory_placement_batch_contract
-  cargo test -p forge-runtime-domain --lib inventory_status_contract_fixture
-  cargo test -p forge-runtime-domain --lib inventory_snapshot_canonical_contract_fixture
-  cargo test -p forge-runtime-domain --lib runner_command_contract_fixture
-  cargo test -p forge-runtime-domain --lib terminal_receipt_observation_is_preview_only
-  cargo test -p forge-runtime-domain --lib runner_execution_intent
-  cargo test -p forge-runtime-domain --lib runner_command_digest_vectors
-  cargo test -p forge-runtime-domain --lib runner_terminal_receipt_vectors
-  cargo test -p forge-runtime-domain --lib session_runner_receipt_vectors
+  cargo test -p forge-device-domain --lib placement_parity
+  cargo test -p forge-runner-domain --lib prompt_append_receipt
+  cargo test -p forge-device-domain --lib shared_run_intent_fixture_binds_prompt_receipt_to_placement_preview
+  cargo test -p forge-device-domain --lib resource_summary_fixture_aggregates_unverified_declarations
+  cargo test -p forge-device-domain --lib inventory_observation_contract
+  cargo test -p forge-device-domain --lib heartbeat_contract
+  cargo test -p forge-device-domain --lib identity_proof_contract_fixture
+  cargo test -p forge-device-domain --lib heartbeat_persistence_contract_fixture
+  cargo test -p forge-device-domain --lib persisted_inventory_contract
+  cargo test -p forge-device-domain --lib persisted_inventory_observation
+  cargo test -p forge-device-domain --lib persisted_inventory_observation_v2
+  cargo test -p forge-device-domain --lib persisted_placement_v2
+  cargo test -p forge-device-domain --lib persisted_inventory_placement_input_contract_fixture
+  cargo test -p forge-device-domain --lib persisted_inventory_offline_placement_evaluation_contract_fixture
+  cargo test -p forge-device-domain --lib persisted_inventory_placement_batch_contract
+  cargo test -p forge-device-domain --lib inventory_status_contract_fixture
+  cargo test -p forge-device-domain --lib inventory_snapshot_canonical_contract_fixture
+  cargo test -p forge-runner-domain --lib runner_command_contract_fixture
+  cargo test -p forge-runner-domain --lib terminal_receipt_observation_is_preview_only
+  cargo test -p forge-runner-domain --lib runner_execution_intent
+  cargo test -p forge-runner-domain --lib runner_command_digest_vectors
+  cargo test -p forge-runner-domain --lib runner_terminal_receipt_vectors
+  cargo test -p forge-runner-domain --lib session_runner_receipt_vectors
   cargo test -p forge-runtime-cli --bin forge-runtime runner_dispatch_plan_preview
   cargo test -p forge-runtime-cli --bin forge-runtime runner_dispatch_admission
   cargo test -p forge-runtime-cli runner_transport_admission -- --nocapture
@@ -1301,16 +1301,16 @@ export FORGE_EXECUTION_RECONCILIATION_FIXTURE
   cargo test -p forge-runtime-cli --bin forge-runtime device_runner_attempt_boundary
   cargo test -p forge-runtime-cli --bin forge-runtime runner_attempt_boundary
   cargo test -p forge-runtime-cli runner_attempt_boundary_remote -- --nocapture
-  cargo test -p forge-runtime-domain --lib session_runner_receipt
-  cargo test -p forge-runtime-domain --lib session_runner_receipt_history
-  cargo test -p forge-runtime-domain --lib session_runner_reconciliation_projection
-  cargo test -p forge-runtime-domain --lib runner_execution_intent
+  cargo test -p forge-runner-domain --lib session_runner_receipt
+  cargo test -p forge-runner-domain --lib session_runner_receipt_history
+  cargo test -p forge-runner-domain --lib session_runner_reconciliation_projection
+  cargo test -p forge-runner-domain --lib runner_execution_intent
   cargo test -p forge-runtime-domain --lib pending_write_recovery_contract_fixture
   cargo test -p forge-runtime-cli --bin forge-runtime snaplink_profile_fixture_matches_the_cli_device_client
   cargo test -p forge-runtime-domain --lib aero_id_profile_projection
-  cargo test -p forge-runtime-domain --lib lease_fencing_contract_fixture
-  cargo test -p forge-runtime-domain --lib lease_checkpoint_contract_fixture
-  cargo test -p forge-runtime-domain --lib reconciliation_contract_fixture
+  cargo test -p forge-runner-domain --lib lease_fencing_contract_fixture
+  cargo test -p forge-runner-domain --lib lease_checkpoint_contract_fixture
+  cargo test -p forge-runner-domain --lib reconciliation_contract_fixture
   cargo test -p forge-runtime-domain --lib attempt_lifecycle_contract
   cargo test -p forge-runtime-domain --lib attempt_request_contract_fixture
   cargo test -p forge-runtime-domain --lib run_observed
@@ -1325,8 +1325,8 @@ export FORGE_EXECUTION_RECONCILIATION_FIXTURE
   # §685 keeps the authenticated CLI Run/Attempt/lease preflight behind the
   # selected owner-bound client-instance pair before its candidate POST.
   cargo test -p forge-runtime-cli --bin forge-runtime instance_run_attempt_preflight
-  cargo test -p forge-runtime-domain --lib enrollment_heartbeat_lifecycle_contract
-  FORGE_DEVICE_ENROLLMENT_HEARTBEAT_LIFECYCLE_PERSISTENCE_FIXTURE="$FORGE_DEVICE_ENROLLMENT_HEARTBEAT_LIFECYCLE_PERSISTENCE_FIXTURE" cargo test -p forge-runtime-domain --lib enrollment_heartbeat_lifecycle_persistence_contract
+  cargo test -p forge-device-domain --lib enrollment_heartbeat_lifecycle_contract
+  FORGE_DEVICE_ENROLLMENT_HEARTBEAT_LIFECYCLE_PERSISTENCE_FIXTURE="$FORGE_DEVICE_ENROLLMENT_HEARTBEAT_LIFECYCLE_PERSISTENCE_FIXTURE" cargo test -p forge-device-domain --lib enrollment_heartbeat_lifecycle_persistence_contract
   FORGE_RUN_ATTEMPT_LEASE_DISPATCH_PREFLIGHT_FIXTURE="$FORGE_RUN_ATTEMPT_LEASE_DISPATCH_PREFLIGHT_FIXTURE" cargo test -p forge-runtime-domain --lib run_attempt_lease_dispatch_preflight
 )
 

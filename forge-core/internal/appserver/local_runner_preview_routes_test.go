@@ -5,14 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	placementlocalrunner "forgeos/forge-core/internal/deviceplacement/localrunner"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 type localRunnerPreviewRouteFake struct {
@@ -40,7 +41,7 @@ func TestLocalRunnerPreviewCandidateBindsOwnerAndInvokesInjectedRunner(t *testin
 	sessions := authenticator.Handler(newConversationRoutesWithInertExecutionAPIAndLocalRunnerPreview(
 		nil, nil, &localRunnerPreviewCandidateConfig{
 			Enabled: true,
-			Adapter: deviceplacement.LocalRunnerPreviewAdapter{Executor: fake},
+			Adapter: placementlocalrunner.LocalRunnerPreviewAdapter{Executor: fake},
 		},
 	))
 	routes, err := newRoutesWithSessions(
@@ -60,7 +61,7 @@ func TestLocalRunnerPreviewCandidateBindsOwnerAndInvokesInjectedRunner(t *testin
 	if response.Code != http.StatusOK {
 		t.Fatalf("local Runner preview status=%d body=%q", response.Code, response.Body.String())
 	}
-	var observation deviceplacement.LocalRunnerPreviewObservation
+	var observation placementlocalrunner.LocalRunnerPreviewObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatalf("decode local Runner preview: %v body=%q", err, response.Body.String())
 	}
@@ -72,7 +73,7 @@ func TestLocalRunnerPreviewCandidateBindsOwnerAndInvokesInjectedRunner(t *testin
 	}
 	if observation.Intent.Owner.Subject != "account-42" || observation.Intent.ConversationID != "conversation-001" ||
 		observation.Intent.TargetID != "runner-1" || observation.SessionReceipt.SelectedTargetID != nil ||
-		observation.Authority != (deviceplacement.LocalRunnerPreviewAuthority{}) {
+		observation.Authority != (placementlocalrunner.LocalRunnerPreviewAuthority{}) {
 		t.Fatalf("local Runner preview binding/authority=%#v", observation)
 	}
 	if bytes.Contains(response.Body.Bytes(), []byte("private executor output")) || bytes.Contains(response.Body.Bytes(), []byte("fence-001")) {
@@ -90,7 +91,7 @@ func TestLocalRunnerPreviewCandidateFailsClosedAtHTTPBoundary(t *testing.T) {
 	fake := &localRunnerPreviewRouteFake{output: "must not execute"}
 	config := &localRunnerPreviewCandidateConfig{
 		Enabled: true,
-		Adapter: deviceplacement.LocalRunnerPreviewAdapter{Executor: fake},
+		Adapter: placementlocalrunner.LocalRunnerPreviewAdapter{Executor: fake},
 	}
 	sessions := authenticator.Handler(newConversationRoutesWithInertExecutionAPIAndLocalRunnerPreview(nil, nil, config))
 	routes, err := newRoutesWithSessions(
@@ -133,7 +134,7 @@ func TestLocalRunnerPreviewCandidatePreservesFailureAndUncertaintyMetadata(t *te
 	fake := &localRunnerPreviewRouteFake{}
 	sessions := authenticator.Handler(newConversationRoutesWithInertExecutionAPIAndLocalRunnerPreview(
 		nil, nil, &localRunnerPreviewCandidateConfig{
-			Enabled: true, Adapter: deviceplacement.LocalRunnerPreviewAdapter{Executor: fake},
+			Enabled: true, Adapter: placementlocalrunner.LocalRunnerPreviewAdapter{Executor: fake},
 		},
 	))
 	routes, err := newRoutesWithSessions(
@@ -207,7 +208,7 @@ func assertLocalRunnerPreviewFailureObservation(
 	t *testing.T, response *httptest.ResponseRecorder, disposition string, uncertain bool, leak string,
 ) {
 	t.Helper()
-	var observation deviceplacement.LocalRunnerPreviewObservation
+	var observation placementlocalrunner.LocalRunnerPreviewObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatal(err)
 	}
@@ -222,25 +223,27 @@ func assertLocalRunnerPreviewFailureObservation(
 
 func TestValidLocalRunnerPreviewObservationRejectsIdentityDrift(t *testing.T) {
 	request := localRunnerPreviewRouteRequest(t, "https://id.example", "account-42", "tenant-slate")
-	observation, err := (deviceplacement.LocalRunnerPreviewAdapter{
+	observation, err := (placementlocalrunner.LocalRunnerPreviewAdapter{
 		Executor: &localRunnerPreviewRouteFake{},
 	}).Execute(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := model.Owner{Issuer: "https://id.example", Subject: "account-42", TenantID: "tenant-slate"}
+	owner := sessionOwner{Issuer: "https://id.example", Subject: "account-42", TenantID: "tenant-slate"}
 	mutations := []struct {
 		name   string
-		change func(*deviceplacement.LocalRunnerPreviewObservation)
+		change func(*placementlocalrunner.LocalRunnerPreviewObservation)
 	}{
-		{name: "prompt", change: func(value *deviceplacement.LocalRunnerPreviewObservation) { value.Intent.PromptID = "prompt-foreign" }},
-		{name: "run", change: func(value *deviceplacement.LocalRunnerPreviewObservation) { value.Intent.RunID = "run-foreign" }},
-		{name: "attempt", change: func(value *deviceplacement.LocalRunnerPreviewObservation) { value.AttemptID = "attempt-foreign" }},
-		{name: "command", change: func(value *deviceplacement.LocalRunnerPreviewObservation) { value.CommandID = "command-foreign" }},
-		{name: "digest", change: func(value *deviceplacement.LocalRunnerPreviewObservation) {
+		{name: "prompt", change: func(value *placementlocalrunner.LocalRunnerPreviewObservation) {
+			value.Intent.PromptID = "prompt-foreign"
+		}},
+		{name: "run", change: func(value *placementlocalrunner.LocalRunnerPreviewObservation) { value.Intent.RunID = "run-foreign" }},
+		{name: "attempt", change: func(value *placementlocalrunner.LocalRunnerPreviewObservation) { value.AttemptID = "attempt-foreign" }},
+		{name: "command", change: func(value *placementlocalrunner.LocalRunnerPreviewObservation) { value.CommandID = "command-foreign" }},
+		{name: "digest", change: func(value *placementlocalrunner.LocalRunnerPreviewObservation) {
 			value.CommandSHA256 = strings.Repeat("a", 64)
 		}},
-		{name: "time", change: func(value *deviceplacement.LocalRunnerPreviewObservation) { value.ObservedAtMS++ }},
+		{name: "time", change: func(value *placementlocalrunner.LocalRunnerPreviewObservation) { value.ObservedAtMS++ }},
 	}
 	for _, test := range mutations {
 		t.Run(test.name, func(t *testing.T) {
@@ -275,19 +278,19 @@ func TestLocalRunnerPreviewCandidateRemainsUnmountedFromProductionSessionRoutes(
 	}
 }
 
-func localRunnerPreviewRouteRequest(t *testing.T, issuer, subject, tenant string) deviceplacement.LocalRunnerPreviewRequest {
+func localRunnerPreviewRouteRequest(t *testing.T, issuer, subject, tenant string) placementlocalrunner.LocalRunnerPreviewRequest {
 	t.Helper()
-	command := deviceplacement.RunnerExecutionCommand{
+	command := placementrunner.RunnerExecutionCommand{
 		V: 1, CommandID: "command-001",
-		LeaseProof: deviceplacement.RunnerExecutionLeaseProof{
+		LeaseProof: placementrunner.RunnerExecutionLeaseProof{
 			AttemptID: "attempt-001", TargetID: "runner-1", Epoch: 1, FencingToken: "fence-001",
 		},
 		IdempotencyKey: "run-001:attempt-001:command-001", WorkspaceRef: "workspace-001",
 		Argv: []string{"forge-task", "--prompt-ref", "prompt-001"}, TimeoutMS: 5_000, MaxOutputBytes: 65_536,
 	}
-	digest, err := (deviceplacement.RunnerTerminalCommand{
+	digest, err := (placementrunner.RunnerTerminalCommand{
 		V: command.V, CommandID: command.CommandID,
-		LeaseProof: deviceplacement.RunnerTerminalLeaseProof{
+		LeaseProof: placementrunner.RunnerTerminalLeaseProof{
 			AttemptID: command.LeaseProof.AttemptID, TargetID: command.LeaseProof.TargetID,
 			Epoch: command.LeaseProof.Epoch, FencingToken: command.LeaseProof.FencingToken,
 		},
@@ -297,26 +300,26 @@ func localRunnerPreviewRouteRequest(t *testing.T, issuer, subject, tenant string
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := deviceplacement.Owner{Issuer: issuer, Subject: subject, TenantID: tenant}
-	return deviceplacement.LocalRunnerPreviewRequest{
-		Intent: deviceplacement.RunnerExecutionIntentRequest{
+	owner := placementowner.Owner{Issuer: issuer, Subject: subject, TenantID: tenant}
+	return placementlocalrunner.LocalRunnerPreviewRequest{
+		Intent: placementrunner.RunnerExecutionIntentRequest{
 			Owner: owner, ConversationID: "conversation-001",
-			Prompt: deviceplacement.RunIntentPromptReceipt{
+			Prompt: placementsession.RunIntentPromptReceipt{
 				PromptID: "prompt-001", ConversationID: "conversation-001", Role: "user", AcceptedAtMS: 100,
 				IntentID: "intent-001", InitialEventID: "event-001", InitialEventSequence: 1, InitialEventType: "submitted",
 			},
-			Run: deviceplacement.RunIntentRunReference{
+			Run: placementsession.RunIntentRunReference{
 				RunID: "run-001", ConversationID: "conversation-001", PromptID: "prompt-001", CreatedAtMS: 100,
 				LatestSequence: 1, Status: "nonterminal",
 			},
-			Binding: deviceplacement.RunnerExecutionIntentBinding{
+			Binding: placementrunner.RunnerExecutionIntentBinding{
 				ConversationID: "conversation-001", PromptID: "prompt-001", RunID: "run-001", AttemptID: "attempt-001",
 				CommandID: "command-001", TargetID: "runner-1", CommandSHA256: digest,
 				IdempotencyKey: "run-001:attempt-001:command-001",
 			},
 			Command: command,
 		},
-		Grant: deviceplacement.RunnerTerminalLeaseGrant{
+		Grant: placementrunner.RunnerTerminalLeaseGrant{
 			V: 1, AttemptID: "attempt-001", TargetID: "runner-1", Epoch: 1, FencingToken: "fence-001",
 			IssuedAtMS: 100, ExpiresAtMS: 10_100,
 		},

@@ -1,0 +1,61 @@
+[
+  {
+    "title": "Reduce Base64URL validation memory amplification",
+    "problem": "The repeated-group regex creates large transient allocations before decoding. Local probes observed about 172 MiB peak RSS for 4 MiB of encoded input; maximum-length helper-valid input raised MemoryError under a 256 MiB address-space cap. Proposed: bounded alphabet/length checks followed by strict decoding and canonical round-trip verification.",
+    "value": 8,
+    "risk_reduction": 8,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/local_go_package_impact_prescan_contract/constants.py:53",
+      "harness/local_go_package_impact_prescan_contract/codec.py:148",
+      "harness/test_local_go_package_impact_prescan_bounds.py:129",
+      "harness/governance_engineering/change_impact_cost_risk_portable.py:269"
+    ],
+    "acceptance": [
+      "Maximum-length Base64URL decoding succeeds in a subprocess under a proposed 256 MiB address-space budget.",
+      "Padding, invalid alphabet, noncanonical tail bits, and decoded-size overflow remain rejected.",
+      "Golden bytes and digests remain unchanged; vendored source parity and the portable package checker pass."
+    ]
+  },
+  {
+    "title": "Enforce aggregate witness limits before allocating complete paths",
+    "problem": "Python queues complete path tuples and checks aggregate witness hops only after settling every reachable node. A local 1,000-node chain probe constructed 499,500 aggregate hops before rejecting the 65,536 limit. Go already checks this incrementally. Proposed: early aggregate accounting and bounded witness construction while preserving deterministic ordering.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 4,
+    "confidence": 10,
+    "evidence": [
+      "harness/local_go_package_impact_prescan_contract/derive.py:81",
+      "harness/local_go_package_impact_prescan_contract/derive.py:105",
+      "harness/local_go_package_impact_prescan_contract/derive.py:111",
+      "forge-core/internal/goimpactprescan/traverse.go:41",
+      "forge-core/internal/goimpactprescan/bounds_test.go:11"
+    ],
+    "acceptance": [
+      "A 1,000-node chain rejects at the first aggregate-budget crossing without constructing subsequent witnesses or returning a report.",
+      "A 362-node chain succeeds and a 363-node chain fails in both implementations.",
+      "Diamond, multi-seed, cycle, full-induced-edge, and golden tests preserve exact witness choices and canonical bytes."
+    ]
+  },
+  {
+    "title": "Provide an explicit bridge for portable output framing",
+    "problem": "Verified interface mismatch: the portable projector appends one LF, but the strict envelope validator and file checker reject that successful output unchanged. Go emits unframed canonical bytes. Proposed integration improvement: an explicit CLI framing path that removes exactly one transport LF without weakening canonical-byte validation.",
+    "value": 6,
+    "risk_reduction": 4,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "skills/change-impact-cost-risk/scripts/_adapter.py:135",
+      "skills/change-impact-cost-risk/references/contract.md:53",
+      "harness/local_go_package_impact_prescan_contract/validation.py:82",
+      "harness/local_go_package_impact_prescan_contract_check.py:27",
+      "forge-core/internal/goimpactprescan/command.go:42"
+    ],
+    "acceptance": [
+      "Portable golden output redirected to a file validates through the explicitly selected framed CLI path without JSON reserialization.",
+      "The framed path rejects two LFs, spaces, and additional trailing bytes; the underlying byte validator remains strict.",
+      "Unframed Go output continues to validate, and envelope digests remain unchanged."
+    ]
+  }
+]

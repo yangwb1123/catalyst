@@ -1,25 +1,23 @@
 package appserver
 
 import (
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 func TestDeviceInventoryReadCandidateRejectsEveryForeignOwnerTupleField(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	wantOwner := model.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	foreignOwner := deviceplacement.Owner{Issuer: identity.issuer, Subject: wantOwner.Subject, TenantID: wantOwner.TenantID}
+	wantOwner := sessionOwner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	foreignOwner := placementowner.Owner{Issuer: identity.issuer, Subject: wantOwner.Subject, TenantID: wantOwner.TenantID}
 	cases := []struct {
 		name   string
-		mutate func(*deviceplacement.Owner)
+		mutate func(*placementowner.Owner)
 	}{
-		{name: "issuer", mutate: func(owner *deviceplacement.Owner) { owner.Issuer = "https://foreign.example" }},
-		{name: "subject", mutate: func(owner *deviceplacement.Owner) { owner.Subject = "account-foreign" }},
-		{name: "tenant", mutate: func(owner *deviceplacement.Owner) { owner.TenantID = "tenant-foreign" }},
+		{name: "issuer", mutate: func(owner *placementowner.Owner) { owner.Issuer = "https://foreign.example" }},
+		{name: "subject", mutate: func(owner *placementowner.Owner) { owner.Subject = "account-foreign" }},
+		{name: "tenant", mutate: func(owner *placementowner.Owner) { owner.TenantID = "tenant-foreign" }},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

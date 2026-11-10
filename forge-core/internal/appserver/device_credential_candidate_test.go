@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"forgeos/forge-core/internal/devicecredential"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 	"forgeos/forge-core/internal/statefs"
 )
 
@@ -82,7 +81,7 @@ func assertPublishedLifecycleCredential(t *testing.T, handler http.Handler, iden
 	if err := json.Unmarshal(issued.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	owner := model.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := sessionOwner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	if response.Owner.Issuer != owner.Issuer || response.Owner.Subject != owner.Subject || response.Owner.TenantID != owner.TenantID ||
 		response.Next.CredentialID != "credential-a" || response.Next.CredentialState != devicecredential.CredentialActive ||
 		response.Next.ApprovalState != devicecredential.ApprovalApproved || !response.PreviewOnly ||

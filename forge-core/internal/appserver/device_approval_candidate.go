@@ -3,13 +3,13 @@ package appserver
 import (
 	"context"
 	"errors"
-	"net/http"
-
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceapproval"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	inventorylifecyclefiles "forgeos/forge-core/internal/deviceinventory/lifecyclefiles"
+	inventoryregistry "forgeos/forge-core/internal/deviceinventory/registry"
+	"net/http"
 )
 
 // lifecycleApprovalCandidateConfig is intentionally small. Enabling it only
@@ -53,7 +53,7 @@ func newLifecycleApprovalCandidateRoutes(config *lifecycleRegistryCandidateConfi
 		return http.HandlerFunc(serveDisabledLifecycleRegistryCandidate)
 	}
 	return authn.RequireScopes(
-		http.HandlerFunc(lifecycleApprovalCandidateHandler{store: config.Store}.ServeHTTP),
+		http.HandlerFunc(lifecycleApprovalCandidateHandler{store: config.Store}.serveHTTP),
 		lifecycleApprovalCandidateScope,
 	)
 }
@@ -62,7 +62,7 @@ type lifecycleApprovalCandidateHandler struct {
 	store lifecycleRegistryCandidateStore
 }
 
-func (handler lifecycleApprovalCandidateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler lifecycleApprovalCandidateHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if !validateLifecycleApprovalCandidateTransport(w, r) {
 		return
 	}
@@ -70,7 +70,7 @@ func (handler lifecycleApprovalCandidateHandler) ServeHTTP(w http.ResponseWriter
 	if !ok {
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -131,13 +131,13 @@ func decodeLifecycleApprovalCandidateRequest(w http.ResponseWriter, r *http.Requ
 
 func (handler lifecycleApprovalCandidateHandler) computeApprovalCandidate(
 	ctx context.Context,
-	owner model.Owner,
+	owner sessionOwner,
 	request lifecycleApprovalCandidateRequest,
 ) (
-	deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
-	[]deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+	[]inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	deviceidentity.Owner,
-	deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	deviceapproval.Transition,
 	error,
 ) {
@@ -150,8 +150,8 @@ func (handler lifecycleApprovalCandidateHandler) computeApprovalCandidate(
 	}
 	ownerValue := deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
 	states := snapshot.States()
-	if err := deviceinventory.ValidatePersistedEnrollmentHeartbeatLifecycleRegistry(
-		deviceinventory.PersistedEnrollmentHeartbeatLifecycleRegistryState{Owner: ownerValue, States: states},
+	if err := inventoryregistry.ValidatePersistedEnrollmentHeartbeatLifecycleRegistry(
+		inventoryregistry.PersistedEnrollmentHeartbeatLifecycleRegistryState{Owner: ownerValue, States: states},
 	); err != nil {
 		return emptyApprovalCandidateComputation(err)
 	}
@@ -173,7 +173,7 @@ func (handler lifecycleApprovalCandidateHandler) computeApprovalCandidate(
 }
 
 func applyApprovalCandidate(
-	image deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	image inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	owner deviceidentity.Owner,
 	request lifecycleApprovalCandidateRequest,
 ) (deviceapproval.Transition, error) {
@@ -199,18 +199,18 @@ func applyApprovalCandidate(
 }
 
 func emptyApprovalCandidateComputation(err error) (
-	deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
-	[]deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+	[]inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	deviceidentity.Owner,
-	deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	deviceapproval.Transition,
 	error,
 ) {
-	return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, nil,
-		deviceidentity.Owner{}, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, deviceapproval.Transition{}, err
+	return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, nil,
+		deviceidentity.Owner{}, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, deviceapproval.Transition{}, err
 }
 
-func approvalCandidateStateIndex(states []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState, deviceID string) int {
+func approvalCandidateStateIndex(states []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState, deviceID string) int {
 	for index := range states {
 		if states[index].Device.DeviceID == deviceID {
 			return index
@@ -224,7 +224,7 @@ func writeLifecycleApprovalCandidateResponse(
 	r *http.Request,
 	owner deviceidentity.Owner,
 	request lifecycleApprovalCandidateRequest,
-	current deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	current inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	transition deviceapproval.Transition,
 ) {
 	writeConversationJSON(w, r, http.StatusOK, lifecycleApprovalCandidateResponse{
@@ -250,10 +250,10 @@ func writeLifecycleApprovalCandidateComputeError(w http.ResponseWriter, r *http.
 		writeConversationError(w, r, http.StatusNotFound, "device_not_found", "device is not present in the owner lifecycle registry")
 	case errors.Is(err, errLifecycleApprovalCandidateStale):
 		writeConversationError(w, r, http.StatusConflict, "approval_conflict", "device lifecycle image is stale; refresh and retry")
-	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryFileCASInvalid),
-		errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryOwnerMismatch),
-		errors.Is(err, deviceinventory.ErrLifecycleRegistryOwnerMismatch),
-		errors.Is(err, deviceinventory.ErrLifecycleRegistryInvalidState):
+	case errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryFileCASInvalid),
+		errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryOwnerMismatch),
+		errors.Is(err, inventoryregistry.ErrLifecycleRegistryOwnerMismatch),
+		errors.Is(err, inventoryregistry.ErrLifecycleRegistryInvalidState):
 		writeConversationError(w, r, http.StatusBadGateway, "lifecycle_registry_invalid", "lifecycle registry source response is invalid")
 	default:
 		var approvalErr deviceapproval.ErrorCode
@@ -267,16 +267,16 @@ func writeLifecycleApprovalCandidateComputeError(w http.ResponseWriter, r *http.
 
 func writeLifecycleApprovalCandidateError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryFileCASConflict):
+	case errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryFileCASConflict):
 		writeConversationError(w, r, http.StatusConflict, "approval_conflict", "lifecycle registry changed; refresh and retry")
-	case errors.Is(err, deviceinventory.ErrLifecycleRegistryOwnerMismatch):
+	case errors.Is(err, inventoryregistry.ErrLifecycleRegistryOwnerMismatch):
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "lifecycle registry owner does not match the authenticated principal")
 	case errors.Is(err, deviceapproval.ErrRevocationTerminal),
 		errors.Is(err, deviceapproval.ErrInvalidTransition),
 		errors.Is(err, deviceapproval.ErrRotationKeyUnchanged),
 		errors.Is(err, deviceapproval.ErrKeyGenerationOverflow):
 		writeConversationError(w, r, http.StatusConflict, "approval_conflict", "device approval lifecycle transition is not allowed")
-	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryFileCASWrite):
+	case errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryFileCASWrite):
 		writeConversationBackendUnavailable(w, r)
 	default:
 		writeConversationError(w, r, http.StatusBadRequest, "approval_rejected", "device approval candidate was rejected")

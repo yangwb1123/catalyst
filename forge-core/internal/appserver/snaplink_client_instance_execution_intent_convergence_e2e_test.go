@@ -8,6 +8,10 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,10 +19,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceRunnerExecutionIntentConvergenceE2EWhenConfigured(t *testing.T) {
@@ -28,7 +28,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerExecutionIntentConvergenceE2EW
 
 	issuer, _, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	sessionSource, resourceSource, inventorySource := newExecutionIntentConvergenceSources(t, owner)
@@ -36,7 +36,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerExecutionIntentConvergenceE2EW
 	server := newExecutionIntentConvergenceServer(t, authenticator, recorder, sessionSource, resourceSource, inventorySource)
 	assertExecutionIntentConvergedPair(t, server, token, owner, sessionSource, resourceSource)
 	request := runnerExecutionIntentPreviewRequest(owner, "conversation-001", "run-001")
-	expected, err := deviceplacement.ObserveRunnerExecutionIntent(request)
+	expected, err := placementrunner.ObserveRunnerExecutionIntent(request)
 	if err != nil {
 		t.Fatalf("paired Runner execution-intent fixture is invalid: %v request=%#v", err, request)
 	}
@@ -52,23 +52,23 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerExecutionIntentConvergenceE2EW
 	assertExecutionIntentProductionClosed(t, authenticator, token, previewPath, body)
 }
 
-func newExecutionIntentConvergenceSources(t *testing.T, owner deviceplacement.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, *fixtureDeviceInventoryReadV2Source) {
+func newExecutionIntentConvergenceSources(t *testing.T, owner placementowner.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, *fixtureDeviceInventoryReadV2Source) {
 	t.Helper()
-	instances := []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-cli", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-001", "conversation-002"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-tui", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-web", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "idle"},
-		{InstanceID: "client-app", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-mobile", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "idle"},
+	instances := []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-cli", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-001", "conversation-002"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-tui", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-web", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "idle"},
+		{InstanceID: "client-app", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-mobile", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "idle"},
 	}
-	sessionView, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{Owner: owner, Instances: instances},
+	sessionView, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{Owner: owner, Instances: instances},
 	)
 	if err != nil {
 		t.Fatalf("observe paired session view: %v", err)
 	}
 	resourceView := fixtureClientInstanceResourceView(owner)
-	resourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), sessionView.Instances...)
+	resourceView.Instances = append([]placementclient.ClientInstanceSessionViewInstance(nil), sessionView.Instances...)
 	if err := resourceView.Validate(); err != nil {
 		t.Fatalf("validate paired resource view: %v", err)
 	}
@@ -104,15 +104,15 @@ func newExecutionIntentConvergenceServer(t *testing.T, authenticator *authn.Auth
 	return server
 }
 
-func assertExecutionIntentConvergedPair(t *testing.T, server *httptest.Server, token string, owner deviceplacement.Owner, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource) {
+func assertExecutionIntentConvergedPair(t *testing.T, server *httptest.Server, token string, owner placementowner.Owner, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource) {
 	t.Helper()
 	client := server.Client()
 	gotSession := readSnaplinkClientInstanceSessionView(t, client, server.URL, token)
 	gotResource := readSnaplinkClientInstanceResourceView(t, client, server.URL, token)
 	if gotSession.Owner != owner || gotResource.Owner != owner ||
 		sessionSource.calls != 1 || resourceSource.calls != 1 ||
-		sessionSource.owner != (model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
-		resourceSource.owner != (model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
+		sessionSource.owner != (sessionOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
+		resourceSource.owner != (sessionOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
 		len(gotSession.Instances) != 5 || len(gotResource.Instances) != 5 ||
 		string(marshalConvergenceJSON(t, gotSession.Instances)) != string(marshalConvergenceJSON(t, gotResource.Instances)) {
 		t.Fatalf("owner/pair convergence session=%#v resource=%#v sources=%#v/%#v",
@@ -124,7 +124,7 @@ func assertExecutionIntentConvergedPair(t *testing.T, server *httptest.Server, t
 	}
 }
 
-func assertExecutionIntentHTTPPreview(t *testing.T, server *httptest.Server, token, previewPath string, body []byte, owner deviceplacement.Owner, expected deviceplacement.RunnerExecutionIntentObservation) {
+func assertExecutionIntentHTTPPreview(t *testing.T, server *httptest.Server, token, previewPath string, body []byte, owner placementowner.Owner, expected placementrunner.RunnerExecutionIntentObservation) {
 	t.Helper()
 	previewResponse := snaplinkConversationRequest(t, server.Client(), server.URL, token,
 		http.MethodPost, previewPath, "", string(body))
@@ -132,14 +132,14 @@ func assertExecutionIntentHTTPPreview(t *testing.T, server *httptest.Server, tok
 		t.Fatalf("paired Runner execution-intent status=%d body=%q",
 			previewResponse.StatusCode, readConversationClientBody(t, previewResponse))
 	}
-	var preview deviceplacement.RunnerExecutionIntentObservation
+	var preview placementrunner.RunnerExecutionIntentObservation
 	previewBody := readConversationClientBody(t, previewResponse)
 	if err := json.Unmarshal([]byte(previewBody), &preview); err != nil {
 		t.Fatalf("decode paired Runner execution-intent: %v body=%q", err, previewBody)
 	}
 	if preview != expected ||
 		preview.Owner != owner || preview.SelectedTargetID != nil ||
-		preview.Authority != (deviceplacement.RunnerExecutionIntentAuthority{}) ||
+		preview.Authority != (placementrunner.RunnerExecutionIntentAuthority{}) ||
 		!preview.PreviewOnly {
 		t.Fatalf("paired Runner execution-intent=%#v expected=%#v", preview, expected)
 	}
@@ -150,7 +150,7 @@ func assertExecutionIntentHTTPPreview(t *testing.T, server *httptest.Server, tok
 	}
 }
 
-func assertExecutionIntentCLIConvergence(t *testing.T, configuredExecutable, apiURL, token, previewPath string, body []byte, recorder *conversationHTTPRecorder, request deviceplacement.RunnerExecutionIntentRequest, expected deviceplacement.RunnerExecutionIntentObservation) {
+func assertExecutionIntentCLIConvergence(t *testing.T, configuredExecutable, apiURL, token, previewPath string, body []byte, recorder *conversationHTTPRecorder, request placementrunner.RunnerExecutionIntentRequest, expected placementrunner.RunnerExecutionIntentObservation) {
 	t.Helper()
 	executable, err := exec.LookPath(configuredExecutable)
 	if err != nil {
@@ -167,7 +167,7 @@ func assertExecutionIntentCLIConvergence(t *testing.T, configuredExecutable, api
 	assertExecutionIntentCLIRequests(t, executable, apiURL, token, previewPath, inputPath, recorder, request, expected)
 }
 
-func assertExecutionIntentCLIRequests(t *testing.T, executable, apiURL, token, previewPath, inputPath string, recorder *conversationHTTPRecorder, request deviceplacement.RunnerExecutionIntentRequest, expected deviceplacement.RunnerExecutionIntentObservation) {
+func assertExecutionIntentCLIRequests(t *testing.T, executable, apiURL, token, previewPath, inputPath string, recorder *conversationHTTPRecorder, request placementrunner.RunnerExecutionIntentRequest, expected placementrunner.RunnerExecutionIntentObservation) {
 	t.Helper()
 	visibleStart := len(recorder.snapshot())
 	output, stderr, err := runForgeRuntimeCLI(
@@ -177,12 +177,12 @@ func assertExecutionIntentCLIRequests(t *testing.T, executable, apiURL, token, p
 	if err != nil {
 		t.Fatalf("authenticated instance-filtered Runner execution-intent CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var cliObservation deviceplacement.RunnerExecutionIntentObservation
+	var cliObservation placementrunner.RunnerExecutionIntentObservation
 	if err := json.Unmarshal([]byte(output), &cliObservation); err != nil {
 		t.Fatalf("decode instance-filtered Runner execution-intent CLI: %v stdout=%q", err, output)
 	}
 	if cliObservation != expected || cliObservation.SelectedTargetID != nil ||
-		cliObservation.Authority != (deviceplacement.RunnerExecutionIntentAuthority{}) {
+		cliObservation.Authority != (placementrunner.RunnerExecutionIntentAuthority{}) {
 		t.Fatalf("instance-filtered Runner execution-intent=%#v expected=%#v", cliObservation, expected)
 	}
 	assertRunnerExecutionIntentCLIRequestOrder(t, recorder.snapshot()[visibleStart:], previewPath, true)
@@ -265,7 +265,7 @@ func readSnaplinkClientInstanceSessionView(
 	t *testing.T,
 	client *http.Client,
 	baseURL, token string,
-) deviceplacement.ClientInstanceSessionViewObservation {
+) placementclient.ClientInstanceSessionViewObservation {
 	t.Helper()
 	response := snaplinkConversationRequest(t, client, baseURL, token,
 		http.MethodGet, clientInstanceSessionViewCandidatePath, "", "")
@@ -273,7 +273,7 @@ func readSnaplinkClientInstanceSessionView(
 		t.Fatalf("paired session view status=%d body=%q", response.StatusCode,
 			readConversationClientBody(t, response))
 	}
-	var view deviceplacement.ClientInstanceSessionViewObservation
+	var view placementclient.ClientInstanceSessionViewObservation
 	body := readConversationClientBody(t, response)
 	if err := json.Unmarshal([]byte(body), &view); err != nil {
 		t.Fatalf("decode paired session view: %v body=%q", err, body)
@@ -288,7 +288,7 @@ func readSnaplinkClientInstanceResourceView(
 	t *testing.T,
 	client *http.Client,
 	baseURL, token string,
-) deviceplacement.ClientInstanceResourceViewObservation {
+) placementclient.ClientInstanceResourceViewObservation {
 	t.Helper()
 	response := snaplinkConversationRequest(t, client, baseURL, token,
 		http.MethodGet, clientInstanceResourceViewCandidatePath, "", "")
@@ -296,7 +296,7 @@ func readSnaplinkClientInstanceResourceView(
 		t.Fatalf("paired resource view status=%d body=%q", response.StatusCode,
 			readConversationClientBody(t, response))
 	}
-	var view deviceplacement.ClientInstanceResourceViewObservation
+	var view placementclient.ClientInstanceResourceViewObservation
 	body := readConversationClientBody(t, response)
 	if err := json.Unmarshal([]byte(body), &view); err != nil {
 		t.Fatalf("decode paired resource view: %v body=%q", err, body)

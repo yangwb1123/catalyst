@@ -62,6 +62,9 @@ const DOWNGRADE_V17_TO_V10_SQL: &str = "PRAGMA foreign_keys=OFF;
                SELECT * FROM group_agent_graph_node_dispatch_requests;
              CREATE TEMP TABLE saved_seq3 AS
                SELECT * FROM group_agent_graph_run_events WHERE seq=3;
+             DROP TABLE IF EXISTS local_intent_cancellations;
+             DROP INDEX IF EXISTS pending_run_intents_owner_project_page;
+             DROP TABLE IF EXISTS intent_run_bindings;
              DROP INDEX IF EXISTS pending_run_intents_owner_conversation_page;
              DROP TABLE IF EXISTS pending_run_intent_events;
              DROP TABLE IF EXISTS pending_run_intents;

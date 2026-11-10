@@ -7,6 +7,8 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementlocalrunner "forgeos/forge-core/internal/deviceplacement/localrunner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,9 +17,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedLocalRunnerPreviewWhenConfigured(t *testing.T) {
@@ -69,7 +68,7 @@ func newSnaplinkLocalRunnerPreviewTestServer(
 	t.Helper()
 	candidate := newConversationRoutesWithInertExecutionAPIAndLocalRunnerPreview(
 		nil, nil, &localRunnerPreviewCandidateConfig{
-			Enabled: true, Adapter: deviceplacement.LocalRunnerPreviewAdapter{Executor: fake},
+			Enabled: true, Adapter: placementlocalrunner.LocalRunnerPreviewAdapter{Executor: fake},
 		},
 	)
 	handler := authenticator.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -98,13 +97,13 @@ func assertSnaplinkLocalRunnerPreviewResponse(t *testing.T, response *http.Respo
 		t.Fatalf("Snaplink local Runner preview status=%d body=%q", response.StatusCode, readConversationClientBody(t, response))
 	}
 	responseBody := readConversationClientBody(t, response)
-	var observation deviceplacement.LocalRunnerPreviewObservation
+	var observation placementlocalrunner.LocalRunnerPreviewObservation
 	if err := json.Unmarshal([]byte(responseBody), &observation); err != nil {
 		t.Fatalf("decode Snaplink local Runner preview: %v body=%q", err, responseBody)
 	}
 	if err := observation.Validate(); err != nil || observation.Intent.Owner.Subject != snaplinkForgeTestUser ||
 		observation.Intent.ConversationID != "conversation-001" || observation.SessionReceipt.SelectedTargetID != nil ||
-		observation.Authority != (deviceplacement.LocalRunnerPreviewAuthority{}) {
+		observation.Authority != (placementlocalrunner.LocalRunnerPreviewAuthority{}) {
 		t.Fatalf("Snaplink local Runner preview=%#v calls=%d err=%v", observation, fake.calls, err)
 	}
 	if strings.Contains(responseBody, "snaplink private output") || strings.Contains(responseBody, "fence-001") {
@@ -140,7 +139,7 @@ func assertSnaplinkLocalRunnerPreviewDefaultBoundary(
 
 func runForgeRuntimeLocalRunnerPreviewRemoteCLI(
 	t *testing.T, executable, apiURL, accessToken, inputPath string,
-	request deviceplacement.LocalRunnerPreviewRequest,
+	request placementlocalrunner.LocalRunnerPreviewRequest,
 ) {
 	t.Helper()
 	output, stderr, err := runForgeRuntimeCLI(t, executable, apiURL, accessToken, t.TempDir(),
@@ -148,7 +147,7 @@ func runForgeRuntimeLocalRunnerPreviewRemoteCLI(
 	if err != nil {
 		t.Fatalf("authenticated Rust local Runner preview failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var observation deviceplacement.LocalRunnerPreviewObservation
+	var observation placementlocalrunner.LocalRunnerPreviewObservation
 	if err := json.Unmarshal([]byte(output), &observation); err != nil {
 		t.Fatalf("decode authenticated Rust local Runner preview: %v stdout=%q", err, output)
 	}
@@ -156,7 +155,7 @@ func runForgeRuntimeLocalRunnerPreviewRemoteCLI(
 		observation.Intent.Owner.Subject != request.Intent.Owner.Subject ||
 		observation.Intent.ConversationID != request.Intent.ConversationID ||
 		observation.SessionReceipt.SelectedTargetID != nil ||
-		observation.Authority != (deviceplacement.LocalRunnerPreviewAuthority{}) {
+		observation.Authority != (placementlocalrunner.LocalRunnerPreviewAuthority{}) {
 		t.Fatalf("authenticated Rust local Runner preview=%#v err=%v", observation, err)
 	}
 }

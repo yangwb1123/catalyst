@@ -7,14 +7,14 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceSessionResourceConvergenceE2EWhenConfigured(t *testing.T) {
@@ -23,7 +23,7 @@ func TestSnaplinkAuthenticatedClientInstanceSessionResourceConvergenceE2EWhenCon
 	}
 
 	issuer, ssoClient, token, authenticator := newSnaplinkConvergenceIdentity(t)
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	sessionSource, resourceSource := newPairedConvergenceSources(t, owner)
@@ -62,42 +62,42 @@ func newSnaplinkConvergenceIdentity(t *testing.T) (string, *http.Client, string,
 	return issuer, ssoClient, token, authenticator
 }
 
-func newPairedConvergenceSources(t *testing.T, owner deviceplacement.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource) {
+func newPairedConvergenceSources(t *testing.T, owner placementowner.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource) {
 	t.Helper()
 	instances := pairedConvergenceInstances()
-	sessionView, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{Owner: owner, Instances: instances},
+	sessionView, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{Owner: owner, Instances: instances},
 	)
 	if err != nil {
 		t.Fatalf("observe paired session view: %v", err)
 	}
 	resourceView := fixtureClientInstanceResourceView(owner)
-	resourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), sessionView.Instances...)
+	resourceView.Instances = append([]placementclient.ClientInstanceSessionViewInstance(nil), sessionView.Instances...)
 	if err := resourceView.Validate(); err != nil {
 		t.Fatalf("validate paired resource view: %v", err)
 	}
 	return &fixtureClientInstanceSessionViewSource{value: sessionView}, &fixtureClientInstanceResourceViewSource{value: resourceView}
 }
 
-func pairedConvergenceInstances() []deviceplacement.ClientInstanceSessionViewInstance {
-	return []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-cli", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-tui", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-web", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
-		{InstanceID: "client-app", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-mobile", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "idle"},
+func pairedConvergenceInstances() []placementclient.ClientInstanceSessionViewInstance {
+	return []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-cli", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-tui", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-web", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
+		{InstanceID: "client-app", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-mobile", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "idle"},
 	}
 }
 
-func assertSessionResourceConvergence(t *testing.T, owner deviceplacement.Owner, gotSession deviceplacement.ClientInstanceSessionViewObservation, gotResource deviceplacement.ClientInstanceResourceViewObservation, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource) {
+func assertSessionResourceConvergence(t *testing.T, owner placementowner.Owner, gotSession placementclient.ClientInstanceSessionViewObservation, gotResource placementclient.ClientInstanceResourceViewObservation, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource) {
 	t.Helper()
 	if gotSession.Owner != owner || gotResource.Owner != owner ||
 		sessionSource.calls != 1 || resourceSource.calls != 1 ||
 		sessionSource.owner.Issuer != owner.Issuer || sessionSource.owner.Subject != owner.Subject || sessionSource.owner.TenantID != owner.TenantID ||
 		resourceSource.owner.Issuer != owner.Issuer || resourceSource.owner.Subject != owner.Subject || resourceSource.owner.TenantID != owner.TenantID ||
 		len(gotSession.Instances) != 5 || len(gotResource.Instances) != 5 ||
-		gotSession.Authority != (deviceplacement.ClientInstanceSessionViewAuthority{}) ||
-		gotResource.Authority != (deviceplacement.ClientInstanceResourceViewAuthority{}) {
+		gotSession.Authority != (placementclient.ClientInstanceSessionViewAuthority{}) ||
+		gotResource.Authority != (placementclient.ClientInstanceResourceViewAuthority{}) {
 		t.Fatalf("paired owner/source/authority projection session=%#v resource=%#v session_source=%#v resource_source=%#v", gotSession, gotResource, sessionSource, resourceSource)
 	}
 	wantInstanceIDs := []string{"client-app", "client-cli", "client-mobile", "client-tui", "client-web"}

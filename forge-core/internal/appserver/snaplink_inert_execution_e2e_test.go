@@ -2,10 +2,9 @@ package appserver
 
 import (
 	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"forgeos/forge-core/internal/runtimebridge"
-	intentmodel "forgeos/forge-core/internal/runtimebridge/intentmodel"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	"forgeos/forge-core/internal/runtimebridge/intentmodel"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -89,7 +88,7 @@ func newSnaplinkInertExecutionFixture(t *testing.T, executable string) *snaplink
 	// The inventory route is mounted only in this test process. The production
 	// route constructor remains unchanged and therefore still returns 404.
 	deviceInventorySource := &fixtureDeviceInventoryReadSource{
-		value: fixtureDeviceInventoryReadValueMultiple(deviceplacement.Owner{
+		value: fixtureDeviceInventoryReadValueMultiple(placementowner.Owner{
 			Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 		}),
 	}
@@ -193,7 +192,7 @@ func (fixture *snaplinkInertExecutionFixture) runInventoryClient(t *testing.T) {
 	// The Rust CLI has already exercised the same candidate before this
 	// Flutter read. Keep the source count explicit so a hidden retry or
 	// extra device request cannot pass unnoticed.
-	if deviceInventorySource.calls != 2 || deviceInventorySource.owner != (model.Owner{
+	if deviceInventorySource.calls != 2 || deviceInventorySource.owner != (sessionOwner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}) {
 		t.Fatalf("Flutter inventory candidate source=%#v; expected one CLI and one Flutter verified-owner read", deviceInventorySource)

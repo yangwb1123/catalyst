@@ -3,27 +3,27 @@ package appserver
 import (
 	"encoding/json"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-func clientInstanceLiveRefreshRows(suffix string) []deviceplacement.ClientInstanceSessionViewInstance {
+func clientInstanceLiveRefreshRows(suffix string) []placementclient.ClientInstanceSessionViewInstance {
 	return clientInstanceLiveRefreshRowsForConversations(suffix, "conversation-a", "conversation-b")
 }
 
 func clientInstanceLiveRefreshRowsForConversations(
 	suffix, firstConversationID, secondConversationID string,
-) []deviceplacement.ClientInstanceSessionViewInstance {
-	return []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-cli-live-" + suffix, ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{firstConversationID, secondConversationID}, ObservedAtMS: 201500, Status: "active"},
-		{InstanceID: "client-tui-live-" + suffix, ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{secondConversationID}, ObservedAtMS: 201500, Status: "active"},
-		{InstanceID: "client-web-live-" + suffix, ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{firstConversationID}, ObservedAtMS: 201500, Status: "active"},
-		{InstanceID: "client-app-live-" + suffix, ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{firstConversationID}, ObservedAtMS: 201500, Status: "active"},
-		{InstanceID: "client-mobile-live-" + suffix, ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{secondConversationID}, ObservedAtMS: 201500, Status: "active"},
+) []placementclient.ClientInstanceSessionViewInstance {
+	return []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-cli-live-" + suffix, ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{firstConversationID, secondConversationID}, ObservedAtMS: 201500, Status: "active"},
+		{InstanceID: "client-tui-live-" + suffix, ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{secondConversationID}, ObservedAtMS: 201500, Status: "active"},
+		{InstanceID: "client-web-live-" + suffix, ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{firstConversationID}, ObservedAtMS: 201500, Status: "active"},
+		{InstanceID: "client-app-live-" + suffix, ClientKind: placementclient.ClientKindApp, SessionIDs: []string{firstConversationID}, ObservedAtMS: 201500, Status: "active"},
+		{InstanceID: "client-mobile-live-" + suffix, ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{secondConversationID}, ObservedAtMS: 201500, Status: "active"},
 	}
 }
 
@@ -42,7 +42,7 @@ func runForgeRuntimeClientInstanceViewsCLIRefreshE2EWithToken(
 	if err != nil {
 		t.Fatalf("live client-instance session CLI refresh failed: stderr=%q stdout=%q err=%v", sessionStderr, sessionOutput, err)
 	}
-	var sessionView deviceplacement.ClientInstanceSessionViewObservation
+	var sessionView placementclient.ClientInstanceSessionViewObservation
 	if err := json.Unmarshal([]byte(sessionOutput), &sessionView); err != nil {
 		t.Fatalf("decode live client-instance session CLI refresh: %v stdout=%q", err, sessionOutput)
 	}
@@ -59,7 +59,7 @@ func runForgeRuntimeClientInstanceViewsCLIRefreshE2EWithToken(
 	if err != nil {
 		t.Fatalf("live client-instance resource CLI refresh failed: stderr=%q stdout=%q err=%v", resourceStderr, resourceOutput, err)
 	}
-	var resourceView deviceplacement.ClientInstanceResourceViewObservation
+	var resourceView placementclient.ClientInstanceResourceViewObservation
 	if err := json.Unmarshal([]byte(resourceOutput), &resourceView); err != nil {
 		t.Fatalf("decode live client-instance resource CLI refresh: %v stdout=%q", err, resourceOutput)
 	}
@@ -142,7 +142,7 @@ func lifecycleRegistrySourceStateRevision(
 	owner deviceidentity.Owner,
 	deviceID, instanceID string,
 	revision uint64,
-) deviceinventory.PersistedEnrollmentHeartbeatLifecycleState {
+) inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState {
 	t.Helper()
 	if revision == 0 {
 		t.Fatal("lifecycle registry revision must be positive")

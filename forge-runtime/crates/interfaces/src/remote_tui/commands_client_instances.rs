@@ -115,13 +115,12 @@ async fn read_session_view<W: Write>(
         Ok(response) => response,
         Err(error) => return report_failure(state, "session-view", &error, writer),
     };
-    crate::device_client_session_view_command::write_remote_output(&response, writer).map_err(
-        |error| {
+    crate::device::device_client_session_view_command::write_remote_output(&response, writer)
+        .map_err(|error| {
             RemoteError(format!(
                 "client-instance/session-view response could not be rendered: {error}"
             ))
-        },
-    )?;
+        })?;
     // An explicit authenticated read opts this TUI process into
     // refreshing the same owner-bound observation during later `sync`
     // commands. The observation is display-only and never enables
@@ -141,12 +140,14 @@ async fn read_resource_view<W: Write>(
         Ok(response) => response,
         Err(error) => return report_failure(state, "resource-view", &error, writer),
     };
-    crate::device_client_instance_resource_view_command::write_remote_output(&response, writer)
-        .map_err(|error| {
-            RemoteError(format!(
-                "client-instance/resource-view response could not be rendered: {error}"
-            ))
-        })?;
+    crate::device::device_client_instance_resource_view_command::write_remote_output(
+        &response, writer,
+    )
+    .map_err(|error| {
+        RemoteError(format!(
+            "client-instance/resource-view response could not be rendered: {error}"
+        ))
+    })?;
     // Keep refresh opt-in and process-local, matching session-view.
     state.client_instance_resource_view_observed = Some(response);
     state.refresh_client_instance_observation_status();
@@ -174,19 +175,21 @@ async fn read_converged_views<W: Write>(
         "remote client-instance/session-resource-convergence [forge.client-instance-session-resource-convergence/v1] converged=true read_only=true"
     )
     .map_err(io_error)?;
-    crate::device_client_session_view_command::write_remote_output(session_view, writer).map_err(
-        |error| {
+    crate::device::device_client_session_view_command::write_remote_output(session_view, writer)
+        .map_err(|error| {
             RemoteError(format!(
                 "client-instance/session-view response could not be rendered: {error}"
             ))
-        },
-    )?;
-    crate::device_client_instance_resource_view_command::write_remote_output(resource_view, writer)
-        .map_err(|error| {
-            RemoteError(format!(
-                "client-instance/resource-view response could not be rendered: {error}"
-            ))
         })?;
+    crate::device::device_client_instance_resource_view_command::write_remote_output(
+        resource_view,
+        writer,
+    )
+    .map_err(|error| {
+        RemoteError(format!(
+            "client-instance/resource-view response could not be rendered: {error}"
+        ))
+    })?;
     writeln!(
         writer,
         "Client-instance session/resource observations converged; both snapshots committed."

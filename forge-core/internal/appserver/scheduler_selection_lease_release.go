@@ -5,17 +5,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"forgeos/forge-core/internal/executionleaseregistry"
-	"net/http"
-
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
 	"forgeos/forge-core/internal/deviceplacement"
 	"forgeos/forge-core/internal/executionlease"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	"forgeos/forge-core/internal/executionleaseregistry"
+	"net/http"
 )
 
-func (handler schedulerSelectionLeaseReleaseHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler schedulerSelectionLeaseReleaseHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.EscapedPath() != schedulerSelectionLeaseReleasePath {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
 		return
@@ -44,7 +42,7 @@ func (handler schedulerSelectionLeaseReleaseHandler) ServeHTTP(w http.ResponseWr
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "scheduler lease release request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -54,7 +52,7 @@ func (handler schedulerSelectionLeaseReleaseHandler) ServeHTTP(w http.ResponseWr
 
 func (handler schedulerSelectionLeaseReleaseHandler) releaseLease(
 	w http.ResponseWriter, r *http.Request, request schedulerSelectionLeaseReleaseRequest,
-	owner model.Owner, idempotencyKey string,
+	owner sessionOwner, idempotencyKey string,
 ) {
 	releasedAtMS, err := handler.now(r.Context())
 	if err != nil {
@@ -71,7 +69,7 @@ func (handler schedulerSelectionLeaseReleaseHandler) releaseLease(
 		return
 	}
 	digest := sha256.Sum256(canonicalRequest)
-	registry, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapter(
+	registry, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapter(
 		handler.registryPath,
 		deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 	)
@@ -95,12 +93,12 @@ func (handler schedulerSelectionLeaseReleaseHandler) releaseLease(
 }
 
 func writeSchedulerSelectionLeaseReleaseResponse(
-	w http.ResponseWriter, r *http.Request, owner model.Owner, entry executionleaseregistry.RegistryEntry, replayed bool,
+	w http.ResponseWriter, r *http.Request, owner sessionOwner, entry executionleaseregistry.RegistryEntry, replayed bool,
 ) {
 	response := schedulerSelectionLeaseReleaseResponse{
 		SchemaVersion:  executionleaseregistry.RegistrySchemaVersion,
 		EvaluationMode: executionleaseregistry.RegistryReleaseEvaluationMode,
-		Owner:          deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		Owner:          owner.placementOwner(),
 		ConversationID: entry.ConversationID, RunID: entry.RunID, AttemptID: entry.AttemptID,
 		DeviceID: entry.DeviceID, InstanceID: entry.InstanceID, Epoch: entry.Grant.Epoch,
 		ReleasedAtMS: entry.ReleasedAtMS, Replayed: replayed,
@@ -140,6 +138,6 @@ func schedulerSelectionLeaseError(w http.ResponseWriter, r *http.Request, err er
 	}
 }
 
-func validSchedulerSelectionLeaseOwner(value model.Owner, owner deviceidentity.Owner) bool {
-	return value == (model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID})
+func validSchedulerSelectionLeaseOwner(value sessionOwner, owner deviceidentity.Owner) bool {
+	return value == (sessionOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID})
 }

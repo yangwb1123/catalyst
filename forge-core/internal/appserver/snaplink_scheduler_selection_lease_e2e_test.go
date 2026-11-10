@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"forgeos/forge-core/internal/devicefabricgate"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
 	"forgeos/forge-core/internal/deviceplacement"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
 	"forgeos/forge-core/internal/runtimebridge"
 	runtimebridgemodel "forgeos/forge-core/internal/runtimebridge/model"
 	"io"
@@ -136,8 +138,8 @@ func newSchedulerLeaseE2EConfig(t *testing.T, stateDir, runtimeExecutable, runti
 	now := time.Now().UnixMilli()
 	first := schedulerLeaseFreshLifecycleState(t, owner, "device-a", "runner-a", 1, now)
 	second := schedulerLeaseFreshLifecycleState(t, owner, "device-b", "runner-b", 1, now)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{second, first})
-	policyPath := writePlacementPolicySourceFile(t, owner, []deviceplacement.PlacementPolicy{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{second, first})
+	policyPath := writePlacementPolicySourceFile(t, owner, []placementpolicy.PlacementPolicy{
 		schedulerLeasePolicy(first),
 		schedulerLeasePolicy(second),
 	})
@@ -260,7 +262,7 @@ func assertSchedulerLeaseE2EPreview(t *testing.T, client *http.Client, apiURL, t
 	if previewResponse.StatusCode != http.StatusOK {
 		t.Fatalf("policy-complete scheduler preview status=%d body=%q", previewResponse.StatusCode, previewPayload)
 	}
-	var preview deviceplacement.SchedulerSelectionPreviewObservation
+	var preview placementinventorypolicy.SchedulerSelectionPreviewObservation
 	if err := json.Unmarshal(previewPayload, &preview); err != nil {
 		t.Fatalf("decode policy-complete scheduler preview: %v body=%q", err, previewPayload)
 	}
@@ -268,7 +270,7 @@ func assertSchedulerLeaseE2EPreview(t *testing.T, client *http.Client, apiURL, t
 		preview.SelectedDeviceID == nil || *preview.SelectedDeviceID != "device-a" ||
 		preview.SelectedInstanceID == nil || *preview.SelectedInstanceID != "runner-a" ||
 		preview.SelectionReason != "first_sorted_eligible_candidate" ||
-		preview.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
+		preview.Authority != (placementinventorypolicy.SchedulerSelectionPreviewAuthority{}) {
 		t.Fatalf("policy-complete scheduler preview=%#v err=%v", preview, err)
 	}
 }

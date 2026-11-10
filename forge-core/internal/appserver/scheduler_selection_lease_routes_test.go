@@ -2,25 +2,26 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
 	"forgeos/forge-core/internal/executionleaseregistry"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
+	"forgeos/forge-core/internal/statefs"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
-	"forgeos/forge-core/internal/statefs"
 )
 
 func TestSchedulerSelectionLeaseRemainsClosedWithoutExplicitRegistry(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 		lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1),
 	})
 	activation := acceptedInventoryActivation()
@@ -66,7 +67,7 @@ func TestSchedulerSelectionLeaseRemainsClosedWithoutExplicitRegistry(t *testing.
 func TestSchedulerSelectionLeaseMountedByExecuteRegistryAndFailsClosedOnUnknownPolicy(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 		lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1),
 	})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
@@ -208,8 +209,8 @@ func schedulerSelectionLeasePolicyTestSources(t *testing.T, owner deviceidentity
 	state.Heartbeat.Instance.CapabilityLeaseExpiresAtMS = uint64(now + 59_000)
 	state.Inventory.Runner.ServerObservedAtMS = uint64(now - 1_000)
 	state.Inventory.Runner.CapabilityLeaseExpiresAtMS = uint64(now + 59_000)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
-	policyPath := writePlacementPolicySourceFile(t, owner, []deviceplacement.PlacementPolicy{{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
+	policyPath := writePlacementPolicySourceFile(t, owner, []placementpolicy.PlacementPolicy{{
 		DeviceID: "device-a", InstanceID: "runner-a", Revision: state.Revision,
 		Generation: state.Heartbeat.Instance.Generation, HeartbeatSequence: state.Heartbeat.Instance.HeartbeatSequence,
 		DataResidencyZones: []string{"us-west"}, TrustZone: "standard", SandboxLevels: []string{"container"},
@@ -238,14 +239,14 @@ func assertSchedulerSelectionLeasePolicyPreview(t *testing.T, routes http.Handle
 	if previewResponse.Code != http.StatusOK {
 		t.Fatalf("policy-complete scheduler preview status=%d body=%q", previewResponse.Code, previewResponse.Body.String())
 	}
-	var preview deviceplacement.SchedulerSelectionPreviewObservation
+	var preview placementinventorypolicy.SchedulerSelectionPreviewObservation
 	if err := json.Unmarshal(previewResponse.Body.Bytes(), &preview); err != nil {
 		t.Fatalf("decode policy-complete scheduler preview: %v", err)
 	}
 	if err := preview.Validate(); err != nil || !preview.SelectionAvailable || preview.SelectionReason != "first_sorted_eligible_candidate" ||
 		preview.SelectedDeviceID == nil || *preview.SelectedDeviceID != "device-a" ||
 		preview.SelectedInstanceID == nil || *preview.SelectedInstanceID != "runner-a" ||
-		preview.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
+		preview.Authority != (placementinventorypolicy.SchedulerSelectionPreviewAuthority{}) {
 		t.Fatalf("policy-complete scheduler preview=%#v err=%v", preview, err)
 	}
 }
@@ -319,17 +320,17 @@ func assertSchedulerSelectionTestLeaseRelease(t *testing.T, routes http.Handler,
 func writePlacementPolicySourceFile(
 	t *testing.T,
 	owner deviceidentity.Owner,
-	policies []deviceplacement.PlacementPolicy,
+	policies []placementpolicy.PlacementPolicy,
 ) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "placement-policy-registry.json")
-	value := deviceplacement.PlacementPolicyRegistry{
-		SchemaVersion:  deviceplacement.PlacementPolicyRegistrySchemaVersion,
-		EvaluationMode: deviceplacement.PlacementPolicyRegistryEvaluationMode,
-		Owner:          deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+	value := placementpolicy.PlacementPolicyRegistry{
+		SchemaVersion:  placementpolicy.PlacementPolicyRegistrySchemaVersion,
+		EvaluationMode: placementpolicy.PlacementPolicyRegistryEvaluationMode,
+		Owner:          placementowner.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		Policies:       policies,
 	}
-	if err := deviceplacement.ValidatePlacementPolicyRegistry(value); err != nil {
+	if err := placementpolicy.ValidatePlacementPolicyRegistry(value); err != nil {
 		t.Fatal(err)
 	}
 	data, err := json.Marshal(value)

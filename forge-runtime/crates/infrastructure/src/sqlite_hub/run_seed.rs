@@ -83,7 +83,7 @@ fn replay_existing(
     begin_run_locked(transaction, &normalized)
 }
 
-fn ensure_seed_prefix(
+pub(super) fn ensure_seed_prefix(
     transaction: &Transaction<'_>,
     result: &BeginRunResult,
 ) -> Result<(), RunStoreError> {

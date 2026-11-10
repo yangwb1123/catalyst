@@ -3,17 +3,16 @@ package appserver
 import (
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/authn"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
+	"forgeos/forge-core/internal/executionlease"
 	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // runnerTransportAdmissionPath is a metadata-only join between a caller's
@@ -38,7 +37,7 @@ func newRunnerTransportAdmissionRoutes(config *runnerTransportAdmissionConfig) h
 		registryPath: config.RegistryPath,
 		now:          config.Now,
 		backend:      config.Backend,
-	}.ServeHTTP), runnerTransportAdmissionScope)
+	}.serveHTTP), runnerTransportAdmissionScope)
 }
 
 func serveDisabledRunnerTransportAdmission(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +50,7 @@ type runnerTransportAdmissionHandler struct {
 	backend      conversationBackend
 }
 
-func (handler runnerTransportAdmissionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler runnerTransportAdmissionHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	conversationID, runID, ok := runnerTransportAdmissionPathIDs(r.URL.EscapedPath())
 	if !ok {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
@@ -66,7 +65,7 @@ func (handler runnerTransportAdmissionHandler) ServeHTTP(w http.ResponseWriter, 
 		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	var request deviceplacement.RunnerTransportAdmissionRequest
+	var request placementdispatch.RunnerTransportAdmissionRequest
 	body, err := readStrictConversationJSON(w, r, &request)
 	if err != nil {
 		writeConversationRequestError(w, r, err)
@@ -79,12 +78,12 @@ func (handler runnerTransportAdmissionHandler) ServeHTTP(w http.ResponseWriter, 
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner transport admission request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
 	}
-	declaredOwner := model.Owner{Issuer: request.Owner.Issuer, Subject: request.Owner.Subject, TenantID: request.Owner.TenantID}
+	declaredOwner := sessionOwner{Issuer: request.Owner.Issuer, Subject: request.Owner.Subject, TenantID: request.Owner.TenantID}
 	if declaredOwner != owner {
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "Runner transport admission owner must match the authenticated principal")
 		return
@@ -98,7 +97,7 @@ func (handler runnerTransportAdmissionHandler) ServeHTTP(w http.ResponseWriter, 
 }
 
 func (handler runnerTransportAdmissionHandler) serveLeaseAdmission(
-	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerTransportAdmissionRequest, owner model.Owner,
+	w http.ResponseWriter, r *http.Request, request placementdispatch.RunnerTransportAdmissionRequest, owner sessionOwner,
 ) {
 	if err := verifyOwnedRunReference(r.Context(), handler.backend, owner, request.ConversationID, request.RunID); err != nil {
 		writeOwnedRunReferenceError(w, r, err)
@@ -113,7 +112,7 @@ func (handler runnerTransportAdmissionHandler) serveLeaseAdmission(
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "Runner transport admission clock response is invalid")
 		return
 	}
-	registry, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetReadAdapter(
+	registry, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetReadAdapter(
 		handler.registryPath,
 		deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 	)
@@ -135,7 +134,7 @@ func (handler runnerTransportAdmissionHandler) serveLeaseAdmission(
 }
 
 func writeRunnerTransportAdmissionObservation(
-	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerTransportAdmissionRequest,
+	w http.ResponseWriter, r *http.Request, request placementdispatch.RunnerTransportAdmissionRequest,
 	entry executionleaseregistry.RegistryEntry, evaluatedAtMS uint64,
 ) {
 	if request.Lease.TargetID != entry.InstanceID || request.Lease.Epoch != entry.Grant.Epoch ||
@@ -144,12 +143,12 @@ func writeRunnerTransportAdmissionObservation(
 		return
 	}
 	request.EvaluatedAtMS = evaluatedAtMS
-	request.Lease = deviceplacement.RunnerDispatchAdmissionLease{
+	request.Lease = placementdispatch.RunnerDispatchAdmissionLease{
 		TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch,
 		IssuedAtMS: entry.Grant.IssuedAtMS, ExpiresAtMS: entry.Grant.ExpiresAtMS,
 		Current: true, Active: entry.IsActive(evaluatedAtMS),
 	}
-	observation, err := deviceplacement.ObserveRunnerTransportAdmission(request)
+	observation, err := placementdispatch.ObserveRunnerTransportAdmission(request)
 	if err != nil || observation.Validate() != nil {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner transport admission request is invalid")
 		return

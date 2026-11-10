@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"forgeos/forge-core/internal/deviceplacement"
-	intentmodel "forgeos/forge-core/internal/runtimebridge/intentmodel"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
+	"forgeos/forge-core/internal/runtimebridge/intentmodel"
 	model "forgeos/forge-core/internal/runtimebridge/model"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"io"
 	"os"
 	"os/exec"
@@ -205,7 +206,7 @@ func assertSnaplinkRustCLIInventory(t *testing.T, executable, apiURL, tokenB str
 	if err != nil {
 		t.Fatalf("Snaplink JWT Rust CLI inventory candidate failed: stderr=%q stdout=%q err=%v", inventoryStderr, inventoryOutput, err)
 	}
-	var inventory deviceplacement.SessionDeviceObservationInventory
+	var inventory placementsession.SessionDeviceObservationInventory
 	if err := json.Unmarshal([]byte(inventoryOutput), &inventory); err != nil ||
 		inventory.Owner.Subject != snaplinkForgeTestUser || inventory.Owner.TenantID != snaplinkForgeTestTenant ||
 		len(inventory.Devices) != 2 || inventory.Devices[0].Device.DeviceID != "device-a" ||

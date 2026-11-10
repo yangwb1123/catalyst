@@ -111,14 +111,12 @@ fn runner_execution_intent_request() -> Value {
 }
 
 fn runner_execution_intent_response() -> Value {
-    let request: forge_runtime_domain::execution::runner_execution_intent::RunnerExecutionIntentRequest =
+    let request: forge_runner_domain::runner_execution_intent::RunnerExecutionIntentRequest =
         serde_json::from_value(runner_execution_intent_request())
             .expect("Runner execution-intent request");
     serde_json::to_value(
-        forge_runtime_domain::execution::runner_execution_intent::observe_runner_execution_intent(
-            request,
-        )
-        .expect("Runner execution-intent observation"),
+        forge_runner_domain::runner_execution_intent::observe_runner_execution_intent(request)
+            .expect("Runner execution-intent observation"),
     )
     .expect("Runner execution-intent response")
 }

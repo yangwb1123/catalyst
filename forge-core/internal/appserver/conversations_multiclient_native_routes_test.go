@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 // nativeMobileClientInstanceObservationSource is a test-only owner-bound
@@ -21,7 +23,7 @@ import (
 type nativeMobileClientInstanceObservationSource struct {
 	conversationID *string
 	inventoryCalls int
-	inventoryOwner model.Owner
+	inventoryOwner sessionOwner
 	scheduler      *nativeMobileSchedulerPreviewSource
 }
 
@@ -34,24 +36,24 @@ type nativeMobileClientInstanceObservationSource struct {
 // dispatches a Runner.
 type nativeMobileSchedulerPreviewSource struct {
 	inventoryCalls int
-	inventoryOwner model.Owner
+	inventoryOwner sessionOwner
 	policyCalls    int
-	policyOwner    model.Owner
+	policyOwner    sessionOwner
 }
 
-func (source *nativeMobileSchedulerPreviewSource) ReadOwnedDeviceInventoryV2(
+func (source *nativeMobileSchedulerPreviewSource) readOwnedDeviceInventoryV2(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventoryV2, error) {
+	owner sessionOwner,
+) (placementinventory.SessionDeviceObservationInventoryV2, error) {
 	if ctx == nil {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, fmt.Errorf("native mobile scheduler inventory requires a context")
+		return placementinventory.SessionDeviceObservationInventoryV2{}, fmt.Errorf("native mobile scheduler inventory requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, err
+		return placementinventory.SessionDeviceObservationInventoryV2{}, err
 	}
 	source.inventoryCalls++
 	source.inventoryOwner = owner
-	declaredOwner := deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
+	declaredOwner := placementowner.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
 	value := fixtureDeviceInventoryReadV2Value(declaredOwner)
 	value.Devices[0].Device.ReservationState = "none"
 	value.Devices[0].Device.SnapshotObservedAtMS = 250_000
@@ -59,32 +61,32 @@ func (source *nativeMobileSchedulerPreviewSource) ReadOwnedDeviceInventoryV2(
 	if value.Devices[0].Device.ReservationState != "none" ||
 		value.Devices[0].Device.SnapshotObservedAtMS <= 0 ||
 		value.Devices[0].Device.LeaseExpiresAtMS <= 300_000 {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, fmt.Errorf("native mobile scheduler fixture is not fresh and unreserved")
+		return placementinventory.SessionDeviceObservationInventoryV2{}, fmt.Errorf("native mobile scheduler fixture is not fresh and unreserved")
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(value); err != nil {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, err
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(value); err != nil {
+		return placementinventory.SessionDeviceObservationInventoryV2{}, err
 	}
 	return value, nil
 }
 
-func (source *nativeMobileSchedulerPreviewSource) ReadOwnedDevicePlacementPolicy(
+func (source *nativeMobileSchedulerPreviewSource) readOwnedDevicePlacementPolicy(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.PlacementPolicyRegistry, error) {
+	owner sessionOwner,
+) (placementpolicy.PlacementPolicyRegistry, error) {
 	if ctx == nil {
-		return deviceplacement.PlacementPolicyRegistry{}, fmt.Errorf("native mobile scheduler policy requires a context")
+		return placementpolicy.PlacementPolicyRegistry{}, fmt.Errorf("native mobile scheduler policy requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.PlacementPolicyRegistry{}, err
+		return placementpolicy.PlacementPolicyRegistry{}, err
 	}
 	source.policyCalls++
 	source.policyOwner = owner
-	declaredOwner := deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
-	return deviceplacement.PlacementPolicyRegistry{
-		SchemaVersion:  deviceplacement.PlacementPolicyRegistrySchemaVersion,
-		EvaluationMode: deviceplacement.PlacementPolicyRegistryEvaluationMode,
+	declaredOwner := placementowner.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
+	return placementpolicy.PlacementPolicyRegistry{
+		SchemaVersion:  placementpolicy.PlacementPolicyRegistrySchemaVersion,
+		EvaluationMode: placementpolicy.PlacementPolicyRegistryEvaluationMode,
 		Owner:          declaredOwner,
-		Policies: []deviceplacement.PlacementPolicy{{
+		Policies: []placementpolicy.PlacementPolicy{{
 			DeviceID: "device-a", InstanceID: "runner-a", Revision: 1,
 			Generation: 1, HeartbeatSequence: 1,
 			DataResidencyZones: []string{"us-west"}, TrustZone: "untrusted",
@@ -102,27 +104,27 @@ func (source *nativeMobileClientInstanceObservationSource) schedulerPreviewSourc
 }
 
 func (source *nativeMobileClientInstanceObservationSource) views(
-	owner model.Owner,
-) (deviceplacement.ClientInstanceSessionViewObservation, deviceplacement.ClientInstanceResourceViewObservation, error) {
+	owner sessionOwner,
+) (placementclient.ClientInstanceSessionViewObservation, placementclient.ClientInstanceResourceViewObservation, error) {
 	if source == nil || source.conversationID == nil || *source.conversationID == "" {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, deviceplacement.ClientInstanceResourceViewObservation{}, fmt.Errorf("native mobile Conversation is not initialized")
+		return placementclient.ClientInstanceSessionViewObservation{}, placementclient.ClientInstanceResourceViewObservation{}, fmt.Errorf("native mobile Conversation is not initialized")
 	}
-	instances, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{
-			Owner: deviceplacement.Owner{
+	instances, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{
+			Owner: placementowner.Owner{
 				Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 			},
-			Instances: []deviceplacement.ClientInstanceSessionViewInstance{
+			Instances: []placementclient.ClientInstanceSessionViewInstance{
 				{
 					InstanceID:   "client-mobile",
-					ClientKind:   deviceplacement.ClientKindMobile,
+					ClientKind:   placementclient.ClientKindMobile,
 					SessionIDs:   []string{*source.conversationID},
 					ObservedAtMS: 200_500,
 					Status:       "active",
 				},
 				{
 					InstanceID:   "client-web",
-					ClientKind:   deviceplacement.ClientKindWeb,
+					ClientKind:   placementclient.ClientKindWeb,
 					SessionIDs:   []string{"conversation-hidden"},
 					ObservedAtMS: 200_500,
 					Status:       "idle",
@@ -131,41 +133,41 @@ func (source *nativeMobileClientInstanceObservationSource) views(
 		},
 	)
 	if err != nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, deviceplacement.ClientInstanceResourceViewObservation{}, err
+		return placementclient.ClientInstanceSessionViewObservation{}, placementclient.ClientInstanceResourceViewObservation{}, err
 	}
-	resource := fixtureClientInstanceResourceView(deviceplacement.Owner{
+	resource := fixtureClientInstanceResourceView(placementowner.Owner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	})
-	resource.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), instances.Instances...)
+	resource.Instances = append([]placementclient.ClientInstanceSessionViewInstance(nil), instances.Instances...)
 	if err := resource.Validate(); err != nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, deviceplacement.ClientInstanceResourceViewObservation{}, err
+		return placementclient.ClientInstanceSessionViewObservation{}, placementclient.ClientInstanceResourceViewObservation{}, err
 	}
 	return instances, resource, nil
 }
 
-func (source *nativeMobileClientInstanceObservationSource) ReadOwnedClientInstanceSessionView(
+func (source *nativeMobileClientInstanceObservationSource) readOwnedClientInstanceSessionView(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.ClientInstanceSessionViewObservation, error) {
+	owner sessionOwner,
+) (placementclient.ClientInstanceSessionViewObservation, error) {
 	if ctx == nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, fmt.Errorf("native mobile session view requires a context")
+		return placementclient.ClientInstanceSessionViewObservation{}, fmt.Errorf("native mobile session view requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, err
+		return placementclient.ClientInstanceSessionViewObservation{}, err
 	}
 	session, _, err := source.views(owner)
 	return session, err
 }
 
-func (source *nativeMobileClientInstanceObservationSource) ReadOwnedClientInstanceResourceView(
+func (source *nativeMobileClientInstanceObservationSource) readOwnedClientInstanceResourceView(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.ClientInstanceResourceViewObservation, error) {
+	owner sessionOwner,
+) (placementclient.ClientInstanceResourceViewObservation, error) {
 	if ctx == nil {
-		return deviceplacement.ClientInstanceResourceViewObservation{}, fmt.Errorf("native mobile resource view requires a context")
+		return placementclient.ClientInstanceResourceViewObservation{}, fmt.Errorf("native mobile resource view requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.ClientInstanceResourceViewObservation{}, err
+		return placementclient.ClientInstanceResourceViewObservation{}, err
 	}
 	_, resource, err := source.views(owner)
 	return resource, err
@@ -176,23 +178,23 @@ func (source *nativeMobileClientInstanceObservationSource) ReadOwnedClientInstan
 // owner-derived from the verified bearer and remains display-only: it does
 // not enroll or heartbeat a device, select capacity, reserve a target, or
 // authorize execution.
-func (source *nativeMobileClientInstanceObservationSource) ReadOwnedDeviceInventoryV2(
+func (source *nativeMobileClientInstanceObservationSource) readOwnedDeviceInventoryV2(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventoryV2, error) {
+	owner sessionOwner,
+) (placementinventory.SessionDeviceObservationInventoryV2, error) {
 	if ctx == nil {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, fmt.Errorf("native mobile inventory requires a context")
+		return placementinventory.SessionDeviceObservationInventoryV2{}, fmt.Errorf("native mobile inventory requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, err
+		return placementinventory.SessionDeviceObservationInventoryV2{}, err
 	}
 	source.inventoryCalls++
 	source.inventoryOwner = owner
-	value := fixtureDeviceInventoryReadV2Value(deviceplacement.Owner{
+	value := fixtureDeviceInventoryReadV2Value(placementowner.Owner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	})
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(value); err != nil {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, err
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(value); err != nil {
+		return placementinventory.SessionDeviceObservationInventoryV2{}, err
 	}
 	return value, nil
 }
@@ -285,7 +287,7 @@ func assertNativeMobileClientInstancePair(
 	if sessionResponse.Code != http.StatusOK {
 		t.Fatalf("native session view status=%d body=%q", sessionResponse.Code, sessionResponse.Body.String())
 	}
-	var session deviceplacement.ClientInstanceSessionViewObservation
+	var session placementclient.ClientInstanceSessionViewObservation
 	if err := json.Unmarshal(sessionResponse.Body.Bytes(), &session); err != nil {
 		t.Fatalf("decode native session view: %v", err)
 	}
@@ -298,7 +300,7 @@ func assertNativeMobileClientInstancePair(
 	if resourceResponse.Code != http.StatusOK {
 		t.Fatalf("native resource view status=%d body=%q", resourceResponse.Code, resourceResponse.Body.String())
 	}
-	var resource deviceplacement.ClientInstanceResourceViewObservation
+	var resource placementclient.ClientInstanceResourceViewObservation
 	if err := json.Unmarshal(resourceResponse.Body.Bytes(), &resource); err != nil {
 		t.Fatalf("decode native resource view: %v", err)
 	}
@@ -308,9 +310,9 @@ func assertNativeMobileClientInstancePair(
 	if session.Owner != resource.Owner || len(session.Instances) != 2 ||
 		session.Instances[0].InstanceID != "client-mobile" ||
 		!containsString(session.Instances[0].SessionIDs, conversationID) ||
-		session.Instances[0].ClientKind != deviceplacement.ClientKindMobile ||
+		session.Instances[0].ClientKind != placementclient.ClientKindMobile ||
 		len(resource.Devices) != 1 || !resource.ReadOnly ||
-		resource.Authority != (deviceplacement.ClientInstanceResourceViewAuthority{}) {
+		resource.Authority != (placementclient.ClientInstanceResourceViewAuthority{}) {
 		t.Fatalf("native pair did not converge: session=%#v resource=%#v", session, resource)
 	}
 }
@@ -318,24 +320,24 @@ func assertNativeMobileClientInstancePair(
 func assertNativeMobileInventoryOwnerBound(
 	t *testing.T, routes http.Handler, identity *conversationTestIdentity,
 	source *nativeMobileClientInstanceObservationSource,
-) deviceplacement.Owner {
+) placementowner.Owner {
 	t.Helper()
 	inventoryResponse := requestConversationAPI(t, routes, identity, http.MethodGet,
 		deviceInventoryReadCandidateV2Path, deviceInventoryReadCandidateScope, "", "", "")
 	if inventoryResponse.Code != http.StatusOK {
 		t.Fatalf("native inventory v2 status=%d body=%q", inventoryResponse.Code, inventoryResponse.Body.String())
 	}
-	var inventory deviceplacement.SessionDeviceObservationInventoryV2
+	var inventory placementinventory.SessionDeviceObservationInventoryV2
 	if err := json.Unmarshal(inventoryResponse.Body.Bytes(), &inventory); err != nil {
 		t.Fatalf("decode native inventory v2: %v", err)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(inventory); err != nil {
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(inventory); err != nil {
 		t.Fatalf("validate native inventory v2: %v", err)
 	}
-	wantOwner := deviceplacement.Owner{
+	wantOwner := placementowner.Owner{
 		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 	}
-	if source.inventoryCalls != 1 || source.inventoryOwner != (model.Owner{
+	if source.inventoryCalls != 1 || source.inventoryOwner != (sessionOwner{
 		Issuer: wantOwner.Issuer, Subject: wantOwner.Subject, TenantID: wantOwner.TenantID,
 	}) || inventory.Owner != wantOwner || len(inventory.Devices) != 1 ||
 		inventory.Devices[0].InstanceID != "runner-a" ||
@@ -352,7 +354,7 @@ func assertNativeMobileInventoryOwnerBound(
 
 func assertNativeMobileSchedulerOwnerBound(
 	t *testing.T, routes http.Handler, identity *conversationTestIdentity,
-	source *nativeMobileClientInstanceObservationSource, wantOwner deviceplacement.Owner,
+	source *nativeMobileClientInstanceObservationSource, wantOwner placementowner.Owner,
 ) {
 	t.Helper()
 	previewBody := `{"conversation_id":"conversation-native","run_id":"native-scheduler-run","attempt_id":"native-scheduler-attempt","requirements":{"os":"linux","architecture":"amd64","min_cpu_cores":1,"min_memory_bytes":1,"min_storage_bytes":1,"runtime":"go","gpu":{"required":false,"min_memory_bytes":0,"runtime":""},"data_residency_zones":["us-west"],"minimum_trust_zone":"untrusted","sandbox_floor":"process","concurrency_slots":1}}`
@@ -361,19 +363,19 @@ func assertNativeMobileSchedulerOwnerBound(
 	if previewResponse.Code != http.StatusOK {
 		t.Fatalf("native scheduler preview status=%d body=%q", previewResponse.Code, previewResponse.Body.String())
 	}
-	var preview deviceplacement.SchedulerSelectionPreviewObservation
+	var preview placementinventorypolicy.SchedulerSelectionPreviewObservation
 	if err := json.Unmarshal(previewResponse.Body.Bytes(), &preview); err != nil {
 		t.Fatalf("decode native scheduler preview: %v", err)
 	}
 	if err := preview.Validate(); err != nil {
 		t.Fatalf("validate native scheduler preview: %v", err)
 	}
-	schedulerOwner := model.Owner{Issuer: wantOwner.Issuer, Subject: wantOwner.Subject, TenantID: wantOwner.TenantID}
+	schedulerOwner := sessionOwner{Issuer: wantOwner.Issuer, Subject: wantOwner.Subject, TenantID: wantOwner.TenantID}
 	if source.scheduler == nil || source.scheduler.inventoryCalls != 1 || source.scheduler.policyCalls != 1 ||
 		source.scheduler.inventoryOwner != schedulerOwner || source.scheduler.policyOwner != schedulerOwner ||
 		preview.Owner != wantOwner || preview.SelectedDeviceID == nil || *preview.SelectedDeviceID != "device-a" ||
 		preview.SelectedInstanceID == nil || *preview.SelectedInstanceID != "runner-a" ||
-		!preview.PreviewOnly || preview.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
+		!preview.PreviewOnly || preview.Authority != (placementinventorypolicy.SchedulerSelectionPreviewAuthority{}) {
 		t.Fatalf("native scheduler preview owner/tuple/authority mismatch: source=%#v preview=%#v", source.scheduler, preview)
 	}
 }

@@ -3,14 +3,14 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	inventorypersistence "forgeos/forge-core/internal/deviceinventory/persistence"
+	inventorysnapshot "forgeos/forge-core/internal/deviceinventory/snapshot"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 func TestClientInstanceResourceViewCandidateDefaultsClosed(t *testing.T) {
@@ -31,7 +31,7 @@ func TestClientInstanceResourceViewCandidateDefaultsClosed(t *testing.T) {
 
 func TestPersistedInventoryClientInstanceResourceViewCandidateBindsOwnerAndPreservesResources(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceinventory.SnapshotOwner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := inventorysnapshot.SnapshotOwner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	first := persistedInventoryReadSourceState(t, owner)
 	first.Device.ReservationState = "reserved"
 	second := persistedInventoryReadSourceState(t, owner)
@@ -42,11 +42,11 @@ func TestPersistedInventoryClientInstanceResourceViewCandidateBindsOwnerAndPrese
 	second.Runner.Generation = 2
 	second.Runner.HeartbeatSequence = 4
 	second.Runner.Liveness = "offline"
-	instances := []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-web", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
-		{InstanceID: "client-cli", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+	instances := []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-web", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
+		{InstanceID: "client-cli", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
 	}
-	path := writePersistedInventoryFileSetForCandidate(t, owner, []deviceinventory.PersistedInventoryState{second, first})
+	path := writePersistedInventoryFileSetForCandidate(t, owner, []inventorypersistence.PersistedInventoryState{second, first})
 	source := newPersistedInventoryFileSetClientInstanceResourceViewSource(path, instances)
 	handler := authenticator.Handler(newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
 		Enabled: true, Source: source,
@@ -56,7 +56,7 @@ func TestPersistedInventoryClientInstanceResourceViewCandidateBindsOwnerAndPrese
 	if response.Code != http.StatusOK {
 		t.Fatalf("resource view candidate status=%d body=%q", response.Code, response.Body.String())
 	}
-	var got deviceplacement.ClientInstanceResourceViewObservation
+	var got placementclient.ClientInstanceResourceViewObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode resource view candidate: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestPersistedInventoryClientInstanceResourceViewCandidateBindsOwnerAndPrese
 	if got.Owner.Subject != "account-42" || len(got.Instances) != 2 || got.Instances[0].InstanceID != "client-cli" ||
 		len(got.Devices) != 2 || got.Devices[0].DeviceID != "device-a" || got.Devices[0].RunnerInstanceID != "runner-a" ||
 		got.Devices[0].ReservationState != "reserved" || got.Devices[1].Liveness != "offline" ||
-		got.Authority != (deviceplacement.ClientInstanceResourceViewAuthority{}) || !got.ReadOnly {
+		got.Authority != (placementclient.ClientInstanceResourceViewAuthority{}) || !got.ReadOnly {
 		t.Fatalf("resource view candidate=%#v", got)
 	}
 
@@ -82,7 +82,7 @@ func TestPersistedInventoryClientInstanceResourceViewCandidateBindsOwnerAndPrese
 
 func TestClientInstanceResourceViewCandidateRejectsQueryBodyScopeAndForeignOwner(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	source := &fixtureClientInstanceResourceViewSource{value: fixtureClientInstanceResourceView(owner)}
 	handler := authenticator.Handler(newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
 		Enabled: true, Source: source,
@@ -102,7 +102,7 @@ func TestClientInstanceResourceViewCandidateRejectsQueryBodyScopeAndForeignOwner
 	if noScope.Code != http.StatusForbidden || source.calls != 0 {
 		t.Fatalf("scope status=%d calls=%d body=%q", noScope.Code, source.calls, noScope.Body.String())
 	}
-	foreign := &fixtureClientInstanceResourceViewSource{value: fixtureClientInstanceResourceView(deviceplacement.Owner{
+	foreign := &fixtureClientInstanceResourceViewSource{value: fixtureClientInstanceResourceView(placementowner.Owner{
 		Issuer: identity.issuer, Subject: "account-foreign", TenantID: "tenant-slate",
 	})}
 	foreignHandler := authenticator.Handler(newClientInstanceResourceViewCandidateRoutes(&clientInstanceResourceViewCandidateConfig{
@@ -116,29 +116,29 @@ func TestClientInstanceResourceViewCandidateRejectsQueryBodyScopeAndForeignOwner
 }
 
 type fixtureClientInstanceResourceViewSource struct {
-	value deviceplacement.ClientInstanceResourceViewObservation
+	value placementclient.ClientInstanceResourceViewObservation
 	err   error
 	calls int
-	owner model.Owner
+	owner sessionOwner
 }
 
-func (source *fixtureClientInstanceResourceViewSource) ReadOwnedClientInstanceResourceView(
+func (source *fixtureClientInstanceResourceViewSource) readOwnedClientInstanceResourceView(
 	_ context.Context,
-	owner model.Owner,
-) (deviceplacement.ClientInstanceResourceViewObservation, error) {
+	owner sessionOwner,
+) (placementclient.ClientInstanceResourceViewObservation, error) {
 	source.calls++
 	source.owner = owner
 	return source.value, source.err
 }
 
-func fixtureClientInstanceResourceView(owner deviceplacement.Owner) deviceplacement.ClientInstanceResourceViewObservation {
-	view, err := deviceplacement.ObserveClientInstanceResourceView(deviceplacement.ClientInstanceResourceViewRequest{
+func fixtureClientInstanceResourceView(owner placementowner.Owner) placementclient.ClientInstanceResourceViewObservation {
+	view, err := placementclient.ObserveClientInstanceResourceView(placementclient.ClientInstanceResourceViewRequest{
 		Owner: owner,
-		Instances: []deviceplacement.ClientInstanceSessionViewInstance{{
-			InstanceID: "client-cli", ClientKind: deviceplacement.ClientKindCLI,
+		Instances: []placementclient.ClientInstanceSessionViewInstance{{
+			InstanceID: "client-cli", ClientKind: placementclient.ClientKindCLI,
 			SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "active",
 		}},
-		Devices: []deviceplacement.ClientInstanceResourceViewDevice{{
+		Devices: []placementclient.ClientInstanceResourceViewDevice{{
 			DeviceID: "device-a", RunnerInstanceID: "runner-a", Owner: owner, Revision: 1,
 			Generation: 1, HeartbeatSequence: 1, ObservedAtMS: 100_000,
 			ApprovalState: "approved", CordonState: "clear", ReservationState: "none", Liveness: "online",

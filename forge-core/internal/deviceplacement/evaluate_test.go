@@ -3,6 +3,7 @@ package deviceplacement
 import (
 	"bytes"
 	"encoding/json"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"strings"
 	"testing"
 )
@@ -282,8 +283,8 @@ func validDevice(id string) Device {
 	}
 }
 
-func validOwnerTuple() Owner {
-	return Owner{Issuer: "https://id.example", Subject: "user-1", TenantID: "tenant-1"}
+func validOwnerTuple() placementowner.Owner {
+	return placementowner.Owner{Issuer: "https://id.example", Subject: "user-1", TenantID: "tenant-1"}
 }
 
 func marshalRequest(t *testing.T, value Request) []byte {

@@ -33,6 +33,7 @@ mod group_panel_synthesis;
 mod group_run_codec;
 mod group_run_read;
 mod group_run_write;
+mod intent_run;
 mod open;
 mod owned_run_read;
 mod pending_run_intent;
@@ -109,6 +110,10 @@ mod schema_v32_sql;
 mod schema_v33_sql;
 #[path = "schema_contract/v34_sql.rs"]
 mod schema_v34_sql;
+#[path = "schema_contract/v35_sql.rs"]
+mod schema_v35_sql;
+#[path = "schema_contract/v36_sql.rs"]
+mod schema_v36_sql;
 mod schema_v9_sql;
 mod store_impl;
 mod write;

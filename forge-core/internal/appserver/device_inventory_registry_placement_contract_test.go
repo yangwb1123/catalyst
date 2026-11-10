@@ -2,12 +2,13 @@ package appserver
 
 import (
 	"encoding/json"
-	"testing"
-
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
 	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"testing"
 )
 
 // TestPersistedLifecycleRegistryPlacementPreviewContract pins the value
@@ -22,13 +23,13 @@ func TestPersistedLifecycleRegistryPlacementPreviewContract(t *testing.T) {
 		Subject:  "account-42",
 		TenantID: "tenant-slate",
 	}
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 		lifecycleRegistrySourceState(t, owner, "device-b", "runner-b", 1),
 		lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1),
 	})
 	source := newPersistedLifecycleRegistryFileSetReadSource(registryPath, 200_000)
-	principal := model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
-	observation, err := source.ReadOwnedDeviceInventoryV2(t.Context(), principal)
+	principal := sessionOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
+	observation, err := source.readOwnedDeviceInventoryV2(t.Context(), principal)
 	if err != nil {
 		t.Fatalf("read registry inventory v2: %v", err)
 	}
@@ -46,9 +47,9 @@ func TestPersistedLifecycleRegistryPlacementPreviewContract(t *testing.T) {
 		SandboxFloor:       "container",
 		ConcurrencySlots:   1,
 	}
-	evaluation, err := deviceplacement.EvaluatePersistedInventoryObservationV2(
+	evaluation, err := placementinventorypolicy.EvaluatePersistedInventoryObservationV2(
 		observation,
-		deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		placementowner.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		requirements,
 		200_000,
 	)
@@ -60,16 +61,16 @@ func TestPersistedLifecycleRegistryPlacementPreviewContract(t *testing.T) {
 }
 
 func assertRegistryPlacementContractEvaluation(
-	t *testing.T, evaluation deviceplacement.PersistedInventoryPlacementV2Evaluation, owner deviceidentity.Owner,
+	t *testing.T, evaluation placementinventorypolicy.PersistedInventoryPlacementV2Evaluation, owner deviceidentity.Owner,
 ) {
 	t.Helper()
-	if evaluation.SchemaVersion != deviceplacement.PersistedInventoryPlacementV2SchemaVersion ||
-		evaluation.EvaluationMode != deviceplacement.PersistedInventoryPlacementV2EvaluationMode ||
-		evaluation.SourceSchemaVersion != deviceplacement.SessionDeviceObservationInventoryV2SchemaVersion ||
+	if evaluation.SchemaVersion != placementinventorypolicy.PersistedInventoryPlacementV2SchemaVersion ||
+		evaluation.EvaluationMode != placementinventorypolicy.PersistedInventoryPlacementV2EvaluationMode ||
+		evaluation.SourceSchemaVersion != placementinventory.SessionDeviceObservationInventoryV2SchemaVersion ||
 		evaluation.EvaluatedAtMS != 200_000 ||
 		evaluation.SelectedDeviceID != nil ||
 		evaluation.SelectedInstanceID != nil ||
-		evaluation.Authority != (deviceplacement.PersistedInventoryPlacementBatchAuthority{}) {
+		evaluation.Authority != (placementinventory.PersistedInventoryPlacementBatchAuthority{}) {
 		t.Fatalf("registry placement preview envelope=%#v", evaluation)
 	}
 	if evaluation.Owner.Subject != owner.Subject || len(evaluation.Decisions) != 2 {
@@ -88,7 +89,7 @@ func assertRegistryPlacementContractEvaluation(
 }
 
 func assertRegistryPlacementContractWire(
-	t *testing.T, requirements deviceplacement.Requirements, evaluation deviceplacement.PersistedInventoryPlacementV2Evaluation,
+	t *testing.T, requirements deviceplacement.Requirements, evaluation placementinventorypolicy.PersistedInventoryPlacementV2Evaluation,
 ) {
 	t.Helper()
 	// The HTTP request is intentionally one exact object. Owner and

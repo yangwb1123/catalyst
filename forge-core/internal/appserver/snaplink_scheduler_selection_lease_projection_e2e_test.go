@@ -6,8 +6,12 @@ import (
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceidentity"
 	"forgeos/forge-core/internal/deviceplacement"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
 	runtimebridgemodel "forgeos/forge-core/internal/runtimebridge/model"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -60,7 +64,7 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerLeaseProjectionE2EWhenConfi
 
 type schedulerLeaseProjectionE2E struct {
 	executable, apiURL, token string
-	owner                     deviceplacement.Owner
+	owner                     placementowner.Owner
 	sessionSource             *fixtureClientInstanceSessionViewSource
 	resourceSource            *fixtureClientInstanceResourceViewSource
 	backend                   *fakeConversationBackend
@@ -82,7 +86,7 @@ func startSchedulerLeaseProjectionE2E(t *testing.T, executable string) (*schedul
 	}
 	t.Cleanup(authenticator.Close)
 
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	sessionSource, resourceSource := schedulerLeaseProjectionSources(t, owner)
@@ -96,26 +100,26 @@ func startSchedulerLeaseProjectionE2E(t *testing.T, executable string) (*schedul
 	return projection, authenticator
 }
 
-func schedulerLeaseProjectionSources(t *testing.T, owner deviceplacement.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource) {
+func schedulerLeaseProjectionSources(t *testing.T, owner placementowner.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource) {
 	t.Helper()
-	instances := []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-cli-001", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
+	instances := []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-cli-001", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
 		// Keep the TUI declaration on the same owner-scoped Conversation as
 		// the CLI so the test can exercise a second authenticated client
 		// against the released target without adding another backend fixture.
-		{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-lease-instance-a", "conversation-lease-instance-b"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-lease-instance-b"}, ObservedAtMS: 200_500, Status: "idle"},
-		{InstanceID: "client-app-001", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-mobile-001", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-lease-instance-b"}, ObservedAtMS: 200_500, Status: "idle"},
+		{InstanceID: "client-tui-001", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-lease-instance-a", "conversation-lease-instance-b"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-lease-instance-b"}, ObservedAtMS: 200_500, Status: "idle"},
+		{InstanceID: "client-app-001", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-mobile-001", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{"conversation-lease-instance-b"}, ObservedAtMS: 200_500, Status: "idle"},
 	}
-	sessionView, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{Owner: owner, Instances: instances},
+	sessionView, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{Owner: owner, Instances: instances},
 	)
 	if err != nil {
 		t.Fatalf("observe five-instance session view: %v", err)
 	}
 	resourceView := fixtureClientInstanceResourceView(owner)
-	resourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), sessionView.Instances...)
+	resourceView.Instances = append([]placementclient.ClientInstanceSessionViewInstance(nil), sessionView.Instances...)
 	resourceView.Devices[0].ObservedAtMS = 250_000
 	secondResource := resourceView.Devices[0]
 	secondResource.DeviceID = "device-b"
@@ -133,7 +137,7 @@ func schedulerLeaseProjectionSources(t *testing.T, owner deviceplacement.Owner) 
 	return sessionSource, resourceSource
 }
 
-func schedulerLeaseProjectionPlacementSources(owner deviceplacement.Owner) (*fixtureDeviceInventoryReadV2Source, *fixtureSchedulerSelectionPolicySource) {
+func schedulerLeaseProjectionPlacementSources(owner placementowner.Owner) (*fixtureDeviceInventoryReadV2Source, *fixtureSchedulerSelectionPolicySource) {
 	// The lease candidate consumes the same owner-scoped resource image as the
 	// paired client-instance projection.  The policy image supplies the
 	// planning attributes intentionally absent from the read-only resource view.
@@ -141,7 +145,7 @@ func schedulerLeaseProjectionPlacementSources(owner deviceplacement.Owner) (*fix
 	inventory.Devices[0].Device.ReservationState = "none"
 	inventory.Devices[0].Device.SnapshotObservedAtMS = 250_000
 	inventory.Devices[0].Device.LeaseExpiresAtMS = 600_000
-	inventory.Devices[0].Device.GPUs = []deviceplacement.GPUDeclarationV2{}
+	inventory.Devices[0].Device.GPUs = []placementinventory.GPUDeclarationV2{}
 	secondInventory := inventory.Devices[0]
 	secondInventory.InstanceID = "runner-b"
 	secondInventory.Revision = 2
@@ -151,11 +155,11 @@ func schedulerLeaseProjectionPlacementSources(owner deviceplacement.Owner) (*fix
 	secondInventory.Device.Runtimes = []string{"python"}
 	inventory.Devices = append(inventory.Devices, secondInventory)
 	inventorySource := &fixtureDeviceInventoryReadV2Source{value: inventory}
-	policySource := &fixtureSchedulerSelectionPolicySource{value: deviceplacement.PlacementPolicyRegistry{
-		SchemaVersion:  deviceplacement.PlacementPolicyRegistrySchemaVersion,
-		EvaluationMode: deviceplacement.PlacementPolicyRegistryEvaluationMode,
+	policySource := &fixtureSchedulerSelectionPolicySource{value: placementpolicy.PlacementPolicyRegistry{
+		SchemaVersion:  placementpolicy.PlacementPolicyRegistrySchemaVersion,
+		EvaluationMode: placementpolicy.PlacementPolicyRegistryEvaluationMode,
 		Owner:          owner,
-		Policies: []deviceplacement.PlacementPolicy{{
+		Policies: []placementpolicy.PlacementPolicy{{
 			DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1,
 			HeartbeatSequence: 1, DataResidencyZones: []string{"us-west"},
 			TrustZone: "untrusted", SandboxLevels: []string{"process"},

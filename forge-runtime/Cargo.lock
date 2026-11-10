@@ -556,9 +556,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "forge-device-domain"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "forge-runner-domain"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "forge-runtime-application"
 version = "0.1.0"
 dependencies = [
+ "forge-device-domain",
  "forge-runtime-domain",
  "forge-runtime-infrastructure",
  "futures-util",
@@ -576,6 +595,8 @@ name = "forge-runtime-cli"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "forge-device-domain",
+ "forge-runner-domain",
  "forge-runtime-application",
  "forge-runtime-domain",
  "forge-runtime-infrastructure",
@@ -598,6 +619,8 @@ dependencies = [
 name = "forge-runtime-domain"
 version = "0.1.0"
 dependencies = [
+ "forge-device-domain",
+ "forge-runner-domain",
  "futures-core",
  "serde",
  "serde_json",

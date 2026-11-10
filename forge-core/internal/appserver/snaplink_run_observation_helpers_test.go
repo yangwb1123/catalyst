@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"forgeos/forge-core/internal/deviceplacement"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"os/exec"
 	"testing"
@@ -137,15 +140,15 @@ func seedSnaplinkDeterministicRun(
 	}
 }
 
-func snaplinkRunPlacementObservation(t *testing.T, placementInput deviceplacement.Request, sessionBody, conversationID, runID string) deviceplacement.SessionPlacementObservation {
+func snaplinkRunPlacementObservation(t *testing.T, placementInput deviceplacement.Request, sessionBody, conversationID, runID string) placementsession.SessionPlacementObservation {
 	t.Helper()
 	var sessionObservationInput struct {
-		Candidates []deviceplacement.SessionPlacementCandidate `json:"candidates"`
+		Candidates []placementsession.SessionPlacementCandidate `json:"candidates"`
 	}
 	if err := json.Unmarshal([]byte(sessionBody), &sessionObservationInput); err != nil {
 		t.Fatalf("decode session observation input: %v", err)
 	}
-	placementObservation, err := deviceplacement.ObserveSessionPlacement(deviceplacement.SessionPlacementObservationRequest{
+	placementObservation, err := placementsession.ObserveSessionPlacement(placementsession.SessionPlacementObservationRequest{
 		Owner: placementInput.Owner, ConversationID: conversationID, RunID: runID,
 		Placement: placementInput, Candidates: sessionObservationInput.Candidates,
 	})
@@ -155,8 +158,8 @@ func snaplinkRunPlacementObservation(t *testing.T, placementInput deviceplacemen
 	return placementObservation
 }
 
-func snaplinkRunIntentPrompt(conversationID, promptID string, summary runmodel.OwnedRunSummary) deviceplacement.RunIntentPromptReceipt {
-	return deviceplacement.RunIntentPromptReceipt{
+func snaplinkRunIntentPrompt(conversationID, promptID string, summary runmodel.OwnedRunSummary) placementsession.RunIntentPromptReceipt {
+	return placementsession.RunIntentPromptReceipt{
 		PromptID: promptID, ConversationID: conversationID, Role: "user",
 		AcceptedAtMS: int64(summary.CreatedAtMS), IntentID: "fixture-intent",
 		InitialEventID: "fixture-event", InitialEventSequence: 1,
@@ -164,17 +167,17 @@ func snaplinkRunIntentPrompt(conversationID, promptID string, summary runmodel.O
 	}
 }
 
-func snaplinkRunIntentReference(conversationID, promptID string, summary runmodel.OwnedRunSummary) deviceplacement.RunIntentRunReference {
-	return deviceplacement.RunIntentRunReference{
+func snaplinkRunIntentReference(conversationID, promptID string, summary runmodel.OwnedRunSummary) placementsession.RunIntentRunReference {
+	return placementsession.RunIntentRunReference{
 		RunID: summary.RunID, ConversationID: conversationID, PromptID: promptID,
 		CreatedAtMS: int64(summary.CreatedAtMS), LatestSequence: summary.LatestSequence,
 		Status: summary.Status,
 	}
 }
 
-func snaplinkRunIntentObservationJSON(t *testing.T, owner deviceplacement.Owner, conversationID, promptID string, summary runmodel.OwnedRunSummary, placement deviceplacement.SessionPlacementObservation) json.RawMessage {
+func snaplinkRunIntentObservationJSON(t *testing.T, owner placementowner.Owner, conversationID, promptID string, summary runmodel.OwnedRunSummary, placement placementsession.SessionPlacementObservation) json.RawMessage {
 	t.Helper()
-	runIntentObservation, err := deviceplacement.ObserveRunIntent(deviceplacement.RunIntentObservationRequest{
+	runIntentObservation, err := placementsession.ObserveRunIntent(placementsession.RunIntentObservationRequest{
 		Owner: owner, ConversationID: conversationID,
 		Prompt: snaplinkRunIntentPrompt(conversationID, promptID, summary),
 		Run:    snaplinkRunIntentReference(conversationID, promptID, summary), Placement: placement,
@@ -183,7 +186,7 @@ func snaplinkRunIntentObservationJSON(t *testing.T, owner deviceplacement.Owner,
 		!runIntentObservation.PreviewOnly || runIntentObservation.Owner != owner ||
 		runIntentObservation.ConversationID != conversationID || runIntentObservation.PromptID != promptID ||
 		runIntentObservation.RunID != summary.RunID || runIntentObservation.SelectedDeviceID != nil ||
-		runIntentObservation.SelectedInstanceID != nil || runIntentObservation.Authority != (deviceplacement.SessionPlacementAuthority{}) {
+		runIntentObservation.SelectedInstanceID != nil || runIntentObservation.Authority != (placementsession.SessionPlacementAuthority{}) {
 		t.Fatalf("Run/placement observation=%#v err=%v", runIntentObservation, err)
 	}
 	runIntentObservationJSON, err := json.Marshal(runIntentObservation)
@@ -194,9 +197,9 @@ func snaplinkRunIntentObservationJSON(t *testing.T, owner deviceplacement.Owner,
 }
 
 type snaplinkRunnerObservationFixture struct {
-	observation   deviceplacement.RunnerExecutionIntentObservation
-	command       deviceplacement.RunnerTerminalCommand
-	proof         deviceplacement.RunnerTerminalLeaseProof
+	observation   placementrunner.RunnerExecutionIntentObservation
+	command       placementrunner.RunnerTerminalCommand
+	proof         placementrunner.RunnerTerminalLeaseProof
 	commandSHA256 string
 	json          json.RawMessage
 }
@@ -209,10 +212,10 @@ func snaplinkRunObservationRunnerCommand(t *testing.T, promptID, runID string) s
 		runnerTargetID  = "runner-1"
 	)
 	runnerIdempotencyKey := runID + ":" + runnerAttemptID + ":" + runnerCommandID
-	runnerLeaseProof := deviceplacement.RunnerTerminalLeaseProof{
+	runnerLeaseProof := placementrunner.RunnerTerminalLeaseProof{
 		AttemptID: runnerAttemptID, TargetID: runnerTargetID, Epoch: 1, FencingToken: "fence-001",
 	}
-	runnerTerminalCommand := deviceplacement.RunnerTerminalCommand{
+	runnerTerminalCommand := placementrunner.RunnerTerminalCommand{
 		V: 1, CommandID: runnerCommandID, LeaseProof: runnerLeaseProof,
 		IdempotencyKey: runnerIdempotencyKey, WorkspaceRef: "workspace-001",
 		Argv: []string{"forge-task", "--prompt-ref", promptID}, TimeoutMS: 5000, MaxOutputBytes: 65536,
@@ -224,22 +227,22 @@ func snaplinkRunObservationRunnerCommand(t *testing.T, promptID, runID string) s
 	return snaplinkRunnerObservationFixture{command: runnerTerminalCommand, proof: runnerLeaseProof, commandSHA256: runnerCommandSHA256}
 }
 
-func snaplinkRunnerExecutionObservation(t *testing.T, owner deviceplacement.Owner, conversationID, promptID string, summary runmodel.OwnedRunSummary) snaplinkRunnerObservationFixture {
+func snaplinkRunnerExecutionObservation(t *testing.T, owner placementowner.Owner, conversationID, promptID string, summary runmodel.OwnedRunSummary) snaplinkRunnerObservationFixture {
 	t.Helper()
 	runner := snaplinkRunObservationRunnerCommand(t, promptID, summary.RunID)
 	command, proof := runner.command, runner.proof
-	runnerExecutionObservation, err := deviceplacement.ObserveRunnerExecutionIntent(deviceplacement.RunnerExecutionIntentRequest{
+	runnerExecutionObservation, err := placementrunner.ObserveRunnerExecutionIntent(placementrunner.RunnerExecutionIntentRequest{
 		Owner: owner, ConversationID: conversationID,
 		Prompt: snaplinkRunIntentPrompt(conversationID, promptID, summary),
 		Run:    snaplinkRunIntentReference(conversationID, promptID, summary),
-		Binding: deviceplacement.RunnerExecutionIntentBinding{
+		Binding: placementrunner.RunnerExecutionIntentBinding{
 			ConversationID: conversationID, PromptID: promptID, RunID: summary.RunID,
 			AttemptID: proof.AttemptID, CommandID: command.CommandID, TargetID: proof.TargetID,
 			CommandSHA256: runner.commandSHA256, IdempotencyKey: command.IdempotencyKey,
 		},
-		Command: deviceplacement.RunnerExecutionCommand{
+		Command: placementrunner.RunnerExecutionCommand{
 			V: command.V, CommandID: command.CommandID,
-			LeaseProof: deviceplacement.RunnerExecutionLeaseProof{
+			LeaseProof: placementrunner.RunnerExecutionLeaseProof{
 				AttemptID: proof.AttemptID, TargetID: proof.TargetID, Epoch: proof.Epoch, FencingToken: proof.FencingToken,
 			},
 			IdempotencyKey: command.IdempotencyKey, WorkspaceRef: command.WorkspaceRef,
@@ -248,7 +251,7 @@ func snaplinkRunnerExecutionObservation(t *testing.T, owner deviceplacement.Owne
 	})
 	if err != nil || !runnerExecutionObservation.PromptRunBindingValid || !runnerExecutionObservation.RunnerCommandBindingValid ||
 		!runnerExecutionObservation.PreviewOnly || runnerExecutionObservation.SelectedTargetID != nil ||
-		runnerExecutionObservation.Authority != (deviceplacement.RunnerExecutionIntentAuthority{}) {
+		runnerExecutionObservation.Authority != (placementrunner.RunnerExecutionIntentAuthority{}) {
 		t.Fatalf("Runner execution observation=%#v err=%v", runnerExecutionObservation, err)
 	}
 	runnerExecutionObservationJSON, err := json.Marshal(runnerExecutionObservation)
@@ -259,7 +262,7 @@ func snaplinkRunnerExecutionObservation(t *testing.T, owner deviceplacement.Owne
 	return runner
 }
 
-func (runner snaplinkRunnerObservationFixture) marshalReceipt(t *testing.T, owner deviceplacement.Owner, conversationID, promptID, runID string, disposition deviceplacement.RunnerTerminalDisposition, failureMessage string) []byte {
+func (runner snaplinkRunnerObservationFixture) marshalReceipt(t *testing.T, owner placementowner.Owner, conversationID, promptID, runID string, disposition placementrunner.RunnerTerminalDisposition, failureMessage string) []byte {
 	t.Helper()
 	value, err := marshalSessionRunnerReceiptObservation(t, owner, conversationID, promptID, runID,
 		runner.observation, runner.command, runner.proof, runner.commandSHA256, disposition)

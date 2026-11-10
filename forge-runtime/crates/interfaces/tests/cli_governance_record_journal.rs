@@ -451,6 +451,9 @@ fn downgrade_empty_current_to_v24(database: &Path) {
     connection
         .execute_batch(
             "PRAGMA foreign_keys=OFF;
+             DROP TABLE IF EXISTS local_intent_cancellations;
+             DROP INDEX IF EXISTS pending_run_intents_owner_project_page;
+             DROP TABLE IF EXISTS intent_run_bindings;
              DROP INDEX IF EXISTS pending_run_intents_owner_conversation_page;
              DROP TABLE IF EXISTS pending_run_intent_events;
              DROP TABLE IF EXISTS pending_run_intents;

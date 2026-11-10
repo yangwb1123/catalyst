@@ -3,6 +3,10 @@ use rusqlite::Connection;
 #[path = "schema_contract/full_contract.rs"]
 mod full_contract;
 
+pub(super) fn prepare_expected_schemas() -> Result<(), super::HubStoreError> {
+    full_contract::prepare_expected_schemas()
+}
+
 pub(super) fn validate_version(
     connection: &Connection,
     version: i64,

@@ -3,6 +3,12 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
 	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/http/httptest"
@@ -10,11 +16,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 // TestRunnerDispatchAdmissionRejectsStaleEpochAfterSchedulerRenewal proves
@@ -29,7 +30,7 @@ func TestRunnerDispatchAdmissionRejectsStaleEpochAfterSchedulerRenewal(t *testin
 	sessions := newStaleEpochDispatchAdmissionTestSession(t, registryPath, leasePath)
 	handler := authenticator.Handler(sessions)
 	path := "/api/v1/conversations/" + entry.ConversationID + "/runs/" + entry.RunID + "/runner-dispatch-admission/preview"
-	post := func(request deviceplacement.RunnerDispatchAdmissionRequest) *httptest.ResponseRecorder {
+	post := func(request placementdispatch.RunnerDispatchAdmissionRequest) *httptest.ResponseRecorder {
 		t.Helper()
 		body, marshalErr := json.Marshal(request)
 		if marshalErr != nil {
@@ -50,13 +51,13 @@ func TestRunnerDispatchAdmissionRejectsStaleEpochAfterSchedulerRenewal(t *testin
 	if currentResponse.Code != http.StatusOK {
 		t.Fatalf("current dispatch admission status=%d body=%q", currentResponse.Code, currentResponse.Body.String())
 	}
-	var observation deviceplacement.RunnerDispatchAdmissionObservation
+	var observation placementdispatch.RunnerDispatchAdmissionObservation
 	if err := json.Unmarshal(currentResponse.Body.Bytes(), &observation); err != nil {
 		t.Fatal(err)
 	}
 	if err := observation.Validate(); err != nil || !observation.AdmissionReady || !observation.LeaseProofCurrent ||
 		!observation.LeaseActive || observation.LeaseEpoch != renewed.Grant.Epoch ||
-		observation.Authority != (deviceplacement.RunnerDispatchAdmissionAuthority{}) {
+		observation.Authority != (placementdispatch.RunnerDispatchAdmissionAuthority{}) {
 		t.Fatalf("current dispatch admission=%#v err=%v", observation, err)
 	}
 	if strings.Contains(currentResponse.Body.String(), renewed.Grant.FencingToken) || strings.Contains(currentResponse.Body.String(), "argv") {
@@ -69,9 +70,9 @@ func claimAndRenewDispatchAdmissionTestLease(
 ) (executionleaseregistry.RegistryEntry, executionleaseregistry.RegistryEntry, string, string) {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	leaseAdapter, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
+	leaseAdapter, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
 		leasePath, owner, func() (string, error) { return "token-b", nil },
 	)
 	if err != nil {
@@ -91,7 +92,7 @@ func claimAndRenewDispatchAdmissionTestLease(
 	// The token source deliberately returns the next epoch's token. The first
 	// claim therefore receives token-b as well; the proof rotation is still
 	// demonstrated by the epoch and the changed token source below.
-	leaseAdapter, err = deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
+	leaseAdapter, err = inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
 		leasePath, owner, func() (string, error) { return "token-c", nil },
 	)
 	if err != nil {
@@ -129,13 +130,13 @@ func newStaleEpochDispatchAdmissionTestSession(t *testing.T, registryPath, lease
 
 func staleEpochDispatchAdmissionTestRequest(
 	owner deviceidentity.Owner, entry executionleaseregistry.RegistryEntry,
-) deviceplacement.RunnerDispatchAdmissionRequest {
-	return deviceplacement.RunnerDispatchAdmissionRequest{
+) placementdispatch.RunnerDispatchAdmissionRequest {
+	return placementdispatch.RunnerDispatchAdmissionRequest{
 		Owner: ownerToPlacement(owner), ConversationID: entry.ConversationID, RunID: entry.RunID,
 		AttemptID: entry.AttemptID, AttemptState: "accepted", EvaluatedAtMS: 1,
-		Command: deviceplacement.RunnerExecutionCommand{
+		Command: placementrunner.RunnerExecutionCommand{
 			V: 1, CommandID: "command-dispatch-fence-1",
-			LeaseProof: deviceplacement.RunnerExecutionLeaseProof{
+			LeaseProof: placementrunner.RunnerExecutionLeaseProof{
 				AttemptID: entry.AttemptID, TargetID: entry.Grant.TargetID,
 				Epoch: entry.Grant.Epoch, FencingToken: entry.Grant.FencingToken,
 			},

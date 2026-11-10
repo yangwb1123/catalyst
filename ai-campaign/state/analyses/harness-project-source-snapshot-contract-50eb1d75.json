@@ -1,0 +1,43 @@
+[
+  {
+    "title": "Enforce JSON resource limits before materialization",
+    "problem": "decode_canonical calls json.loads before enforcing depth, width, and collection limits. A local malformed 3 MB array probe reached approximately 92 MiB peak RSS versus 15 MiB baseline before rejection; full-limit memory usage was not measured. Proposed: incremental, shape-aware validation that rejects oversized containers before constructing their complete Python trees.",
+    "value": 8,
+    "risk_reduction": 8,
+    "effort": 5,
+    "confidence": 9,
+    "evidence": [
+      "harness/project_source_snapshot_contract/codec.py:26",
+      "harness/project_source_snapshot_contract/codec.py:93",
+      "harness/project_source_snapshot_contract/constants.py:28",
+      "harness/project_source_snapshot_contract/validation.py:151",
+      "skills/project-snapshot/scripts/_vendor/project_source_snapshot_contract/codec.py"
+    ],
+    "acceptance": [
+      "Deterministic depth, width, collection-overflow, and wrong-shape nested-container cases reject before full tree materialization.",
+      "The 3,000,001-byte million-empty-object array probe rejects below 64 MiB peak RSS in an isolated Linux subprocess.",
+      "Authoritative and vendored decoders retain identical behavior, existing valid v1 bytes, and all pinned golden digests."
+    ]
+  },
+  {
+    "title": "Make malformed field-type rejection consistently raise ContractError",
+    "problem": "Verified object-valued tracking, tracked index_mode, and exclusion reason fields raise uncaught TypeError during set membership. The checker exits 1 with empty stdout but prints a traceback; the portable adapter's ContractError-only handler also misses these failures. Proposed: explicit type guards before enum membership checks.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/project_source_snapshot_contract/shapes.py:129",
+      "harness/project_source_snapshot_contract/shapes.py:131",
+      "harness/project_source_snapshot_contract/shapes.py:157",
+      "harness/project_source_snapshot_contract/shapes.py:163",
+      "harness/project_source_snapshot_contract/check.py:112",
+      "skills/project-snapshot/scripts/capture.py:167"
+    ],
+    "acceptance": [
+      "Object, array, null, boolean, and numeric substitutions for tracking, reason, and tracked index_mode raise ContractError through both public validation entry points.",
+      "Checker stdin and portable capture malformed-output tests return exit 1, empty stdout, and stable diagnostics without tracebacks.",
+      "Existing nullable untracked index_mode behavior, Python contract tests, Go projectsnapshot tests, and vendored-byte parity remain unchanged."
+    ]
+  }
+]

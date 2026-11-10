@@ -1,4 +1,4 @@
-use forge_runtime_domain::execution::runner_command::RunnerCommand;
+use forge_runner_domain::runner_command::RunnerCommand;
 use serde_json::{Value, json};
 
 use super::*;
@@ -180,5 +180,5 @@ fn canonical_transport_admission_fixture_is_strict_and_display_only() {
     );
     assert_eq!(value["preview_only"], true);
     assert_eq!(value["authority"]["transport_authenticated"], false);
-    crate::device_json_unique::reject_duplicate_keys(fixture.as_bytes()).unwrap();
+    crate::device::device_json_unique::reject_duplicate_keys(fixture.as_bytes()).unwrap();
 }

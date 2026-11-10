@@ -202,7 +202,10 @@ const RESTORE_HISTORICAL_ANALYSES_SQL: &str = include_str!("restore_historical_a
 fn restore_v24_schema(connection: &rusqlite::Connection) {
     connection
         .execute_batch(
-            "DROP INDEX IF EXISTS pending_run_intents_owner_conversation_page;
+            "DROP TABLE IF EXISTS local_intent_cancellations;
+             DROP INDEX IF EXISTS pending_run_intents_owner_project_page;
+             DROP TABLE IF EXISTS intent_run_bindings;
+             DROP INDEX IF EXISTS pending_run_intents_owner_conversation_page;
              DROP TABLE IF EXISTS pending_run_intent_events;
              DROP TABLE IF EXISTS pending_run_intents;
              DROP INDEX IF EXISTS project_execution_consent_active_lookup;

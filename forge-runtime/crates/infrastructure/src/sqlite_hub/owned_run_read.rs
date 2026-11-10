@@ -10,7 +10,9 @@ use super::{
     read_error,
 };
 mod query;
+mod summary;
 use query::{corrupt, invalid_page, not_found_conversation, query_run_summaries};
+pub(super) use summary::{bounded_latest_run_event, bounded_run_summary};
 
 type RunSummaryRow = (String, String, i64, i64, i64);
 

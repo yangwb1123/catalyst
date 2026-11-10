@@ -2,6 +2,7 @@ package deviceplacement
 
 import (
 	"encoding/json"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,7 +13,7 @@ type placementParityFixture struct {
 	SchemaVersion    string                     `json:"schema_version"`
 	EvaluatedAtMS    int64                      `json:"evaluated_at_ms"`
 	MaxSnapshotAgeMS int64                      `json:"max_snapshot_age_ms"`
-	Owner            Owner                      `json:"owner"`
+	Owner            placementowner.Owner       `json:"owner"`
 	Requirements     Requirements               `json:"requirements"`
 	Candidates       []placementParityCandidate `json:"candidates"`
 	Expected         []placementParityExpected  `json:"expected"`

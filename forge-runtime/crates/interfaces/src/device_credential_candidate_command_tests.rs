@@ -11,7 +11,7 @@ const FIXTURE: &str =
 #[test]
 fn credential_candidate_fixture_is_strict_and_metadata_only() {
     let bytes = FIXTURE.as_bytes();
-    crate::device_json_unique::reject_duplicate_keys(bytes).expect("unique fixture keys");
+    crate::device::device_json_unique::reject_duplicate_keys(bytes).expect("unique fixture keys");
     let value: Value = serde_json::from_slice(bytes).expect("fixture JSON");
     let decoded = decode_remote_response(&value).expect("valid candidate response");
     assert_eq!(
@@ -84,7 +84,9 @@ fn credential_candidate_decoder_rejects_unknown_secret_owner_and_authority_drift
   "schema_version": "forge.device-credential-lifecycle/v1","#,
         1,
     );
-    assert!(crate::device_json_unique::reject_duplicate_keys(duplicate.as_bytes()).is_err());
+    assert!(
+        crate::device::device_json_unique::reject_duplicate_keys(duplicate.as_bytes()).is_err()
+    );
 }
 
 #[test]

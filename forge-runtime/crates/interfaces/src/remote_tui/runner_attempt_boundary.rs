@@ -20,10 +20,12 @@ pub(super) fn preview<W: Write>(argument: &str, writer: &mut W) -> Result<(), Re
     let command = crate::args::DeviceCommand::RunnerAttemptBoundaryPreview {
         input: input.to_owned(),
     };
-    match crate::device_runner_attempt_boundary_command::execute(&command) {
+    match crate::device::device_runner_attempt_boundary_command::execute(&command) {
         Ok(output) => {
-            crate::device_runner_attempt_boundary_command::write_output(&output, false, writer)
-                .map_err(io_error)?;
+            crate::device::device_runner_attempt_boundary_command::write_output(
+                &output, false, writer,
+            )
+            .map_err(io_error)?;
         }
         Err(error) => {
             writeln!(writer, "Runner Attempt boundary preview failed: {error}")

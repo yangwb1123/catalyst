@@ -20,7 +20,8 @@ const WAL_MAGIC_BIG_ENDIAN_CHECKSUM: [u8; 4] = [0x37, 0x7f, 0x06, 0x82];
 const WAL_MAGIC_LITTLE_ENDIAN_CHECKSUM: [u8; 4] = [0x37, 0x7f, 0x06, 0x83];
 const SHM_MINIMUM_BYTES: u64 = 32_768;
 const DISPATCH_REENTRY_VERSIONS: &[i64] = &[
-    12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+    12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+    36,
 ];
 
 pub(in crate::sqlite_hub) fn open_existing_current_live_read_only_database(
@@ -29,7 +30,7 @@ pub(in crate::sqlite_hub) fn open_existing_current_live_read_only_database(
     open_existing_live_read_only_database(
         path,
         &[SCHEMA_VERSION],
-        "current schema version 34",
+        "current schema version 36",
         true,
     )
 }
@@ -62,7 +63,7 @@ pub(in crate::sqlite_hub) fn open_existing_current_live_writable_database(
     if version != SCHEMA_VERSION {
         return Err(read_only_schema_required(
             version,
-            "current schema version 34",
+            "current schema version 36",
         ));
     }
     contract::validate_migration_source(&connection, version)?;
@@ -85,7 +86,7 @@ pub(in crate::sqlite_hub) fn open_existing_dispatch_reentry_read_only_database(
     open_existing_live_read_only_database(
         path,
         DISPATCH_REENTRY_VERSIONS,
-        "dispatch re-entry schema version 12..=34",
+        "dispatch re-entry schema version 12..=36",
         false,
     )
 }

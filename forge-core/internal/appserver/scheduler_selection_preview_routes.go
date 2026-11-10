@@ -3,11 +3,11 @@ package appserver
 import (
 	"encoding/json"
 	"errors"
-	"net/http"
-
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
+	"net/http"
 )
 
 // schedulerSelectionPreviewPath is a planning-only candidate. It exposes one
@@ -42,7 +42,7 @@ func newSchedulerSelectionPreviewRoutes(config *schedulerSelectionPreviewConfig)
 	}
 	return authn.RequireScopes(http.HandlerFunc(schedulerSelectionPreviewHandler{
 		source: config.Source, policySource: config.PolicySource, now: config.Now, backend: config.Backend,
-	}.ServeHTTP), schedulerSelectionPreviewScope)
+	}.serveHTTP), schedulerSelectionPreviewScope)
 }
 
 func serveDisabledSchedulerSelectionPreview(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +56,7 @@ type schedulerSelectionPreviewHandler struct {
 	backend      conversationBackend
 }
 
-func (handler schedulerSelectionPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler schedulerSelectionPreviewHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.EscapedPath() != schedulerSelectionPreviewPath {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
 		return
@@ -80,7 +80,7 @@ func (handler schedulerSelectionPreviewHandler) ServeHTTP(w http.ResponseWriter,
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "scheduler selection preview request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -93,7 +93,7 @@ func (handler schedulerSelectionPreviewHandler) ServeHTTP(w http.ResponseWriter,
 }
 
 func (handler schedulerSelectionPreviewHandler) serveSelection(
-	w http.ResponseWriter, r *http.Request, request schedulerSelectionPreviewRequest, owner model.Owner,
+	w http.ResponseWriter, r *http.Request, request schedulerSelectionPreviewRequest, owner sessionOwner,
 ) {
 	evaluatedAtMS, err := handler.now(r.Context())
 	if err != nil {
@@ -104,7 +104,7 @@ func (handler schedulerSelectionPreviewHandler) serveSelection(
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "scheduler selection preview clock response is invalid")
 		return
 	}
-	observation, err := handler.source.ReadOwnedDeviceInventoryV2(r.Context(), owner)
+	observation, err := handler.source.readOwnedDeviceInventoryV2(r.Context(), owner)
 	if err != nil {
 		writeConversationBackendError(w, r, err)
 		return
@@ -113,24 +113,24 @@ func (handler schedulerSelectionPreviewHandler) serveSelection(
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "scheduler selection preview source response is invalid")
 		return
 	}
-	evaluationOwner := deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
-	var placement deviceplacement.PersistedInventoryPlacementV2Evaluation
+	evaluationOwner := owner.placementOwner()
+	var placement placementinventorypolicy.PersistedInventoryPlacementV2Evaluation
 	if handler.policySource == nil {
-		placement, err = deviceplacement.EvaluatePersistedInventoryObservationV2(
+		placement, err = placementinventorypolicy.EvaluatePersistedInventoryObservationV2(
 			observation, evaluationOwner, request.Requirements, evaluatedAtMS,
 		)
 	} else {
-		policy, policyErr := handler.policySource.ReadOwnedDevicePlacementPolicy(r.Context(), owner)
+		policy, policyErr := handler.policySource.readOwnedDevicePlacementPolicy(r.Context(), owner)
 		if policyErr != nil {
 			writeConversationBackendError(w, r, policyErr)
 			return
 		}
-		placement, err = deviceplacement.EvaluatePolicyCompleteInventoryObservationV2(
+		placement, err = placementinventorypolicy.EvaluatePolicyCompleteInventoryObservationV2(
 			observation, policy, evaluationOwner, request.Requirements, evaluatedAtMS,
 		)
 	}
 	if err != nil {
-		if errors.Is(err, deviceplacement.ErrPlacementPolicyRegistryBinding) {
+		if errors.Is(err, placementpolicy.ErrPlacementPolicyRegistryBinding) {
 			writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "scheduler policy source does not match the inventory observation")
 			return
 		}
@@ -142,10 +142,10 @@ func (handler schedulerSelectionPreviewHandler) serveSelection(
 
 func writeSchedulerSelectionPreview(
 	w http.ResponseWriter, r *http.Request, request schedulerSelectionPreviewRequest,
-	owner model.Owner, placement deviceplacement.PersistedInventoryPlacementV2Evaluation,
+	owner sessionOwner, placement placementinventorypolicy.PersistedInventoryPlacementV2Evaluation,
 ) {
-	selection, err := deviceplacement.SelectSchedulerCandidate(deviceplacement.SchedulerSelectionPreviewRequest{
-		Owner:          deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+	selection, err := placementinventorypolicy.SelectSchedulerCandidate(placementinventorypolicy.SchedulerSelectionPreviewRequest{
+		Owner:          owner.placementOwner(),
 		ConversationID: request.ConversationID, RunID: request.RunID, AttemptID: request.AttemptID,
 		Placement: placement,
 	})
@@ -161,7 +161,7 @@ func writeSchedulerSelectionPreview(
 	writeJSON(w, r, http.StatusOK, append(body, '\n'))
 }
 
-func validSchedulerSelectionPreview(value deviceplacement.SchedulerSelectionPreviewObservation, owner model.Owner) bool {
-	return value.Owner == (deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) &&
-		value.Authority == (deviceplacement.SchedulerSelectionPreviewAuthority{}) && value.PreviewOnly
+func validSchedulerSelectionPreview(value placementinventorypolicy.SchedulerSelectionPreviewObservation, owner sessionOwner) bool {
+	return value.Owner == (owner.placementOwner()) &&
+		value.Authority == (placementinventorypolicy.SchedulerSelectionPreviewAuthority{}) && value.PreviewOnly
 }

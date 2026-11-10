@@ -4,13 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 func TestClientInstanceSessionViewCandidateDefaultsClosed(t *testing.T) {
@@ -34,7 +33,7 @@ func TestClientInstanceSessionViewCandidateDefaultsClosed(t *testing.T) {
 
 func TestClientInstanceSessionViewCandidateUsesVerifiedOwnerAndFixtureSource(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	source := &fixtureClientInstanceSessionViewSource{value: fixtureClientInstanceSessionView(owner)}
 	handler := authenticator.Handler(newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
 		Enabled: true,
@@ -45,16 +44,16 @@ func TestClientInstanceSessionViewCandidateUsesVerifiedOwnerAndFixtureSource(t *
 	if response.Code != http.StatusOK {
 		t.Fatalf("session view candidate status=%d body=%q", response.Code, response.Body.String())
 	}
-	var got deviceplacement.ClientInstanceSessionViewObservation
+	var got placementclient.ClientInstanceSessionViewObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode session view candidate: %v body=%q", err, response.Body.String())
 	}
 	if err := got.Validate(); err != nil {
 		t.Fatalf("validate session view candidate: %v", err)
 	}
-	if source.calls != 1 || source.owner != (model.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}) ||
+	if source.calls != 1 || source.owner != (sessionOwner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}) ||
 		got.Owner != owner || len(got.Instances) != 2 || got.Instances[0].InstanceID != "client-cli" ||
-		got.Instances[1].InstanceID != "client-web" || got.Authority != (deviceplacement.ClientInstanceSessionViewAuthority{}) ||
+		got.Instances[1].InstanceID != "client-web" || got.Authority != (placementclient.ClientInstanceSessionViewAuthority{}) ||
 		!got.ReadOnly {
 		t.Fatalf("source=%#v response=%#v", source, got)
 	}
@@ -74,7 +73,7 @@ func TestClientInstanceSessionViewCandidateUsesVerifiedOwnerAndFixtureSource(t *
 
 func TestClientInstanceSessionViewCandidateRejectsQueryBodyScopeAndForeignOwner(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	source := &fixtureClientInstanceSessionViewSource{value: fixtureClientInstanceSessionView(owner)}
 	handler := authenticator.Handler(newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
 		Enabled: true,
@@ -95,7 +94,7 @@ func TestClientInstanceSessionViewCandidateRejectsQueryBodyScopeAndForeignOwner(
 	if noScope.Code != http.StatusForbidden || source.calls != 0 {
 		t.Fatalf("scope status=%d calls=%d body=%q", noScope.Code, source.calls, noScope.Body.String())
 	}
-	foreign := &fixtureClientInstanceSessionViewSource{value: fixtureClientInstanceSessionView(deviceplacement.Owner{
+	foreign := &fixtureClientInstanceSessionViewSource{value: fixtureClientInstanceSessionView(placementowner.Owner{
 		Issuer: identity.issuer, Subject: "account-foreign", TenantID: "tenant-slate",
 	})}
 	foreignHandler := authenticator.Handler(newClientInstanceSessionViewCandidateRoutes(&clientInstanceSessionViewCandidateConfig{
@@ -126,30 +125,30 @@ func TestClientInstanceSessionViewCandidateSourceFailureFailsClosed(t *testing.T
 }
 
 type fixtureClientInstanceSessionViewSource struct {
-	value deviceplacement.ClientInstanceSessionViewObservation
+	value placementclient.ClientInstanceSessionViewObservation
 	err   error
 	calls int
-	owner model.Owner
+	owner sessionOwner
 }
 
-func (source *fixtureClientInstanceSessionViewSource) ReadOwnedClientInstanceSessionView(
+func (source *fixtureClientInstanceSessionViewSource) readOwnedClientInstanceSessionView(
 	_ context.Context,
-	owner model.Owner,
-) (deviceplacement.ClientInstanceSessionViewObservation, error) {
+	owner sessionOwner,
+) (placementclient.ClientInstanceSessionViewObservation, error) {
 	source.calls++
 	source.owner = owner
 	if source.err != nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, source.err
+		return placementclient.ClientInstanceSessionViewObservation{}, source.err
 	}
 	return source.value, nil
 }
 
-func fixtureClientInstanceSessionView(owner deviceplacement.Owner) deviceplacement.ClientInstanceSessionViewObservation {
-	view, err := deviceplacement.ObserveClientInstanceSessionView(deviceplacement.ClientInstanceSessionViewRequest{
+func fixtureClientInstanceSessionView(owner placementowner.Owner) placementclient.ClientInstanceSessionViewObservation {
+	view, err := placementclient.ObserveClientInstanceSessionView(placementclient.ClientInstanceSessionViewRequest{
 		Owner: owner,
-		Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-			{InstanceID: "client-web", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
-			{InstanceID: "client-cli", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+		Instances: []placementclient.ClientInstanceSessionViewInstance{
+			{InstanceID: "client-web", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
+			{InstanceID: "client-cli", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
 		},
 	})
 	if err != nil {

@@ -7,7 +7,7 @@ use super::super::super::{
     MIGRATE_V20_TO_V21_SQL, MIGRATE_V21_TO_V22_SQL, MIGRATE_V22_TO_V23_SQL, MIGRATE_V23_TO_V24_SQL,
     MIGRATE_V24_TO_V25_SQL, MIGRATE_V25_TO_V26_SQL, MIGRATE_V26_TO_V27_SQL, MIGRATE_V27_TO_V28_SQL,
     MIGRATE_V28_TO_V29_SQL, MIGRATE_V29_TO_V30_SQL, MIGRATE_V30_TO_V31_SQL, MIGRATE_V31_TO_V32_SQL,
-    MIGRATE_V32_TO_V33_SQL, MIGRATE_V33_TO_V34_SQL,
+    MIGRATE_V32_TO_V33_SQL, MIGRATE_V33_TO_V34_SQL, MIGRATE_V34_TO_V35_SQL, MIGRATE_V35_TO_V36_SQL,
 };
 
 pub(super) const OWNED_TABLES: &[&str] = &[
@@ -64,6 +64,8 @@ pub(super) const OWNED_TABLES: &[&str] = &[
     "project_execution_consent_events",
     "pending_run_intents",
     "pending_run_intent_events",
+    "intent_run_bindings",
+    "local_intent_cancellations",
 ];
 
 pub(super) const SCHEMA_BATCHES: &[&str] = &[
@@ -101,14 +103,16 @@ pub(super) const SCHEMA_BATCHES: &[&str] = &[
     MIGRATE_V31_TO_V32_SQL,
     MIGRATE_V32_TO_V33_SQL,
     MIGRATE_V33_TO_V34_SQL,
+    MIGRATE_V34_TO_V35_SQL,
+    MIGRATE_V35_TO_V36_SQL,
 ];
 
-pub(super) const VERSION_TABLE_COUNTS: [usize; 35] = [
+pub(super) const VERSION_TABLE_COUNTS: [usize; 37] = [
     0, 5, 8, 9, 11, 14, 16, 19, 20, 22, 23, 24, 28, 29, 30, 31, 32, 33, 33, 33, 33, 33, 33, 33, 33,
-    36, 36, 39, 40, 42, 46, 47, 49, 51, 53,
+    36, 36, 39, 40, 42, 46, 47, 49, 51, 53, 54, 55,
 ];
 
-pub(super) const VERSION_EXPLICIT_INDEX_COUNTS: [usize; 35] = [
+pub(super) const VERSION_EXPLICIT_INDEX_COUNTS: [usize; 37] = [
     0, 2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 25, 27, 29, 31, 32, 32, 32, 32, 32, 32, 32, 32,
-    35, 35, 38, 39, 40, 42, 43, 45, 46, 47,
+    35, 35, 38, 39, 40, 42, 43, 45, 46, 47, 47, 48,
 ];

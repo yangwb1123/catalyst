@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"forgeos/forge-core/internal/devicefabricgate"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
 	"io"
 	"net/http"
 	"os"
@@ -52,7 +54,7 @@ func acceptedObserveRouteConfig(t *testing.T, issuer string, ssoClient *http.Cli
 		t.Fatal(err)
 	}
 	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 		lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1),
 	})
 	clientInstancePath := writeClientInstanceSessionViewSourceFile(t, owner)
@@ -160,11 +162,11 @@ func assertAcceptedObserveInventories(t *testing.T, request activatedDeviceRoute
 	if status != http.StatusOK {
 		t.Fatalf("accepted observe v1 status=%d body=%q", status, body)
 	}
-	var inventory deviceplacement.SessionDeviceObservationInventory
+	var inventory placementsession.SessionDeviceObservationInventory
 	if err := json.Unmarshal(body, &inventory); err != nil {
 		t.Fatalf("decode accepted observe v1: %v", err)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventory(inventory); err != nil {
+	if err := placementsession.ValidateSessionDeviceObservationInventory(inventory); err != nil {
 		t.Fatalf("validate accepted observe v1: %v", err)
 	}
 	if len(inventory.Devices) != 1 || inventory.Owner.Subject != snaplinkForgeTestUser ||
@@ -176,11 +178,11 @@ func assertAcceptedObserveInventories(t *testing.T, request activatedDeviceRoute
 	if status != http.StatusOK {
 		t.Fatalf("accepted observe v2 status=%d body=%q", status, body)
 	}
-	var inventoryV2 deviceplacement.SessionDeviceObservationInventoryV2
+	var inventoryV2 placementinventory.SessionDeviceObservationInventoryV2
 	if err := json.Unmarshal(body, &inventoryV2); err != nil {
 		t.Fatalf("decode accepted observe v2: %v", err)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(inventoryV2); err != nil {
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(inventoryV2); err != nil {
 		t.Fatalf("validate accepted observe v2: %v", err)
 	}
 	if len(inventoryV2.Devices) != 1 || inventoryV2.Owner.Subject != snaplinkForgeTestUser ||
@@ -195,16 +197,16 @@ func assertAcceptedObservePlacement(t *testing.T, request activatedDeviceRouteRe
 	if status != http.StatusOK {
 		t.Fatalf("accepted observe placement status=%d body=%q", status, body)
 	}
-	var placement deviceplacement.PersistedInventoryPlacementV2Evaluation
+	var placement placementinventorypolicy.PersistedInventoryPlacementV2Evaluation
 	if err := json.Unmarshal(body, &placement); err != nil {
 		t.Fatalf("decode accepted observe placement: %v", err)
 	}
 	if !validDevicePlacementRegistryCandidateResult(
 		placement,
-		model.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant},
+		sessionOwner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant},
 		placement.EvaluatedAtMS,
 	) || placement.SelectedDeviceID != nil || placement.SelectedInstanceID != nil ||
-		placement.Authority != (deviceplacement.PersistedInventoryPlacementBatchAuthority{}) {
+		placement.Authority != (placementinventory.PersistedInventoryPlacementBatchAuthority{}) {
 		t.Fatalf("accepted observe placement=%#v", placement)
 	}
 }
@@ -215,7 +217,7 @@ func assertAcceptedObserveClientViews(t *testing.T, request activatedDeviceRoute
 	if status != http.StatusOK {
 		t.Fatalf("accepted observe client-instance session status=%d body=%q", status, body)
 	}
-	var sessionView deviceplacement.ClientInstanceSessionViewObservation
+	var sessionView placementclient.ClientInstanceSessionViewObservation
 	if err := json.Unmarshal(body, &sessionView); err != nil {
 		t.Fatalf("decode accepted observe client-instance session: %v", err)
 	}
@@ -227,11 +229,11 @@ func assertAcceptedObserveClientViews(t *testing.T, request activatedDeviceRoute
 	if status != http.StatusOK {
 		t.Fatalf("accepted observe client-instance resource status=%d body=%q", status, body)
 	}
-	var resourceView deviceplacement.ClientInstanceResourceViewObservation
+	var resourceView placementclient.ClientInstanceResourceViewObservation
 	if err := json.Unmarshal(body, &resourceView); err != nil {
 		t.Fatalf("decode accepted observe client-instance resource: %v", err)
 	}
-	if err := resourceView.Validate(); err != nil || len(resourceView.Instances) != 5 || len(resourceView.Devices) != 1 || !resourceView.ReadOnly || resourceView.Authority != (deviceplacement.ClientInstanceResourceViewAuthority{}) {
+	if err := resourceView.Validate(); err != nil || len(resourceView.Instances) != 5 || len(resourceView.Devices) != 1 || !resourceView.ReadOnly || resourceView.Authority != (placementclient.ClientInstanceResourceViewAuthority{}) {
 		t.Fatalf("accepted observe client-instance resource=%#v err=%v", resourceView, err)
 	}
 }

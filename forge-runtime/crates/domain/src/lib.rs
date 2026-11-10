@@ -6,7 +6,6 @@ pub mod cognitive_atom_contract;
 pub mod command_observation_evidence_contract;
 pub mod context_package_contract;
 pub mod decision_capsule_contract;
-mod device_registry;
 mod event;
 pub mod evolve_repo_locator_evidence_contract;
 pub mod execution;
@@ -27,6 +26,7 @@ mod group_model_analysis;
 mod group_panel_synthesis;
 mod hub;
 mod hub_store;
+mod intent_run;
 pub mod kernel_decision_contract;
 pub mod kernel_operational_contract;
 pub mod knowledge_update_proposal_contract;
@@ -49,10 +49,12 @@ mod tool;
 pub mod transition_receipt_contract;
 pub mod work_intent_contract;
 
-pub use device_registry::*;
+// Preserve existing Runtime API type identity; the device crate owns these
+// definitions, and device-only consumers depend directly on that crate.
 pub use event::{
     Cancellation, EventSink, EventSinkError, PROTOCOL_VERSION, RuntimeEvent, RuntimeEventKind,
 };
+pub use forge_device_domain::*;
 pub use governance_record_journal::*;
 pub use group_agent_graph::{
     GROUP_AGENT_GRAPH_MANIFEST_DIGEST_DOMAIN, GROUP_AGENT_GRAPH_VERSION, GroupAgentGraphEdge,
@@ -325,6 +327,13 @@ pub use hub::{
     WorkspaceReadCapability, WorkspaceReadFactory, WorkspaceReader,
 };
 pub use hub_store::{HubEntity, HubStore, HubStoreError};
+pub use intent_run::{
+    IntentRunStore, LOCAL_INTENT_RUN_PROFILE_VERSION, LocalIntentCancellation,
+    LocalIntentCancellationDisposition, LocalIntentPage, LocalIntentPageRequest,
+    LocalIntentPreparation, LocalIntentRunProfile, LocalIntentSelection, LocalIntentSummary,
+    MAX_LOCAL_INTENT_PAGE_LIMIT, MAX_LOCAL_INTENT_RUN_PROFILE_BYTES, PrepareIntentRun,
+    PreparedIntentRun, RunExecutionCheck,
+};
 pub use model::{
     ModelEvent, ModelEventStream, ModelFinishReason, ModelProvider, ModelRequest,
     PreparedModelProvider, PreparedModelRequest, ProviderError, Usage,

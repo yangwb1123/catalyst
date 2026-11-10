@@ -8,6 +8,11 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementdispatchplan "forgeos/forge-core/internal/deviceplacement/dispatchplan"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,9 +21,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanConvergenceE2EWhenConfigured(t *testing.T) {
@@ -40,7 +42,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanConvergenceE2EWhen
 
 	issuer, _, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	sessionSource, resourceSource, inventorySource := newDispatchPlanCLIProjectionSources(t, owner)
@@ -60,17 +62,17 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanConvergenceE2EWhen
 	assertDispatchPlanCLIProductionClosed(t, authenticator, token, dispatchPath, body)
 }
 
-func newDispatchPlanCLIProjectionSources(t *testing.T, owner deviceplacement.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, *fixtureDeviceInventoryReadV2Source) {
+func newDispatchPlanCLIProjectionSources(t *testing.T, owner placementowner.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, *fixtureDeviceInventoryReadV2Source) {
 	t.Helper()
-	instances, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{
+	instances, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{
 			Owner: owner,
-			Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-				{InstanceID: "client-cli-001", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-001", "conversation-002"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "idle"},
-				{InstanceID: "client-app-001", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-mobile-001", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "idle"},
+			Instances: []placementclient.ClientInstanceSessionViewInstance{
+				{InstanceID: "client-cli-001", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-001", "conversation-002"}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-tui-001", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "idle"},
+				{InstanceID: "client-app-001", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-mobile-001", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "idle"},
 			},
 		},
 	)
@@ -78,7 +80,7 @@ func newDispatchPlanCLIProjectionSources(t *testing.T, owner deviceplacement.Own
 		t.Fatalf("observe client-instance session view: %v", err)
 	}
 	resourceView := fixtureClientInstanceResourceView(owner)
-	resourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), instances.Instances...)
+	resourceView.Instances = append([]placementclient.ClientInstanceSessionViewInstance(nil), instances.Instances...)
 	if err := resourceView.Validate(); err != nil {
 		t.Fatalf("validate paired resource view: %v", err)
 	}
@@ -91,7 +93,7 @@ func newDispatchPlanCLIProjectionSources(t *testing.T, owner deviceplacement.Own
 	inventory.Devices[0].Device.AvailableCPUCores = resourceView.Devices[0].AvailableCPUCores
 	inventory.Devices[0].Device.AvailableMemoryBytes = resourceView.Devices[0].AvailableMemoryBytes
 	inventory.Devices[0].Device.AvailableStorage = resourceView.Devices[0].AvailableStorageBytes
-	inventory.Devices[0].Device.GPUs = []deviceplacement.GPUDeclarationV2{}
+	inventory.Devices[0].Device.GPUs = []placementinventory.GPUDeclarationV2{}
 	sessionSource := &fixtureClientInstanceSessionViewSource{value: instances}
 	resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}
 	inventorySource := &fixtureDeviceInventoryReadV2Source{value: inventory}
@@ -120,7 +122,7 @@ func newDispatchPlanCLIProjectionServer(t *testing.T, authenticator *authn.Authe
 	return server, dispatchPath
 }
 
-func assertDispatchPlanCLIVisible(t *testing.T, executable, apiURL, token, inputPath, dispatchPath string, recorder *conversationHTTPRecorder, owner deviceplacement.Owner, preflight deviceplacement.RunAttemptLeaseDispatchPreflightRequest, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, inventorySource *fixtureDeviceInventoryReadV2Source) string {
+func assertDispatchPlanCLIVisible(t *testing.T, executable, apiURL, token, inputPath, dispatchPath string, recorder *conversationHTTPRecorder, owner placementowner.Owner, preflight placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, inventorySource *fixtureDeviceInventoryReadV2Source) string {
 	t.Helper()
 	visibleStart := len(recorder.snapshot())
 	output, stderr, err := runForgeRuntimeCLI(
@@ -130,16 +132,16 @@ func assertDispatchPlanCLIVisible(t *testing.T, executable, apiURL, token, input
 	if err != nil {
 		t.Fatalf("authenticated instance-filtered Runner dispatch-plan CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var observation deviceplacement.RunnerDispatchPlanPreviewObservation
+	var observation placementdispatchplan.RunnerDispatchPlanPreviewObservation
 	if err := json.Unmarshal([]byte(output), &observation); err != nil {
 		t.Fatalf("decode instance-filtered Runner dispatch-plan CLI: %v stdout=%q", err, output)
 	}
-	want, err := deviceplacement.ObserveRunnerDispatchPlanPreview(preflight.DispatchPlan)
+	want, err := placementdispatchplan.ObserveRunnerDispatchPlanPreview(preflight.DispatchPlan)
 	if err != nil {
 		t.Fatalf("observe dispatch-plan fixture: %v", err)
 	}
 	if !reflect.DeepEqual(observation, want) || observation.Owner != owner || observation.SelectedTargetID != nil ||
-		observation.Authority != (deviceplacement.RunnerDispatchPlanPreviewAuthority{}) || !observation.PreviewOnly {
+		observation.Authority != (placementdispatchplan.RunnerDispatchPlanPreviewAuthority{}) || !observation.PreviewOnly {
 		t.Fatalf("instance-filtered dispatch-plan observation=%#v want=%#v", observation, want)
 	}
 	visibleRequests := recorder.snapshot()[visibleStart:]

@@ -96,6 +96,41 @@ The result always contains `execution_authorized: false`,
 not change ADR-0039 and does not implement or imply live inventory/enrollment;
 ADR-0114 remains Proposed-only.
 
+## Go package boundaries
+
+The package split keeps each value and exported operation in one owning package;
+there is no compatibility re-export layer. The dry-run wire and validation order
+remain unchanged. Consumers import the capability they use:
+
+| Package | Responsibility |
+| --- | --- |
+| `deviceplacement` | Dry-run request/result, decoding, evaluation and encoding |
+| `owner` | Exact declared owner tuple and pure shape validation |
+| `validationerror` | One shared invalid-declaration sentinel, preserving error identity |
+| `session` | Session placement, inventory view, Run-intent and resource summaries |
+| `inventory` | Persisted inventory input and observation projections |
+| `policy` | Placement policy registry and bounded file reader |
+| `inventorypolicy` | Inventory/policy evaluation and scheduler selection preview |
+| `client` | Client-instance session and resource views |
+| `runner` | Runner command, execution-intent and terminal-receipt contracts |
+| `receipts` | Session receipt binding, history and reconciliation projection |
+| `dispatchplan` | Dispatch plan and Run/Attempt/lease preflight observations |
+| `dispatch` | Dispatch, transport and execution-boundary observations |
+| `attempt` | Attempt-boundary observation |
+| `localrunner` | Explicitly injected local Runner preview |
+| `evidence` | Run execution-evidence observation |
+| `command` | Offline command input/output assembly |
+
+Frozen private validation predicates and numeric bounds are mirrored at capability
+boundaries to avoid reverse dependencies. Shared value types and error identities
+retain one owner. Contract tests keep their original names and fixtures; the
+contract script selects their new package paths explicitly.
+
+The local Runner preview also revalidates its nested execution-intent and receipt
+through the existing session-receipt validator. This rejects a changed authority
+bit, binding or intent envelope while retaining the valid wire shape. It does not
+authorize or dispatch a Runner.
+
 ## Example
 
 ```json

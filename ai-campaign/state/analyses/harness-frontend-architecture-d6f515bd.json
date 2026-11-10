@@ -1,0 +1,69 @@
+[
+  {
+    "title": "Close false-PASS gaps in TypeScript dependency analysis",
+    "problem": "Verified with TypeScript 5.9.3 fixtures: forbidden import('...').Type dependencies, syntactically invalid source, and unresolved baseUrl imports all returned pass. Extraction omits ImportTypeNode, source syntax diagnostics are unchecked, and looksInternal recognizes only relative imports and paths aliases. Proposed: complete dependency extraction and report inconclusive whenever parsing or internal resolution is incomplete.",
+    "value": 9,
+    "risk_reduction": 8,
+    "effort": 5,
+    "confidence": 10,
+    "evidence": [
+      "harness/frontend-architecture/typescript-adapter.mjs:25",
+      "harness/frontend-architecture/typescript-adapter.mjs:133",
+      "harness/frontend-architecture/typescript-adapter.mjs:177",
+      "harness/frontend-architecture/typescript-adapter.mjs:282",
+      ".agent/engineering/frontend-code-architecture.yml:92"
+    ],
+    "acceptance": [
+      "New compiler-backed regressions detect forbidden direction, deep imports, and cycles expressed through import-type nodes.",
+      "Syntactically invalid source and unresolved baseUrl-local imports return inconclusive rather than pass.",
+      "Existing alias/index, comment/string exclusion, and deep-import tests continue passing.",
+      "The detector remains shadow and does not acquire completion authority."
+    ]
+  },
+  {
+    "title": "Require genuine compiler-backed tests in CI",
+    "problem": "Verified without TypeScript installed: all 17 tests report pass and zero skipped, although three compiler integration tests return immediately after asserting compiler absence. The CI workflow does not provision TypeScript. Proposed: separate dependency-free self-tests from a mandatory compiler integration lane so compiler regressions cannot receive fictitious coverage.",
+    "value": 8,
+    "risk_reduction": 8,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/frontend-architecture/test_frontend-architecture.mjs:265",
+      "harness/frontend-architecture/test_frontend-architecture.mjs:270",
+      "harness/frontend-architecture/test_frontend-architecture.mjs:298",
+      "harness/frontend-architecture/test_frontend-architecture.mjs:319",
+      ".github/workflows/forge.yml:18",
+      "harness/acceptance-tests.mjs:152",
+      "harness/package.json"
+    ],
+    "acceptance": [
+      "A required CI lane provisions an exact-version TypeScript test toolchain and executes all compiler integration fixtures.",
+      "Removing the compiler causes that integration lane to fail rather than count its fixtures as passing.",
+      "Dependency-free scaffold acceptance remains supported without adding external dependencies to harness/package.json.",
+      "The existing acceptance rule rejecting skipped required tests remains intact."
+    ]
+  },
+  {
+    "title": "Make contract validation total and prevent silent budget disabling",
+    "problem": "Verified malformed targets, modules, rule lists, and dependency lists throw TypeError instead of producing structured validation results. Separately, budgetDefaults={} validates successfully, leaving metric comparisons against undefined and disabling budget findings. Proposed: guard nested types before traversal and distinguish complete defaults from partial target overrides.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/frontend-architecture/contract.mjs:68",
+      "harness/frontend-architecture/contract.mjs:99",
+      "harness/frontend-architecture/contract.mjs:158",
+      "harness/frontend-architecture/contract.mjs:166",
+      "harness/frontend-architecture/contract.mjs:179",
+      "harness/frontend-architecture/graph.mjs:212",
+      "harness/frontend-architecture/check.mjs:110"
+    ],
+    "acceptance": [
+      "Table-driven malformed-container tests return validation issues without throwing.",
+      "Malformed bundles produce parseable inconclusive JSON with exit 2; contract-only mode produces invalid JSON with exit 2.",
+      "Empty or incomplete default budgets are rejected, while valid partial target overrides remain accepted.",
+      "Existing frontend architecture tests and project-instance preservation tests pass."
+    ]
+  }
+]

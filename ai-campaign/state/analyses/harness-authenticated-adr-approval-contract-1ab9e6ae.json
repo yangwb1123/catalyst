@@ -1,0 +1,49 @@
+[
+  {
+    "title": "Reject booleans in integer relation fields",
+    "problem": "Verified: fully resealed bundles containing true for ledger entry sequence, revocation high-water sequence, or request revocation sequence pass Python decode_document because True == 1. These violate the Schema and diverge from Go validation. Proposed: validate integer types explicitly before comparing relations. This is a structural defect, not a verified authorization bypass.",
+    "value": 9,
+    "risk_reduction": 7,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/authenticated_adr_approval_contract/ledger.py:75",
+      "harness/authenticated_adr_approval_contract/ledger.py:89",
+      "harness/authenticated_adr_approval_contract/documents.py:114",
+      "harness/authenticated_adr_approval_contract/shape.py:integer",
+      "docs/contracts/authenticated-architecture-decision-approval-v1.schema.json:264",
+      "docs/contracts/authenticated-architecture-decision-approval-v1.schema.json:327",
+      "forge-core/internal/authenticatedadrapprovalcontract/ledger.go:100",
+      "forge-core/internal/authenticatedadrapprovalcontract/request.go:112"
+    ],
+    "acceptance": [
+      "Fully resealed true-valued mutations of all three fields are rejected by Python API, CLI, Schema, and Go decoder.",
+      "Existing integer-valued genesis and two-entry fixtures remain valid without changing golden bytes.",
+      "PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest harness.test_authenticated_adr_approval_contract passes.",
+      "cd forge-core && go test ./internal/authenticatedadrapprovalcontract ./internal/authenticatedadrapprovalauthority passes."
+    ]
+  },
+  {
+    "title": "Enforce JSON quotas before constructing the document tree",
+    "problem": "Verified: decode_canonical materializes JSON before checking structural quotas. A 300,001-byte array constructed 100,000 objects before rejection despite the 256-item limit, using approximately 7.5 MB of traced allocations. Larger resource-exhaustion impact is a risk, not a verified incident. Proposed: enforce depth, width, and string limits during parsing or bounded token preflight.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 5,
+    "confidence": 10,
+    "evidence": [
+      "harness/authenticated_adr_approval_contract/canonical.py:134",
+      "harness/authenticated_adr_approval_contract/canonical.py:24",
+      "harness/authenticated_adr_approval_contract/canonical.py:86",
+      "harness/authenticated_adr_approval_contract/constants.py:93",
+      "harness/authenticated_adr_lifecycle_contract/canonical.py:9",
+      "forge-core/internal/authenticatedadrapprovalcontract/json_decode.go:67",
+      "forge-core/internal/authenticatedadrapprovalcontract/json_decode.go:104"
+    ],
+    "acceptance": [
+      "Instrumented regressions reject oversized containers and nesting at item 257, field 65, and depth 17 without materializing the remaining document.",
+      "A prebuilt 1,000,000-empty-object array is rejected with ContractError using less than 16 MiB of additional traced allocations.",
+      "Approval and lifecycle structural suites pass, including exact canonical bytes, duplicate-key rejection, Unicode restrictions, and unchanged golden hashes.",
+      "Dependency-free execution with Python -S -B remains supported."
+    ]
+  }
+]

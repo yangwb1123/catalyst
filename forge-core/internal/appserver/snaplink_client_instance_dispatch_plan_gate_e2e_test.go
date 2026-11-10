@@ -9,6 +9,12 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementdispatchplan "forgeos/forge-core/internal/deviceplacement/dispatchplan"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/runtimebridge/model"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,11 +23,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 type dispatchPlanGateCase struct {
@@ -49,7 +50,7 @@ func TestSnaplinkAuthenticatedClientInstanceDispatchPlanGateE2EWhenConfigured(t 
 	}
 	t.Cleanup(authenticator.Close)
 
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	preflight := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-001", "run-001")
@@ -72,8 +73,8 @@ func runDispatchPlanGateCase(
 	t *testing.T,
 	authenticator *authn.Authenticator,
 	token string,
-	owner deviceplacement.Owner,
-	preflight deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	owner placementowner.Owner,
+	preflight placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest,
 	testCase dispatchPlanGateCase,
 ) {
 	t.Helper()
@@ -89,7 +90,7 @@ func runDispatchPlanGateCase(
 	assertDispatchPlanGateRequests(t, requests, testCase)
 }
 
-func newDispatchPlanGateRoutes(owner deviceplacement.Owner, mode string) http.Handler {
+func newDispatchPlanGateRoutes(owner placementowner.Owner, mode string) http.Handler {
 	sessionView := gateDispatchPlanSessionView(owner, mode)
 	resourceView := gateDispatchPlanResourceView(owner, mode)
 	sessionSource := &fixtureClientInstanceSessionViewSource{value: sessionView}
@@ -173,9 +174,9 @@ func assertDispatchPlanGateProductionClosed(t *testing.T, authenticator *authn.A
 	}
 }
 
-func gateDispatchPlanSessionView(owner deviceplacement.Owner, mode string) deviceplacement.ClientInstanceSessionViewObservation {
+func gateDispatchPlanSessionView(owner placementowner.Owner, mode string) placementclient.ClientInstanceSessionViewObservation {
 	instances := gateDispatchPlanInstances(mode, false)
-	view, err := deviceplacement.ObserveClientInstanceSessionView(deviceplacement.ClientInstanceSessionViewRequest{
+	view, err := placementclient.ObserveClientInstanceSessionView(placementclient.ClientInstanceSessionViewRequest{
 		Owner: owner, Instances: instances,
 	})
 	if err != nil {
@@ -184,13 +185,13 @@ func gateDispatchPlanSessionView(owner deviceplacement.Owner, mode string) devic
 	return view
 }
 
-func gateDispatchPlanResourceView(owner deviceplacement.Owner, mode string) deviceplacement.ClientInstanceResourceViewObservation {
+func gateDispatchPlanResourceView(owner placementowner.Owner, mode string) placementclient.ClientInstanceResourceViewObservation {
 	view := clientInstanceDispatchPlanResourceView(owner)
 	view.Instances = gateDispatchPlanInstances(mode, true)
 	if mode == "target-drift" {
 		// Keep the owner/session declaration converged while removing the
 		// target named by the dispatch-plan response from the resource image.
-		view.Devices = append([]deviceplacement.ClientInstanceResourceViewDevice(nil), view.Devices[1:]...)
+		view.Devices = append([]placementclient.ClientInstanceResourceViewDevice(nil), view.Devices[1:]...)
 	}
 	if err := view.Validate(); err != nil {
 		panic(err)
@@ -198,13 +199,13 @@ func gateDispatchPlanResourceView(owner deviceplacement.Owner, mode string) devi
 	return view
 }
 
-func gateDispatchPlanInstances(mode string, resource bool) []deviceplacement.ClientInstanceSessionViewInstance {
-	instances := []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-app-001", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-cli-001", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-mobile-001", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "idle"},
-		{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "idle"},
+func gateDispatchPlanInstances(mode string, resource bool) []placementclient.ClientInstanceSessionViewInstance {
+	instances := []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-app-001", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-cli-001", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-mobile-001", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "idle"},
+		{InstanceID: "client-tui-001", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "idle"},
 	}
 	if mode == "hidden" {
 		for index := range instances {
@@ -260,20 +261,20 @@ func lastRequestIndex(requests []recordedConversationRequest, path string) int {
 func runForgeConsoleClientInstanceDispatchPlanGateE2E(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	instanceID string,
 	expectCard bool,
-	request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest,
 ) {
 	t.Helper()
 	consoleRoot, flutterExecutable := dispatchPlanGateFlutterPaths(t)
 	inputJSON, err := json.Marshal(struct {
-		APIURL      string                                                  `json:"api_url"`
-		AccessToken string                                                  `json:"access_token"`
-		Owner       deviceplacement.Owner                                   `json:"owner"`
-		InstanceID  string                                                  `json:"instance_id"`
-		ExpectCard  bool                                                    `json:"expect_dispatch_card"`
-		Request     deviceplacement.RunAttemptLeaseDispatchPreflightRequest `json:"request"`
+		APIURL      string                                                        `json:"api_url"`
+		AccessToken string                                                        `json:"access_token"`
+		Owner       placementowner.Owner                                          `json:"owner"`
+		InstanceID  string                                                        `json:"instance_id"`
+		ExpectCard  bool                                                          `json:"expect_dispatch_card"`
+		Request     placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest `json:"request"`
 	}{
 		APIURL: apiURL, AccessToken: token, Owner: owner, InstanceID: instanceID,
 		ExpectCard: expectCard, Request: request,

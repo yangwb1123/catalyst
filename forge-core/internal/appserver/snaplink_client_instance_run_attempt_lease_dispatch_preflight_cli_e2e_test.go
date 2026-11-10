@@ -8,6 +8,10 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementdispatchplan "forgeos/forge-core/internal/deviceplacement/dispatchplan"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,9 +19,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightCLIProjectionE2EWhenConfigured(t *testing.T) {
@@ -39,7 +40,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightCLIP
 
 	issuer, _, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
-	owner := deviceplacement.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+	owner := placementowner.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
 	request := canonicalRunAttemptLeaseDispatchPreflightRequest(t, owner)
 	server, sessionSource, resourceSource, preflightPath, recorder := newPreflightCLIProjectionServer(t, authenticator, owner, request)
 	inputPath := filepath.Join(t.TempDir(), "run-attempt-lease-dispatch-preflight-request.json")
@@ -55,7 +56,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightCLIP
 	assertPreflightCLIProductionClosed(t, authenticator, token, preflightPath, requestBytes)
 }
 
-func newPreflightCLIProjectionServer(t *testing.T, authenticator *authn.Authenticator, owner deviceplacement.Owner, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest) (*httptest.Server, *fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, string, *conversationHTTPRecorder) {
+func newPreflightCLIProjectionServer(t *testing.T, authenticator *authn.Authenticator, owner placementowner.Owner, request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest) (*httptest.Server, *fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, string, *conversationHTTPRecorder) {
 	t.Helper()
 	visibleSession := cliPreflightProjectionSessionView(t, owner, request.ConversationID)
 	visibleResource := preflightProjectionResourceView(t, owner, visibleSession.Instances)
@@ -86,7 +87,7 @@ func newPreflightCLIProjectionServer(t *testing.T, authenticator *authn.Authenti
 	return server, sessionSource, resourceSource, preflightPath, recorder
 }
 
-func assertPreflightCLIProjectionVisible(t *testing.T, executable string, server *httptest.Server, token, inputPath, preflightPath string, owner deviceplacement.Owner, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest, recorder *conversationHTTPRecorder) {
+func assertPreflightCLIProjectionVisible(t *testing.T, executable string, server *httptest.Server, token, inputPath, preflightPath string, owner placementowner.Owner, request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest, recorder *conversationHTTPRecorder) {
 	t.Helper()
 	visibleStart := len(recorder.snapshot())
 	output, stderr, err := runForgeRuntimeCLI(t, executable, server.URL, token, t.TempDir(),
@@ -94,11 +95,11 @@ func assertPreflightCLIProjectionVisible(t *testing.T, executable string, server
 	if err != nil {
 		t.Fatalf("authenticated Runtime CLI preflight projection failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var observation deviceplacement.RunAttemptLeaseDispatchPreflightObservation
+	var observation placementdispatchplan.RunAttemptLeaseDispatchPreflightObservation
 	if err := json.Unmarshal([]byte(output), &observation); err != nil {
 		t.Fatalf("decode Runtime CLI preflight projection: %v stdout=%q", err, output)
 	}
-	if err := observation.Validate(); err != nil || observation.Owner != owner || observation.ConversationID != request.ConversationID || observation.RunID != request.RunID || observation.SelectedTargetID != nil || observation.Authority != (deviceplacement.RunAttemptLeaseDispatchPreflightAuthority{}) {
+	if err := observation.Validate(); err != nil || observation.Owner != owner || observation.ConversationID != request.ConversationID || observation.RunID != request.RunID || observation.SelectedTargetID != nil || observation.Authority != (placementdispatchplan.RunAttemptLeaseDispatchPreflightAuthority{}) {
 		t.Fatalf("Runtime CLI preflight projection=%#v err=%v", observation, err)
 	}
 	visibleRequests := recorder.snapshot()[visibleStart:]
@@ -106,7 +107,7 @@ func assertPreflightCLIProjectionVisible(t *testing.T, executable string, server
 
 }
 
-func assertPreflightCLIProjectionHidden(t *testing.T, executable string, server *httptest.Server, token, inputPath, preflightPath string, owner deviceplacement.Owner, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, recorder *conversationHTTPRecorder) {
+func assertPreflightCLIProjectionHidden(t *testing.T, executable string, server *httptest.Server, token, inputPath, preflightPath string, owner placementowner.Owner, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, recorder *conversationHTTPRecorder) {
 	t.Helper()
 	hiddenSession := cliPreflightProjectionSessionView(t, owner, "conversation-hidden")
 	hiddenResource := preflightProjectionResourceView(t, owner, hiddenSession.Instances)
@@ -153,12 +154,12 @@ func assertPreflightCLIProductionClosed(t *testing.T, authenticator *authn.Authe
 	}
 }
 
-func cliPreflightProjectionSessionView(t *testing.T, owner deviceplacement.Owner, conversationID string) deviceplacement.ClientInstanceSessionViewObservation {
+func cliPreflightProjectionSessionView(t *testing.T, owner placementowner.Owner, conversationID string) placementclient.ClientInstanceSessionViewObservation {
 	t.Helper()
-	view, err := deviceplacement.ObserveClientInstanceSessionView(deviceplacement.ClientInstanceSessionViewRequest{
+	view, err := placementclient.ObserveClientInstanceSessionView(placementclient.ClientInstanceSessionViewRequest{
 		Owner: owner,
-		Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-			{InstanceID: "client-cli-001", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "active"},
+		Instances: []placementclient.ClientInstanceSessionViewInstance{
+			{InstanceID: "client-cli-001", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "active"},
 		},
 	})
 	if err != nil {

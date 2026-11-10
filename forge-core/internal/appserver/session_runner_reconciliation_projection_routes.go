@@ -2,12 +2,11 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 const sessionRunnerReconciliationProjectionScope = "forge:conversations:read"
@@ -29,7 +28,7 @@ func serveSessionRunnerReconciliationProjection(w http.ResponseWriter, r *http.R
 		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	var history deviceplacement.SessionRunnerReceiptHistoryObservation
+	var history placementreceipts.SessionRunnerReceiptHistoryObservation
 	body, err := readStrictConversationJSON(w, r, &history)
 	if err != nil || !hasExactSessionRunnerReceiptHistoryFields(body) {
 		if err == nil {
@@ -52,7 +51,7 @@ func serveSessionRunnerReconciliationProjection(w http.ResponseWriter, r *http.R
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "Runner reconciliation owner must match the authenticated principal")
 		return
 	}
-	projection, err := deviceplacement.ProjectSessionRunnerReconciliation(history)
+	projection, err := placementreceipts.ProjectSessionRunnerReconciliation(history)
 	if err != nil || projection.Validate() != nil {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner reconciliation history is invalid")
 		return

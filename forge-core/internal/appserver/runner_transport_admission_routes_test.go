@@ -2,15 +2,14 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceidentity"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
 	"forgeos/forge-core/internal/executionleaseregistry"
+	"forgeos/forge-core/internal/runnertransport"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/runnertransport"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 func TestRunnerTransportAdmissionRebindsVerifiedObservationToDurableLease(t *testing.T) {
@@ -29,7 +28,7 @@ func TestRunnerTransportAdmissionRebindsVerifiedObservationToDurableLease(t *tes
 	if response.Code != http.StatusOK {
 		t.Fatalf("transport admission status=%d body=%q", response.Code, response.Body.String())
 	}
-	var observation deviceplacement.RunnerTransportAdmissionObservation
+	var observation placementdispatch.RunnerTransportAdmissionObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +37,7 @@ func TestRunnerTransportAdmissionRebindsVerifiedObservationToDurableLease(t *tes
 	}
 	if !observation.AdmissionReady || !observation.TransportBindingValid ||
 		observation.LeaseEpoch != entry.Grant.Epoch || observation.TargetID != entry.InstanceID ||
-		observation.Authority != (deviceplacement.RunnerTransportAdmissionAuthority{}) {
+		observation.Authority != (placementdispatch.RunnerTransportAdmissionAuthority{}) {
 		t.Fatalf("transport admission observation=%#v", observation)
 	}
 	if strings.Contains(response.Body.String(), "fencing_token") ||
@@ -56,14 +55,14 @@ func TestRunnerTransportAdmissionRebindsVerifiedObservationToDurableLease(t *tes
 
 func runnerTransportAdmissionTestRequest(
 	t *testing.T, owner deviceidentity.Owner, entry executionleaseregistry.RegistryEntry,
-) deviceplacement.RunnerTransportAdmissionRequest {
+) placementdispatch.RunnerTransportAdmissionRequest {
 	t.Helper()
 	transport := runnerTransportAdmissionObservation(t)
 	command := runnerDispatchAdmissionIntent(t)
-	return deviceplacement.RunnerTransportAdmissionRequest{
+	return placementdispatch.RunnerTransportAdmissionRequest{
 		Owner: ownerToPlacement(owner), ConversationID: "conversation-1", RunID: "run-1",
 		AttemptID: "attempt-1", AttemptState: "accepted", Command: command,
-		Lease: deviceplacement.RunnerDispatchAdmissionLease{
+		Lease: placementdispatch.RunnerDispatchAdmissionLease{
 			TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch,
 			IssuedAtMS: entry.Grant.IssuedAtMS, ExpiresAtMS: entry.Grant.ExpiresAtMS,
 			Current: true, Active: true,
@@ -74,7 +73,7 @@ func runnerTransportAdmissionTestRequest(
 
 func runnerTransportAdmissionObservation(t *testing.T) runnertransport.Observation {
 	t.Helper()
-	path := deviceplacement.TransportPayloadBindingPath("runner-a")
+	path := placementdispatch.TransportPayloadBindingPath("runner-a")
 	payload := []byte(`{"attempt_id":"attempt-1","command_id":"command-1","target_id":"runner-a"}`)
 	const timestamp = int64(1_700_000_000)
 	const nonce = "transport-admission-route-1"

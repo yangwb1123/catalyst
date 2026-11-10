@@ -5,15 +5,15 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // schedulerSelectionPreviewExpectation keeps the cross-client accepted
@@ -29,18 +29,18 @@ type schedulerSelectionPreviewExpectation struct {
 
 func assertSchedulerSelectionPreviewObservation(
 	t *testing.T,
-	value deviceplacement.SchedulerSelectionPreviewObservation,
+	value placementinventorypolicy.SchedulerSelectionPreviewObservation,
 	owner model.Owner,
 	request schedulerSelectionPreviewRequest,
 	expectation schedulerSelectionPreviewExpectation,
 ) {
 	t.Helper()
-	if err := value.Validate(); err != nil || value.Owner != (deviceplacement.Owner{
+	if err := value.Validate(); err != nil || value.Owner != (placementowner.Owner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}) || value.ConversationID != request.ConversationID || value.RunID != request.RunID ||
 		value.AttemptID != request.AttemptID || value.SelectionAvailable != expectation.SelectionAvailable ||
 		value.SelectionReason != expectation.SelectionReason ||
-		value.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
+		value.Authority != (placementinventorypolicy.SchedulerSelectionPreviewAuthority{}) {
 		t.Fatalf("authenticated scheduler selection preview=%#v err=%v", value, err)
 	}
 	if expectation.SelectionAvailable {
@@ -164,7 +164,7 @@ func runForgeRuntimeSchedulerSelectionRemoteCLIWithRequest(
 	if err != nil {
 		t.Fatalf("authenticated scheduler selection Rust CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var decoded deviceplacement.SchedulerSelectionPreviewObservation
+	var decoded placementinventorypolicy.SchedulerSelectionPreviewObservation
 	if err := json.Unmarshal([]byte(output), &decoded); err != nil {
 		t.Fatalf("decode authenticated scheduler selection Rust CLI: %v stdout=%q", err, output)
 	}

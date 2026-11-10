@@ -12,6 +12,9 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,9 +23,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightTUIConvergenceE2EWhenConfigured(t *testing.T) {
@@ -44,7 +44,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightTUIC
 
 	issuer, _, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
-	owner := deviceplacement.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+	owner := placementowner.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
 	request := canonicalRunAttemptLeaseDispatchPreflightRequest(t, owner)
 	conversationID, runID := request.ConversationID, request.RunID
 	sessionSource, resourceSource, inventorySource := newPreflightTUIProjectionSources(t, owner, conversationID)
@@ -63,7 +63,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightTUIC
 	assertPreflightTUIProductionClosed(t, authenticator, token, preflightPath, requestBytes)
 }
 
-func newPreflightTUIProjectionSources(t *testing.T, owner deviceplacement.Owner, conversationID string) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, *fixtureDeviceInventoryReadV2Source) {
+func newPreflightTUIProjectionSources(t *testing.T, owner placementowner.Owner, conversationID string) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, *fixtureDeviceInventoryReadV2Source) {
 	t.Helper()
 	visibleSession := preflightTUISessionView(t, owner, conversationID)
 	visibleResource := preflightProjectionResourceView(t, owner, visibleSession.Instances)
@@ -124,7 +124,7 @@ func assertPreflightTUIVisible(t *testing.T, executable, apiURL, token, inputPat
 
 }
 
-func assertPreflightTUIHidden(t *testing.T, executable, apiURL, token, inputPath, preflightPath string, recorder *conversationHTTPRecorder, owner deviceplacement.Owner, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, inventorySource *fixtureDeviceInventoryReadV2Source) {
+func assertPreflightTUIHidden(t *testing.T, executable, apiURL, token, inputPath, preflightPath string, recorder *conversationHTTPRecorder, owner placementowner.Owner, sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource, inventorySource *fixtureDeviceInventoryReadV2Source) {
 	t.Helper()
 	// The selected TUI instance now hides the requested Conversation. The TUI
 	// must refresh the same owner-bound pair and inventory image, then stop
@@ -165,13 +165,13 @@ func assertPreflightTUIProductionClosed(t *testing.T, authenticator *authn.Authe
 	}
 }
 
-func preflightTUISessionView(t *testing.T, owner deviceplacement.Owner, conversationID string) deviceplacement.ClientInstanceSessionViewObservation {
+func preflightTUISessionView(t *testing.T, owner placementowner.Owner, conversationID string) placementclient.ClientInstanceSessionViewObservation {
 	t.Helper()
-	view, err := deviceplacement.ObserveClientInstanceSessionView(deviceplacement.ClientInstanceSessionViewRequest{
+	view, err := placementclient.ObserveClientInstanceSessionView(placementclient.ClientInstanceSessionViewRequest{
 		Owner: owner,
-		Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-			{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "active"},
-			{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "idle"},
+		Instances: []placementclient.ClientInstanceSessionViewInstance{
+			{InstanceID: "client-tui-001", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "active"},
+			{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "idle"},
 		},
 	})
 	if err != nil {

@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+forge-device-domain.workspace = true
 forge-runtime-domain.workspace = true
 futures-util.workspace = true
 serde.workspace = true

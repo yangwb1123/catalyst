@@ -20,8 +20,8 @@ const EXPECTED_ATTEMPT_SOURCES: &[(&str, &str)] = &[
     ),
 ];
 const REVIEWED_CONSUMERS: &[(&str, &str)] = &[(
-    "crates/interfaces/src/device_attempt_request_command.rs",
-    "446e76f225bfa2c6fb85317c3d2531609d4849beb715cd7b48bded0b760c1ccc",
+    "crates/interfaces/src/device/device_attempt_request_command.rs",
+    "eb6d3a3c1ff468826cf9f09c8ca6e3a5009a0cf44d8e0ebe43217224ad4ce991",
 )];
 
 pub(super) fn verify(path: &Path, source: &str) {

@@ -12,7 +12,10 @@ use super::{
     schema_object_named, schema_version,
 };
 
-const DROP_V29_CONTROLLER_SQL: &str = "DROP TABLE IF EXISTS pending_run_intent_events;
+const DROP_V29_CONTROLLER_SQL: &str = "DROP TABLE IF EXISTS local_intent_cancellations;
+     DROP INDEX IF EXISTS pending_run_intents_owner_project_page;
+     DROP TABLE IF EXISTS intent_run_bindings;
+     DROP TABLE IF EXISTS pending_run_intent_events;
      DROP TABLE IF EXISTS pending_run_intents;
      DROP INDEX IF EXISTS project_execution_consent_active_lookup;
      DROP TABLE IF EXISTS project_execution_consent_events;

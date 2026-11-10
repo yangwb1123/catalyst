@@ -60,7 +60,7 @@ impl SqliteHubStore {
     ///
     /// # Errors
     ///
-    /// Returns an error for missing, unsafe, non-v34, corrupt, incomplete-sidecar,
+    /// Returns an error for missing, unsafe, non-v36, corrupt, incomplete-sidecar,
     /// rollback-journal, or concurrently changing state.
     pub fn open_existing_current_live_read_only(
         database_path: impl AsRef<Path>,
@@ -73,7 +73,7 @@ impl SqliteHubStore {
         })
     }
 
-    /// Opens an exact existing v34 Hub for controlled application writes.
+    /// Opens an exact existing v36 Hub for controlled application writes.
     ///
     /// This path refuses to create a database or migrate its schema. It enables
     /// foreign-key enforcement and verifies the existing database/WAL identity
@@ -116,8 +116,8 @@ impl SqliteHubStore {
     /// Opens existing dispatch state for a no-send re-entry diagnosis.
     ///
     /// The immutable dispatch preflight accepts exact v11 through v32. Re-entry
-    /// accepts v12 through v34, using a live read-only snapshot for hot WAL state
-    /// and current v34; `SQLite` may coordinate transient SHM reader locks.
+    /// accepts v12 through v36, using a live read-only snapshot for hot WAL state
+    /// and current v36; `SQLite` may coordinate transient SHM reader locks.
     ///
     /// # Errors
     ///

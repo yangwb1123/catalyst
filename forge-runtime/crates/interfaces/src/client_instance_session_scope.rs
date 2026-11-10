@@ -64,7 +64,9 @@ pub(crate) fn read_local_resource_view(input: &str) -> Result<Value, Box<dyn Err
     let value = read_local_json(input)?;
     match value.get("schema_version").and_then(Value::as_str) {
         Some("forge.client-instance-resource-view/v1") => {
-            crate::device_client_instance_resource_view_command::validate_remote_response(&value)?;
+            crate::device::device_client_instance_resource_view_command::validate_remote_response(
+                &value,
+            )?;
             Ok(value)
         }
         Some(CONVERGENCE_SCHEMA_VERSION) => {
@@ -122,11 +124,13 @@ pub(crate) fn scope_from_view(
 fn validated_session_projection(value: &Value) -> Result<Value, Box<dyn Error>> {
     match value.get("schema_version").and_then(Value::as_str) {
         Some("forge.client-instance-session-view/v1") => {
-            crate::device_client_session_view_command::validate_remote_response(value)?;
+            crate::device::device_client_session_view_command::validate_remote_response(value)?;
             Ok(value.clone())
         }
         Some("forge.client-instance-resource-view/v1") => {
-            crate::device_client_instance_resource_view_command::validate_remote_response(value)?;
+            crate::device::device_client_instance_resource_view_command::validate_remote_response(
+                value,
+            )?;
             Ok(value.clone())
         }
         Some(CONVERGENCE_SCHEMA_VERSION) => validate_convergence_envelope(value),
@@ -145,9 +149,11 @@ fn validate_convergence_envelope(value: &Value) -> Result<Value, Box<dyn Error>>
     {
         return Err("client-instance convergence envelope is invalid".into());
     }
-    crate::device_client_session_view_command::validate_remote_response(&envelope.session_view)
-        .map_err(|error| format!("client-instance convergence session view is invalid: {error}"))?;
-    crate::device_client_instance_resource_view_command::validate_remote_response(
+    crate::device::device_client_session_view_command::validate_remote_response(
+        &envelope.session_view,
+    )
+    .map_err(|error| format!("client-instance convergence session view is invalid: {error}"))?;
+    crate::device::device_client_instance_resource_view_command::validate_remote_response(
         &envelope.resource_view,
     )
     .map_err(|error| format!("client-instance convergence resource view is invalid: {error}"))?;
@@ -192,7 +198,7 @@ fn read_bounded_input(input: &str) -> Result<Vec<u8>, Box<dyn Error>> {
 
 fn read_local_json(input: &str) -> Result<Value, Box<dyn Error>> {
     let bytes = read_bounded_input(input)?;
-    crate::device_json_unique::reject_duplicate_keys(&bytes)
+    crate::device::device_json_unique::reject_duplicate_keys(&bytes)
         .map_err(|error| format!("client-instance view contains duplicate JSON keys: {error}"))?;
     serde_json::from_slice(&bytes)
         .map_err(|error| format!("client-instance view is invalid JSON: {error}").into())

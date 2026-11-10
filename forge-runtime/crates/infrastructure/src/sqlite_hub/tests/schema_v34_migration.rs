@@ -17,7 +17,7 @@ use super::{
 fn v33_to_v34_adds_inert_pending_intent_tables() {
     let (_root, database, project_id) = v33_fixture();
     let migrated = open_database(&database).expect("migrate exact v33 Hub to v34");
-    assert_eq!(schema_version(&migrated), 34);
+    assert_eq!(schema_version(&migrated), super::SCHEMA_VERSION);
     assert_eq!(
         migrated
             .query_row(
@@ -49,7 +49,7 @@ fn v33_to_v34_final_validation_failure_rolls_back_atomically() {
     let connection = Connection::open(&database).expect("open exact v33 rollback fixture");
     let before: Vec<SchemaRow> = schema_snapshot(&connection);
     let error = migrate_with_before_final_fault_for_test(&connection, |migrated| {
-        assert_eq!(schema_version(migrated), 34);
+        assert_eq!(schema_version(migrated), super::SCHEMA_VERSION);
         for object in V34_PENDING_RUN_INTENT_OBJECTS {
             assert!(schema_object_named(migrated, object), "missing {object}");
         }

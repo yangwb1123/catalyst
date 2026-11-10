@@ -3,8 +3,9 @@ package appserver
 import (
 	"context"
 	"encoding/json"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"net/http"
 	"os"
 	"os/exec"
@@ -113,9 +114,9 @@ func nativeMobileInventoryV2JSON(
 	issuer, subject, tenant string,
 ) json.RawMessage {
 	t.Helper()
-	owner := deviceplacement.Owner{Issuer: issuer, Subject: subject, TenantID: tenant}
+	owner := placementowner.Owner{Issuer: issuer, Subject: subject, TenantID: tenant}
 	value := fixtureDeviceInventoryReadV2Value(owner)
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(value); err != nil {
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(value); err != nil {
 		t.Fatalf("validate native inventory v2 fixture: %v", err)
 	}
 	if value.Owner != owner || len(value.Devices) != 1 ||

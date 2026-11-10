@@ -1,0 +1,44 @@
+[
+  {
+    "title": "Reject special-file reads without blocking",
+    "problem": "Verified: read_regular opens paths with blocking O_RDONLY before checking S_ISREG. An isolated FIFO-without-writer reproduction hung. Golden loading uses this helper, so malformed repository content can stall checking. Proposed: reject nonregular files before opening and use nonblocking open plus descriptor validation to handle substitution races.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/capability_registry_contract/filesystem.py:88",
+      "harness/capability_registry_contract/filesystem.py:94",
+      "harness/capability_registry_contract/fixture.py:55",
+      "harness/test_capability_registry_contract.py:337"
+    ],
+    "acceptance": [
+      "Direct FIFO reads and regular-file-to-FIFO substitution tests reject within a one-second subprocess watchdog.",
+      "check.py --golden rejects a FIFO fixture with exit 1 and empty stdout.",
+      "Existing symlink, identity-stability and physical-golden tests continue passing."
+    ]
+  },
+  {
+    "title": "Align bounds across Python APIs, wire decoding and Go",
+    "problem": "Verified two inconsistencies: Python validate_request and resolve_declared accept a resealed 262145-byte request despite the 262144-byte ceiling because digest validation bounds only the identity-blanked preimage. Separately, Python rejects a 4096-byte predicate pointer that Go accepts because Python counts an added '#' against the pointer limit. Proposed: enforce complete-object sizes and distinguish pointer bounds from fragment bounds.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/capability_registry_contract/digests.py:31",
+      "harness/capability_registry_contract/validation.py:106",
+      "harness/capability_registry_contract/validation.py:127",
+      "harness/capability_registry_contract/shapes.py:94",
+      "harness/capability_registry_contract/shapes.py:183",
+      "forge-core/internal/capabilityregistry/request.go:49",
+      "forge-core/internal/capabilityregistry/contract.go:162"
+    ],
+    "acceptance": [
+      "Otherwise-valid requests at 262143, 262144 and 262145 bytes receive consistent Go/Python and typed/decoded outcomes.",
+      "Predicate pointers of 4095, 4096 and 4097 bytes receive identical Go/Python outcomes under the documented 4096-byte limit.",
+      "Content-reference selector limits still count the '#' fragment prefix.",
+      "Frozen golden bytes and digests remain unchanged; Python contract tests and go test ./internal/capabilityregistry pass."
+    ]
+  }
+]

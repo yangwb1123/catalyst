@@ -21,9 +21,11 @@ pub(super) fn preview<W: Write>(argument: &str, writer: &mut W) -> Result<(), Re
     let command = crate::args::DeviceCommand::RunObservedPreview {
         input: input.to_owned(),
     };
-    match crate::device_run_observed_command::execute(&command) {
-        Ok(output) => crate::device_run_observed_command::write_output(&output, false, writer)
-            .map_err(io_error)?,
+    match crate::device::device_run_observed_command::execute(&command) {
+        Ok(output) => {
+            crate::device::device_run_observed_command::write_output(&output, false, writer)
+                .map_err(io_error)?;
+        }
         Err(error) => writeln!(writer, "Run observed preview failed: {error}").map_err(io_error)?,
     }
     Ok(())
@@ -61,7 +63,8 @@ pub(super) async fn show<W: Write>(
     };
     state.selected_run_id = Some(run_id);
     state.selected_run_observed = Some(observation.clone());
-    crate::device_run_observed_command::write_remote_output(&observation, writer).map_err(io_error)
+    crate::device::device_run_observed_command::write_remote_output(&observation, writer)
+        .map_err(io_error)
 }
 
 fn usage<W: Write>(writer: &mut W) -> Result<(), RemoteError> {

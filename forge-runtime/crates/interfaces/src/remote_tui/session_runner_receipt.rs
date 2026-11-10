@@ -59,10 +59,12 @@ pub(super) fn offline_preview<W: Write>(argument: &str, writer: &mut W) -> Resul
     let command = crate::args::DeviceCommand::SessionRunnerReceiptPreview {
         input: input.to_owned(),
     };
-    match crate::device_session_runner_receipt_command::execute(&command) {
+    match crate::device::device_session_runner_receipt_command::execute(&command) {
         Ok(output) => {
-            crate::device_session_runner_receipt_command::write_output(&output, false, writer)
-                .map_err(io_error)?;
+            crate::device::device_session_runner_receipt_command::write_output(
+                &output, false, writer,
+            )
+            .map_err(io_error)?;
         }
         Err(error) => {
             writeln!(writer, "Session Runner receipt preview failed: {error}").map_err(io_error)?;
@@ -90,8 +92,8 @@ pub(super) fn offline_history_preview<W: Write>(
     let command = crate::args::DeviceCommand::SessionRunnerReceiptHistoryPreview {
         input: input.to_owned(),
     };
-    match crate::device_session_runner_receipt_history_command::execute(&command) {
-        Ok(output) => crate::device_session_runner_receipt_history_command::write_output(
+    match crate::device::device_session_runner_receipt_history_command::execute(&command) {
+        Ok(output) => crate::device::device_session_runner_receipt_history_command::write_output(
             &output, false, writer,
         )
         .map_err(io_error)?,

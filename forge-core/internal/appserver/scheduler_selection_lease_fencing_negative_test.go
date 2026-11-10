@@ -2,16 +2,16 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 // TestSchedulerSelectionLeaseRejectsStaleReleaseAndIdempotencyConflict keeps
@@ -36,8 +36,8 @@ func newSchedulerFencingTestSession(t *testing.T, owner deviceidentity.Owner) ht
 	state.Heartbeat.Instance.CapabilityLeaseExpiresAtMS = uint64(now + 59_000)
 	state.Inventory.Runner.ServerObservedAtMS = uint64(now - 1_000)
 	state.Inventory.Runner.CapabilityLeaseExpiresAtMS = uint64(now + 59_000)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
-	policyPath := writePlacementPolicySourceFile(t, owner, []deviceplacement.PlacementPolicy{{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
+	policyPath := writePlacementPolicySourceFile(t, owner, []placementpolicy.PlacementPolicy{{
 		DeviceID: "device-a", InstanceID: "runner-a", Revision: state.Revision,
 		Generation: state.Heartbeat.Instance.Generation, HeartbeatSequence: state.Heartbeat.Instance.HeartbeatSequence,
 		DataResidencyZones: []string{"us-west"}, TrustZone: "standard", SandboxLevels: []string{"container"},

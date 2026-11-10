@@ -27,7 +27,7 @@ Attempt states cannot produce a declaratively ready candidate; unknown states
 are rejected as malformed input.
 
 The Go implementation and focused tests are in
-`forge-core/internal/deviceplacement/runner_dispatch_plan_preview.go` and
+`forge-core/internal/deviceplacement/dispatchplan/runner_dispatch_plan_preview.go` and
 `runner_dispatch_plan_preview_test.go`. The tests derive an accepted state
 through `executionattempt.Lifecycle`, consume the canonical `executionlease`
 validation, exercise matching and mismatching candidates, terminal state,

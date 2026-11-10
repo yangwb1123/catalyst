@@ -3,8 +3,10 @@ package appserver
 import (
 	"context"
 	"encoding/json"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,8 +20,8 @@ func sessionRunnerReceiptObservationPathURL(conversationID, runID string) string
 }
 
 func assertAcceptedSessionRunnerReceiptE2E(
-	t *testing.T, observation deviceplacement.SessionRunnerReceiptObservation,
-	owner deviceplacement.Owner, conversationID, promptID, runID string,
+	t *testing.T, observation placementreceipts.SessionRunnerReceiptObservation,
+	owner placementowner.Owner, conversationID, promptID, runID string,
 ) {
 	t.Helper()
 	if err := observation.Validate(); err != nil || observation.Owner != owner ||
@@ -31,15 +33,15 @@ func assertAcceptedSessionRunnerReceiptE2E(
 		observation.ReceiptObservation.ReconciliationRequired ||
 		observation.ReceiptObservation.ManualReviewRequired || observation.ReceiptObservation.AutomaticRetry ||
 		observation.ReceiptObservation.FollowUp != "none" ||
-		observation.Authority != (deviceplacement.SessionRunnerReceiptAuthority{}) ||
-		observation.ReceiptObservation.Authority != (deviceplacement.RunnerTerminalReceiptAuthority{}) {
+		observation.Authority != (placementreceipts.SessionRunnerReceiptAuthority{}) ||
+		observation.ReceiptObservation.Authority != (placementrunner.RunnerTerminalReceiptAuthority{}) {
 		t.Fatalf("accepted session Runner receipt=%#v err=%v", observation, err)
 	}
 }
 
 func runForgeRuntimeSessionRunnerReceiptRemoteCLI(
 	t *testing.T, executable, apiURL, accessToken string, body []byte,
-	owner deviceplacement.Owner, conversationID, promptID, runID string,
+	owner placementowner.Owner, conversationID, promptID, runID string,
 ) {
 	t.Helper()
 	inputPath := filepath.Join(t.TempDir(), "session-runner-receipt-observation.json")
@@ -51,7 +53,7 @@ func runForgeRuntimeSessionRunnerReceiptRemoteCLI(
 	if err != nil {
 		t.Fatalf("authenticated session Runner receipt Runtime CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var value deviceplacement.SessionRunnerReceiptObservation
+	var value placementreceipts.SessionRunnerReceiptObservation
 	if err := json.Unmarshal([]byte(output), &value); err != nil {
 		t.Fatalf("decode session Runner receipt Runtime CLI: %v stdout=%q", err, output)
 	}
@@ -103,7 +105,7 @@ func runForgeRuntimeSessionRunnerReceiptRemoteTUI(
 }
 
 func runForgeConsoleSessionRunnerReceiptE2EWithToken(
-	t *testing.T, apiURL, token string, body []byte, owner deviceplacement.Owner,
+	t *testing.T, apiURL, token string, body []byte, owner placementowner.Owner,
 	conversationID, promptID, runID string,
 ) {
 	t.Helper()
@@ -136,22 +138,22 @@ func runForgeConsoleSessionRunnerReceiptE2EWithToken(
 }
 
 func forgeConsoleSessionRunnerReceiptInputJSON(
-	t *testing.T, apiURL, token string, body []byte, owner deviceplacement.Owner,
+	t *testing.T, apiURL, token string, body []byte, owner placementowner.Owner,
 	conversationID, promptID, runID string,
 ) []byte {
 	t.Helper()
-	var observation deviceplacement.SessionRunnerReceiptObservation
+	var observation placementreceipts.SessionRunnerReceiptObservation
 	if err := json.Unmarshal(body, &observation); err != nil {
 		t.Fatalf("decode Flutter session Runner receipt input: %v", err)
 	}
 	inputJSON, err := json.Marshal(struct {
-		APIURL       string                                          `json:"api_url"`
-		AccessToken  string                                          `json:"access_token"`
-		Owner        model.Owner                                     `json:"owner"`
-		Observation  deviceplacement.SessionRunnerReceiptObservation `json:"observation"`
-		Conversation string                                          `json:"conversation_id"`
-		Prompt       string                                          `json:"prompt_id"`
-		Run          string                                          `json:"run_id"`
+		APIURL       string                                            `json:"api_url"`
+		AccessToken  string                                            `json:"access_token"`
+		Owner        model.Owner                                       `json:"owner"`
+		Observation  placementreceipts.SessionRunnerReceiptObservation `json:"observation"`
+		Conversation string                                            `json:"conversation_id"`
+		Prompt       string                                            `json:"prompt_id"`
+		Run          string                                            `json:"run_id"`
 	}{
 		APIURL: apiURL, AccessToken: token,
 		Owner:       model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
@@ -178,17 +180,17 @@ func forgeConsoleSessionRunnerReceiptGateInputJSON(
 	t *testing.T, apiURL, token string, body []byte, conversationID, promptID, runID string,
 ) []byte {
 	t.Helper()
-	var observation deviceplacement.SessionRunnerReceiptObservation
+	var observation placementreceipts.SessionRunnerReceiptObservation
 	if err := json.Unmarshal(body, &observation); err != nil {
 		t.Fatalf("decode Flutter session Runner receipt Gate input: %v", err)
 	}
 	inputJSON, err := json.Marshal(struct {
-		APIURL       string                                          `json:"api_url"`
-		AccessToken  string                                          `json:"access_token"`
-		Observation  deviceplacement.SessionRunnerReceiptObservation `json:"observation"`
-		Conversation string                                          `json:"conversation_id"`
-		Prompt       string                                          `json:"prompt_id"`
-		Run          string                                          `json:"run_id"`
+		APIURL       string                                            `json:"api_url"`
+		AccessToken  string                                            `json:"access_token"`
+		Observation  placementreceipts.SessionRunnerReceiptObservation `json:"observation"`
+		Conversation string                                            `json:"conversation_id"`
+		Prompt       string                                            `json:"prompt_id"`
+		Run          string                                            `json:"run_id"`
 	}{
 		APIURL: apiURL, AccessToken: token, Observation: observation,
 		Conversation: conversationID, Prompt: promptID, Run: runID,

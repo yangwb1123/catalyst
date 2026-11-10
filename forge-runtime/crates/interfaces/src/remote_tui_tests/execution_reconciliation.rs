@@ -9,10 +9,9 @@ use super::{
 };
 
 fn reconciliation_response(request: &Value) -> Value {
-    let input: forge_runtime_domain::execution::reconciliation::ReconciliationInput =
+    let input: forge_runner_domain::reconciliation::ReconciliationInput =
         serde_json::from_value(request.clone()).unwrap();
-    serde_json::to_value(forge_runtime_domain::execution::reconciliation::observe(input).unwrap())
-        .unwrap()
+    serde_json::to_value(forge_runner_domain::reconciliation::observe(input).unwrap()).unwrap()
 }
 
 fn serve_execution_reconciliation(

@@ -34,14 +34,17 @@ fn reviewed_execution_registration_rejects_removed_renamed_and_ungated_modules()
     let path = Some("crates/domain/src/execution/mod.rs");
     let source = include_str!("../../src/execution/mod.rs");
     for (before, after) in [
-        ("pub mod prompt_append_receipt;", ""),
         (
-            "pub mod session_runner_receipt_history;",
-            "pub mod unreviewed_history;",
+            "lease, prompt_append_receipt, reconciliation,",
+            "lease, reconciliation,",
         ),
         (
-            "pub mod session_runner_reconciliation_projection;",
-            "mod session_runner_reconciliation_projection;",
+            "session_runner_receipt, session_runner_receipt_history,",
+            "session_runner_receipt, unreviewed_history,",
+        ),
+        (
+            "pub use forge_runner_domain::{",
+            "use forge_runner_domain::{",
         ),
         ("#[cfg(test)]", ""),
     ] {
@@ -117,8 +120,8 @@ fn reviewed_attempt_preview_requires_exact_path_and_bytes() {
         .parent()
         .and_then(std::path::Path::parent)
         .expect("workspace root");
-    let path = workspace.join("crates/interfaces/src/device_attempt_request_command.rs");
-    let source = include_str!("../../../interfaces/src/device_attempt_request_command.rs");
+    let path = workspace.join("crates/interfaces/src/device/device_attempt_request_command.rs");
+    let source = include_str!("../../../interfaces/src/device/device_attempt_request_command.rs");
     assert!(super::attempt_inventory::is_reviewed_consumer(
         &path, workspace, source
     ));

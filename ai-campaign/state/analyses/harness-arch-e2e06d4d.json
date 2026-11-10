@@ -1,0 +1,69 @@
+[
+  {
+    "title": "Use language-correct dependency resolution and cycle identities",
+    "problem": "Verified with temporary fixtures: mutually importing sibling JavaScript files pass because directory-level self-edges are discarded. Rust sources and import targets use inconsistent directory identities, also hiding cycles. Absolute repository-local Python imports are classified as external, bypassing layering. Proposed: resolve concrete modules and use consistent language-specific graph nodes.",
+    "value": 9,
+    "risk_reduction": 9,
+    "effort": 6,
+    "confidence": 10,
+    "evidence": [
+      "harness/arch/arch-check.mjs:165",
+      "harness/arch/scan.mjs:330",
+      "harness/arch/scan.mjs:347",
+      "harness/arch/scan.mjs:411",
+      "harness/acceptance.mjs:282"
+    ],
+    "acceptance": [
+      "Filesystem fixtures detect sibling JavaScript/Python cycles and extensionless JavaScript import cycles.",
+      "A two-crate Rust cycle is detected using consistent crate identities.",
+      "Absolute repository-local Python domain-to-infrastructure imports fail layering.",
+      "Disconnected acyclic file graphs remain clean even when their directory aggregation contains a cycle.",
+      "node --test harness/arch/test_*.mjs passes."
+    ]
+  },
+  {
+    "title": "Make source traversal bounded and fail closed on incomplete scans",
+    "problem": "Verified with temporary fixtures: unreadable files and directories silently disappear from the model, directory symlinks include sources outside the repository, and a .js FIFO blocks scanning until externally terminated. Proposed: require regular files, enforce repository boundaries, bound traversal and reads, and distinguish scan failures from intentional exclusions.",
+    "value": 9,
+    "risk_reduction": 9,
+    "effort": 4,
+    "confidence": 10,
+    "evidence": [
+      "harness/arch/scan.mjs:306",
+      "harness/arch/scan.mjs:420",
+      "harness/arch/scan.mjs:441",
+      "harness/arch/arch-check.mjs:239",
+      "harness/acceptance.mjs:282"
+    ],
+    "acceptance": [
+      "Permission-denied and disappearing-source fixtures produce path-specific errors and a nonzero CLI exit rather than a clean verdict.",
+      "External and cyclic directory symlinks terminate deterministically without reading outside the selected root.",
+      "FIFO and other non-regular source entries return promptly without blocking.",
+      "Configured resource-limit exhaustion cannot produce architecture PASS; documented SKIP_DIRS exclusions remain supported."
+    ]
+  },
+  {
+    "title": "Validate architecture configuration before running checks",
+    "problem": "Verified in an isolated CLI copy: missing architecture/naming sections and nonnumeric package, fan-in, and cognitive limits still produce eight PASS results when drift limits remain valid. Undefined or nonnumeric comparisons silently disable enforcement. Proposed: add architecture-specific schema validation without breaking the shared parseRules interface used by adapters.",
+    "value": 8,
+    "risk_reduction": 8,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/arch/scan.mjs:238",
+      "harness/arch/scan.mjs:272",
+      "harness/arch/arch-check.mjs:24",
+      "harness/arch/arch-check.mjs:42",
+      "harness/arch/arch-check.mjs:67",
+      "harness/arch/arch-check.mjs:98",
+      "harness/adapters.mjs:21",
+      ".arch/rules.yaml"
+    ],
+    "acceptance": [
+      "CLI fixtures reject missing required sections, misspelled enforced keys, invalid numeric limits, and unsupported collection shapes before reporting checks.",
+      "Alias targets and forbidden-edge endpoints must reference declared canonical layers.",
+      "Duplicate architecture keys are rejected rather than silently overwritten.",
+      "The existing .arch/rules.yaml validates, and architecture, adapter, and enforce unit suites pass."
+    ]
+  }
+]

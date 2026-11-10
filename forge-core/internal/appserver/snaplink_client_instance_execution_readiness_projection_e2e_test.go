@@ -9,6 +9,8 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	placementlocalrunner "forgeos/forge-core/internal/deviceplacement/localrunner"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,8 +18,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceExecutionReadinessProjectionE2EWhenConfigured(t *testing.T) {
@@ -25,7 +25,7 @@ func TestSnaplinkAuthenticatedClientInstanceExecutionReadinessProjectionE2EWhenC
 		t.Skip("set FORGE_CLIENT_INSTANCE_EXECUTION_READINESS_PROJECTION_E2E=1 for client-instance execution-readiness projection E2E")
 	}
 	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 	}
 	server, fake := newClientInstanceExecutionReadinessProjectionServer(t, authenticator.Handler, owner)
@@ -58,7 +58,7 @@ func TestSnaplinkAuthenticatedClientInstanceExecutionReadinessProjectionE2EWhenC
 }
 
 func assertClientInstanceExecutionReadinessProductionClosed(
-	t *testing.T, production http.Handler, identity *conversationTestIdentity, owner deviceplacement.Owner,
+	t *testing.T, production http.Handler, identity *conversationTestIdentity, owner placementowner.Owner,
 ) {
 	t.Helper()
 	resourceRequest := httptest.NewRequest(http.MethodGet, clientInstanceResourceViewCandidatePath, nil)
@@ -90,14 +90,14 @@ func assertClientInstanceExecutionReadinessProductionClosed(
 }
 
 func newClientInstanceExecutionReadinessProjectionServer(
-	t *testing.T, authenticate func(http.Handler) http.Handler, owner deviceplacement.Owner,
+	t *testing.T, authenticate func(http.Handler) http.Handler, owner placementowner.Owner,
 ) (*httptest.Server, *localRunnerPreviewRouteFake) {
 	t.Helper()
 	fake := &localRunnerPreviewRouteFake{output: "client-instance private output"}
 	localCandidate := newConversationRoutesWithInertExecutionAPIAndLocalRunnerPreview(
 		nil, nil, &localRunnerPreviewCandidateConfig{
 			Enabled: true,
-			Adapter: deviceplacement.LocalRunnerPreviewAdapter{Executor: fake},
+			Adapter: placementlocalrunner.LocalRunnerPreviewAdapter{Executor: fake},
 		},
 	)
 	resourceSource := &fixtureClientInstanceResourceViewSource{
@@ -122,17 +122,17 @@ func newClientInstanceExecutionReadinessProjectionServer(
 func runForgeConsoleClientInstanceExecutionReadinessProjectionE2E(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	instanceID string,
 ) {
 	t.Helper()
 	consoleRoot, flutterExecutable := clientInstanceProjectionConsole(t, "Flutter is required for execution-readiness projection E2E: %v")
 	inputJSON, err := json.Marshal(struct {
-		APIURL         string                `json:"api_url"`
-		AccessToken    string                `json:"access_token"`
-		Owner          deviceplacement.Owner `json:"owner"`
-		InstanceID     string                `json:"instance_id"`
-		ConversationID string                `json:"conversation_id"`
+		APIURL         string               `json:"api_url"`
+		AccessToken    string               `json:"access_token"`
+		Owner          placementowner.Owner `json:"owner"`
+		InstanceID     string               `json:"instance_id"`
+		ConversationID string               `json:"conversation_id"`
 	}{
 		APIURL: apiURL, AccessToken: token, Owner: owner, InstanceID: instanceID,
 		ConversationID: "conversation-001",

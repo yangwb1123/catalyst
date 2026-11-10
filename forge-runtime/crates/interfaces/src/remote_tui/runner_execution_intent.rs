@@ -18,10 +18,12 @@ pub(super) fn preview<W: Write>(argument: &str, writer: &mut W) -> Result<(), Re
     let command = crate::args::DeviceCommand::RunnerExecutionIntentPreview {
         input: input.to_owned(),
     };
-    match crate::device_runner_execution_intent_command::execute(&command) {
+    match crate::device::device_runner_execution_intent_command::execute(&command) {
         Ok(output) => {
-            crate::device_runner_execution_intent_command::write_output(&output, false, writer)
-                .map_err(io_error)?;
+            crate::device::device_runner_execution_intent_command::write_output(
+                &output, false, writer,
+            )
+            .map_err(io_error)?;
         }
         Err(error) => {
             writeln!(writer, "Runner execution intent preview failed: {error}")

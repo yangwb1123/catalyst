@@ -38,6 +38,10 @@ mod v32;
 mod v33;
 #[path = "full_contract/v34.rs"]
 mod v34;
+#[path = "full_contract/v35.rs"]
+mod v35;
+#[path = "full_contract/v36.rs"]
+mod v36;
 use errors::{invalid, stringify, unavailable};
 use legacy_digest::{
     V6_IMPLICIT_INDEX_COUNT, V6_STRUCTURAL_CONTRACT_SHA256, V7_IMPLICIT_INDEX_COUNT,
@@ -156,6 +160,11 @@ fn validate_definition(
     }
     Ok(())
 }
+pub(super) fn prepare_expected_schemas() -> Result<(), HubStoreError> {
+    expected_schemas()?;
+    divergent_v25::prepare_expected_schema()
+}
+
 fn expected_schemas() -> Result<&'static [ExpectedSchema], HubStoreError> {
     match EXPECTED_SCHEMAS.get_or_init(load_expected_schemas) {
         Ok(schemas) => Ok(schemas),
@@ -227,6 +236,8 @@ fn validate_release_structure(schema: &ExpectedSchema) -> Result<(), String> {
         32 => v32::catalog_implicit_index_count(schema.version, expected_indexes),
         33 => v33::catalog_implicit_index_count(schema.version, expected_indexes),
         34 => v34::catalog_implicit_index_count(schema.version, expected_indexes),
+        35 => v35::catalog_implicit_index_count(schema.version, expected_indexes),
+        36 => v36::catalog_implicit_index_count(schema.version, expected_indexes),
         _ => v30::catalog_implicit_index_count(schema.version, expected_indexes),
     };
     if implicit_indexes != expected_indexes
@@ -284,6 +295,8 @@ fn release_structural_contract(version: usize) -> Result<(usize, [u8; 32]), Stri
         32 => v32::V32_STRUCTURAL_CONTRACT,
         33 => v33::V33_STRUCTURAL_CONTRACT,
         34 => v34::V34_STRUCTURAL_CONTRACT,
+        35 => v35::V35_STRUCTURAL_CONTRACT,
+        36 => v36::V36_STRUCTURAL_CONTRACT,
         version => {
             return Err(format!("Hub v{version} has no release structural contract"));
         }

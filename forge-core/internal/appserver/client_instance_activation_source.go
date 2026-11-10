@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"path/filepath"
-
-	"forgeos/forge-core/internal/deviceinventory"
+	inventorysnapshot "forgeos/forge-core/internal/deviceinventory/snapshot"
 	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
 	"forgeos/forge-core/internal/statefs"
+	"path/filepath"
 )
 
 // activatedClientInstanceSessionViewFileSource is the read-only production
@@ -26,30 +25,30 @@ func newActivatedClientInstanceSessionViewFileSource(
 	return activatedClientInstanceSessionViewFileSource{path: filepath.Clean(path)}
 }
 
-func (source activatedClientInstanceSessionViewFileSource) ReadOwnedClientInstanceSessionView(
+func (source activatedClientInstanceSessionViewFileSource) readOwnedClientInstanceSessionView(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.ClientInstanceSessionViewObservation, error) {
+	owner sessionOwner,
+) (placementclient.ClientInstanceSessionViewObservation, error) {
 	if ctx == nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, fmt.Errorf("client-instance declaration source requires a context")
+		return placementclient.ClientInstanceSessionViewObservation{}, fmt.Errorf("client-instance declaration source requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, err
+		return placementclient.ClientInstanceSessionViewObservation{}, err
 	}
 	data, err := readPrivateClientInstanceSessionViewFile(source.path)
 	if err != nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, err
+		return placementclient.ClientInstanceSessionViewObservation{}, err
 	}
-	declared, err := deviceplacement.DecodeClientInstanceSessionView(bytes.NewReader(data))
+	declared, err := placementclient.DecodeClientInstanceSessionView(bytes.NewReader(data))
 	if err != nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, fmt.Errorf("client-instance declaration image is invalid: %w", err)
+		return placementclient.ClientInstanceSessionViewObservation{}, fmt.Errorf("client-instance declaration image is invalid: %w", err)
 	}
-	expected := deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
+	expected := owner.placementOwner()
 	if declared.Owner != expected {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, fmt.Errorf("client-instance declaration owner does not match the authenticated owner")
+		return placementclient.ClientInstanceSessionViewObservation{}, fmt.Errorf("client-instance declaration owner does not match the authenticated owner")
 	}
 	instances := cloneClientInstanceSessionViewInstances(declared.Instances)
-	return deviceplacement.ObserveClientInstanceSessionView(deviceplacement.ClientInstanceSessionViewRequest{
+	return placementclient.ObserveClientInstanceSessionView(placementclient.ClientInstanceSessionViewRequest{
 		Owner: expected, Instances: instances,
 	})
 }
@@ -59,30 +58,30 @@ type activatedClientInstanceResourceViewSource struct {
 	clients   clientInstanceSessionViewReadSource
 }
 
-func (source activatedClientInstanceResourceViewSource) ReadOwnedClientInstanceResourceView(
+func (source activatedClientInstanceResourceViewSource) readOwnedClientInstanceResourceView(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.ClientInstanceResourceViewObservation, error) {
+	owner sessionOwner,
+) (placementclient.ClientInstanceResourceViewObservation, error) {
 	if ctx == nil {
-		return deviceplacement.ClientInstanceResourceViewObservation{}, fmt.Errorf("client-instance resource source requires a context")
+		return placementclient.ClientInstanceResourceViewObservation{}, fmt.Errorf("client-instance resource source requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.ClientInstanceResourceViewObservation{}, err
+		return placementclient.ClientInstanceResourceViewObservation{}, err
 	}
 	if source.inventory == nil || source.clients == nil {
-		return deviceplacement.ClientInstanceResourceViewObservation{}, fmt.Errorf("client-instance resource source is unavailable")
+		return placementclient.ClientInstanceResourceViewObservation{}, fmt.Errorf("client-instance resource source is unavailable")
 	}
-	clients, err := source.clients.ReadOwnedClientInstanceSessionView(ctx, owner)
+	clients, err := source.clients.readOwnedClientInstanceSessionView(ctx, owner)
 	if err != nil {
-		return deviceplacement.ClientInstanceResourceViewObservation{}, err
+		return placementclient.ClientInstanceResourceViewObservation{}, err
 	}
 	states, err := source.inventory.readStates(ctx, owner)
 	if err != nil {
-		return deviceplacement.ClientInstanceResourceViewObservation{}, err
+		return placementclient.ClientInstanceResourceViewObservation{}, err
 	}
-	return deviceplacement.BuildPersistedInventoryClientInstanceResourceView(
+	return placementclient.BuildPersistedInventoryClientInstanceResourceView(
 		states,
-		deviceinventory.SnapshotOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		inventorysnapshot.SnapshotOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		clients.Instances,
 	)
 }

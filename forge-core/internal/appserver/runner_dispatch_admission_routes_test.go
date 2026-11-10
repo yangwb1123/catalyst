@@ -3,19 +3,21 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
 	"forgeos/forge-core/internal/executionleaseregistry"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 func TestRunnerDispatchAdmissionRechecksDurableLeaseAndStaysReadOnly(t *testing.T) {
@@ -25,7 +27,7 @@ func TestRunnerDispatchAdmissionRechecksDurableLeaseAndStaysReadOnly(t *testing.
 	// Reuse the package's bounded command constructor without carrying its
 	// prompt/run wrapper into this metadata-only admission request.
 	localIntent := runnerDispatchAdmissionIntent(t)
-	request := deviceplacement.RunnerDispatchAdmissionRequest{
+	request := placementdispatch.RunnerDispatchAdmissionRequest{
 		Owner: ownerToPlacement(owner), ConversationID: "conversation-1", RunID: "run-1",
 		AttemptID: "attempt-1", AttemptState: "accepted", Command: localIntent,
 		EvaluatedAtMS: 1,
@@ -67,9 +69,9 @@ func newRunnerAdmissionTestSession(
 ) (executionleaseregistry.RegistryEntry, http.Handler, *fakeConversationBackend) {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	leaseAdapter, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
+	leaseAdapter, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
 		leasePath, owner, func() (string, error) { return "token-a", nil },
 	)
 	if err != nil {
@@ -110,9 +112,9 @@ func newRunnerAdmissionTestSession(
 
 func assertRunnerDispatchAdmissionReady(
 	t *testing.T, response *httptest.ResponseRecorder, entry executionleaseregistry.RegistryEntry,
-) deviceplacement.RunnerDispatchAdmissionObservation {
+) placementdispatch.RunnerDispatchAdmissionObservation {
 	t.Helper()
-	var observation deviceplacement.RunnerDispatchAdmissionObservation
+	var observation placementdispatch.RunnerDispatchAdmissionObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +122,7 @@ func assertRunnerDispatchAdmissionReady(
 		t.Fatalf("admission observation invalid: %v", err)
 	}
 	if !observation.AdmissionReady || observation.LeaseEpoch != entry.Grant.Epoch ||
-		observation.TargetID != entry.InstanceID || observation.Authority != (deviceplacement.RunnerDispatchAdmissionAuthority{}) {
+		observation.TargetID != entry.InstanceID || observation.Authority != (placementdispatch.RunnerDispatchAdmissionAuthority{}) {
 		t.Fatalf("admission observation=%#v", observation)
 	}
 	if strings.Contains(response.Body.String(), "fencing_token") || strings.Contains(response.Body.String(), "argv") {
@@ -147,16 +149,16 @@ func releaseRunnerDispatchAdmissionTestLease(
 	}
 }
 
-func ownerToPlacement(owner deviceidentity.Owner) deviceplacement.Owner {
-	return deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
+func ownerToPlacement(owner deviceidentity.Owner) placementowner.Owner {
+	return placementowner.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
 }
 
-func runnerDispatchAdmissionIntent(t *testing.T) deviceplacement.RunnerExecutionCommand {
+func runnerDispatchAdmissionIntent(t *testing.T) placementrunner.RunnerExecutionCommand {
 	t.Helper()
-	return deviceplacement.RunnerExecutionCommand{
+	return placementrunner.RunnerExecutionCommand{
 		V:         1,
 		CommandID: "command-1",
-		LeaseProof: deviceplacement.RunnerExecutionLeaseProof{
+		LeaseProof: placementrunner.RunnerExecutionLeaseProof{
 			AttemptID: "attempt-1", TargetID: "runner-a", Epoch: 1, FencingToken: "token-a",
 		},
 		IdempotencyKey: "run-1:attempt-1:command-1", WorkspaceRef: "workspace-1",

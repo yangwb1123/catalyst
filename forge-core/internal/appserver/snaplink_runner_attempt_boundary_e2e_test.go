@@ -6,7 +6,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementattempt "forgeos/forge-core/internal/deviceplacement/attempt"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
+	"forgeos/forge-core/internal/executionattempt"
 	"forgeos/forge-core/internal/executionleaseregistry"
+	"forgeos/forge-core/internal/runtimebridge"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"io"
 	"net/http"
 	"os"
@@ -15,14 +24,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionattempt"
-	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // TestRunAcceptedExecuteRunnerAttemptBoundaryAcrossClients crosses one
@@ -153,9 +154,9 @@ func startRunnerAttemptBoundaryRun(t *testing.T, runtimeExecutable, runtimeState
 func claimRunnerAttemptBoundaryLease(t *testing.T, owner deviceidentity.Owner, conversationID, runID string) (string, string, executionleaseregistry.RegistryEntry, []byte) {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	leaseAdapter, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
+	leaseAdapter, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
 		leasePath, owner, func() (string, error) { return "token-runner-attempt-boundary-a", nil },
 	)
 	if err != nil {
@@ -230,7 +231,7 @@ func startRunnerAttemptBoundaryServer(t *testing.T, ctx context.Context, cancel 
 	return ready
 }
 
-func postRunnerAttemptBoundaryHTTP(t *testing.T, apiURL, token string, payload []byte, request deviceplacement.RunnerAttemptBoundaryPreviewRequest) (int, []byte) {
+func postRunnerAttemptBoundaryHTTP(t *testing.T, apiURL, token string, payload []byte, request placementattempt.RunnerAttemptBoundaryPreviewRequest) (int, []byte) {
 	t.Helper()
 	client := &http.Client{Timeout: 5 * time.Second}
 	req, err := http.NewRequest(http.MethodPost, apiURL+runnerAttemptBoundaryPathIDsURL(request.ConversationID, request.RunID), strings.NewReader(string(payload)))
@@ -251,13 +252,13 @@ func postRunnerAttemptBoundaryHTTP(t *testing.T, apiURL, token string, payload [
 	return response.StatusCode, value
 }
 
-func assertRunnerAttemptBoundaryHTTP(t *testing.T, apiURL, token string, body []byte, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
+func assertRunnerAttemptBoundaryHTTP(t *testing.T, apiURL, token string, body []byte, request placementattempt.RunnerAttemptBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
 	t.Helper()
 	status, responseBody := postRunnerAttemptBoundaryHTTP(t, apiURL, token, body, request)
 	if status != http.StatusOK {
 		t.Fatalf("Runner Attempt boundary status=%d body=%q", status, responseBody)
 	}
-	var observation deviceplacement.RunnerAttemptBoundaryObservation
+	var observation placementattempt.RunnerAttemptBoundaryObservation
 	if err := json.Unmarshal(responseBody, &observation); err != nil {
 		t.Fatalf("decode Runner Attempt boundary: %v body=%q", err, responseBody)
 	}
@@ -273,32 +274,32 @@ func runnerAttemptBoundaryPathIDsURL(conversationID, runID string) string {
 	return "/api/v1/conversations/" + conversationID + "/runs/" + runID + "/runner-attempt-boundary/preview"
 }
 
-func runnerAttemptBoundaryE2ERequest(t *testing.T, owner deviceidentity.Owner, entry executionleaseregistry.RegistryEntry) deviceplacement.RunnerAttemptBoundaryPreviewRequest {
+func runnerAttemptBoundaryE2ERequest(t *testing.T, owner deviceidentity.Owner, entry executionleaseregistry.RegistryEntry) placementattempt.RunnerAttemptBoundaryPreviewRequest {
 	t.Helper()
 	transport := runnerTransportAdmissionE2ERequest(t, owner, entry)
-	return deviceplacement.RunnerAttemptBoundaryPreviewRequest{
-		RunnerExecutionBoundaryPreviewRequest: deviceplacement.RunnerExecutionBoundaryPreviewRequest{
+	return placementattempt.RunnerAttemptBoundaryPreviewRequest{
+		RunnerExecutionBoundaryPreviewRequest: placementdispatch.RunnerExecutionBoundaryPreviewRequest{
 			Owner: ownerToPlacement(owner), ConversationID: entry.ConversationID, RunID: entry.RunID,
 			AttemptID: entry.AttemptID, AttemptState: "accepted", Command: transport.Command,
 			Transport: transport.Transport, ExpectedPayloadSHA256: transport.ExpectedPayloadSHA256,
-			Controls: deviceplacement.RunnerExecutionBoundaryControls{EffectState: "not_started"},
+			Controls: placementdispatch.RunnerExecutionBoundaryControls{EffectState: "not_started"},
 		},
 		Transition: executionattempt.BeginStarting,
 	}
 }
 
-func assertRunnerAttemptBoundaryE2EReady(t *testing.T, observation deviceplacement.RunnerAttemptBoundaryObservation, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
+func assertRunnerAttemptBoundaryE2EReady(t *testing.T, observation placementattempt.RunnerAttemptBoundaryObservation, request placementattempt.RunnerAttemptBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
 	t.Helper()
 	if err := observation.Validate(); err != nil || !observation.ExecutionBoundaryReady || !observation.AttemptTransitionValid || !observation.AttemptTransitionDispatch || !observation.AttemptBoundaryReady ||
 		observation.Owner != ownerToPlacement(owner) || observation.ConversationID != request.ConversationID || observation.RunID != request.RunID || observation.AttemptID != request.AttemptID ||
 		observation.CommandID != request.Command.CommandID || observation.TargetID != entry.Grant.TargetID || observation.LeaseEpoch != entry.Grant.Epoch ||
 		observation.CurrentAttemptState != request.AttemptState || observation.NextAttemptState != "starting" || observation.Transition != executionattempt.BeginStarting ||
-		observation.Authority != (deviceplacement.RunnerAttemptBoundaryAuthority{}) || len(observation.RejectionReasons) != 0 {
+		observation.Authority != (placementattempt.RunnerAttemptBoundaryAuthority{}) || len(observation.RejectionReasons) != 0 {
 		t.Fatalf("Runner Attempt boundary observation=%#v err=%v", observation, err)
 	}
 }
 
-func runForgeRuntimeRunnerAttemptBoundaryRemoteCLI(t *testing.T, executable, apiURL, accessToken string, body []byte, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
+func runForgeRuntimeRunnerAttemptBoundaryRemoteCLI(t *testing.T, executable, apiURL, accessToken string, body []byte, request placementattempt.RunnerAttemptBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
 	t.Helper()
 	inputPath := filepath.Join(t.TempDir(), "runner-attempt-boundary-request.json")
 	if err := os.WriteFile(inputPath, body, 0o600); err != nil {
@@ -308,14 +309,14 @@ func runForgeRuntimeRunnerAttemptBoundaryRemoteCLI(t *testing.T, executable, api
 	if err != nil {
 		t.Fatalf("authenticated Runner Attempt boundary Runtime CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var value deviceplacement.RunnerAttemptBoundaryObservation
+	var value placementattempt.RunnerAttemptBoundaryObservation
 	if err := json.Unmarshal([]byte(output), &value); err != nil {
 		t.Fatalf("decode Runner Attempt boundary Runtime CLI: %v stdout=%q", err, output)
 	}
 	assertRunnerAttemptBoundaryE2EReady(t, value, request, entry, owner)
 }
 
-func runForgeRuntimeRunnerAttemptBoundaryRemoteTUI(t *testing.T, executable, apiURL, accessToken string, body []byte, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry) {
+func runForgeRuntimeRunnerAttemptBoundaryRemoteTUI(t *testing.T, executable, apiURL, accessToken string, body []byte, request placementattempt.RunnerAttemptBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry) {
 	t.Helper()
 	ptyScript, err := exec.LookPath("script")
 	if err != nil {
@@ -352,26 +353,26 @@ func runForgeRuntimeRunnerAttemptBoundaryRemoteTUI(t *testing.T, executable, api
 	}
 }
 
-func runForgeConsoleRunnerAttemptBoundaryE2EWithToken(t *testing.T, apiURL, token string, request deviceplacement.RunnerAttemptBoundaryPreviewRequest) {
+func runForgeConsoleRunnerAttemptBoundaryE2EWithToken(t *testing.T, apiURL, token string, request placementattempt.RunnerAttemptBoundaryPreviewRequest) {
 	t.Helper()
 	consoleRoot := snaplinkConsoleRootForAttemptBoundaryE2E(t)
 	flutterExecutable := flutterForAttemptBoundaryE2E(t, "Runner Attempt boundary E2E")
 	input := struct {
-		APIURL  string                                              `json:"api_url"`
-		Token   string                                              `json:"access_token"`
-		Request deviceplacement.RunnerAttemptBoundaryPreviewRequest `json:"request"`
+		APIURL  string                                               `json:"api_url"`
+		Token   string                                               `json:"access_token"`
+		Request placementattempt.RunnerAttemptBoundaryPreviewRequest `json:"request"`
 	}{apiURL, token, request}
 	runFlutterAttemptBoundaryE2E(t, consoleRoot, flutterExecutable, input, "test/forge_runner_attempt_boundary_api_e2e_test.dart", "FORGE_RUNNER_ATTEMPT_BOUNDARY_E2E_INPUT", apiURL)
 }
 
-func runForgeConsoleRunnerAttemptBoundaryGateE2EWithToken(t *testing.T, apiURL, token string, request deviceplacement.RunnerAttemptBoundaryPreviewRequest) {
+func runForgeConsoleRunnerAttemptBoundaryGateE2EWithToken(t *testing.T, apiURL, token string, request placementattempt.RunnerAttemptBoundaryPreviewRequest) {
 	t.Helper()
 	consoleRoot := snaplinkConsoleRootForAttemptBoundaryE2E(t)
 	flutterExecutable := flutterForAttemptBoundaryE2E(t, "Runner Attempt boundary Gate E2E")
 	input := struct {
-		APIURL  string                                              `json:"api_url"`
-		Token   string                                              `json:"access_token"`
-		Request deviceplacement.RunnerAttemptBoundaryPreviewRequest `json:"request"`
+		APIURL  string                                               `json:"api_url"`
+		Token   string                                               `json:"access_token"`
+		Request placementattempt.RunnerAttemptBoundaryPreviewRequest `json:"request"`
 	}{apiURL, token, request}
 	runFlutterAttemptBoundaryE2E(t, consoleRoot, flutterExecutable, input, "test/forge_runner_attempt_boundary_gate_e2e_test.dart", "FORGE_RUNNER_ATTEMPT_BOUNDARY_GATE_E2E_INPUT", apiURL)
 }

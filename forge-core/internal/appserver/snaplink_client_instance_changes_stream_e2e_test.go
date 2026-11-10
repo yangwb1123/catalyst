@@ -4,6 +4,9 @@ package appserver
 
 import (
 	"context"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,9 +16,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // TestSnaplinkAuthenticatedRuntimeClientInstanceChangesStreamE2EWhenConfigured
@@ -28,7 +28,7 @@ func TestSnaplinkAuthenticatedRuntimeClientInstanceChangesStreamE2EWhenConfigure
 	}
 	executable := configuredRuntimeExecutable(t, "FORGE_RUNTIME_BIN", "Runtime TUI instance-filtered changes E2E")
 	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	sessionView, resourceView := runtimeClientInstanceChangesViews(t, owner)
 	backend := runtimeClientInstanceChangesBackend("instance-stream-visible", "instance-stream-hidden")
 	harness := newRuntimeClientInstanceChangesHarness(t, authenticator, sessionView, resourceView, backend)
@@ -64,20 +64,20 @@ func configuredRuntimeExecutable(t *testing.T, environment, description string) 
 	return executable
 }
 
-func runtimeClientInstanceChangesViews(t *testing.T, owner deviceplacement.Owner) (deviceplacement.ClientInstanceSessionViewObservation, deviceplacement.ClientInstanceResourceViewObservation) {
+func runtimeClientInstanceChangesViews(t *testing.T, owner placementowner.Owner) (placementclient.ClientInstanceSessionViewObservation, placementclient.ClientInstanceResourceViewObservation) {
 	t.Helper()
-	sessionView, err := deviceplacement.ObserveClientInstanceSessionView(deviceplacement.ClientInstanceSessionViewRequest{
+	sessionView, err := placementclient.ObserveClientInstanceSessionView(placementclient.ClientInstanceSessionViewRequest{
 		Owner: owner,
-		Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-			{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"instance-stream-visible"}, ObservedAtMS: 200_500, Status: "active"},
-			{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"instance-stream-hidden"}, ObservedAtMS: 200_500, Status: "active"},
+		Instances: []placementclient.ClientInstanceSessionViewInstance{
+			{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"instance-stream-visible"}, ObservedAtMS: 200_500, Status: "active"},
+			{InstanceID: "client-tui-001", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"instance-stream-hidden"}, ObservedAtMS: 200_500, Status: "active"},
 		},
 	})
 	if err != nil {
 		t.Fatalf("build client-instance session view: %v", err)
 	}
 	resourceView := fixtureClientInstanceResourceView(owner)
-	resourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), sessionView.Instances...)
+	resourceView.Instances = append([]placementclient.ClientInstanceSessionViewInstance(nil), sessionView.Instances...)
 	if err := resourceView.Validate(); err != nil {
 		t.Fatalf("build client-instance resource view: %v", err)
 	}
@@ -99,7 +99,7 @@ func runtimeClientInstanceChangesBackend(visibleID, hiddenID string) *fakeConver
 
 func newRuntimeClientInstanceChangesHarness(t *testing.T, authenticator interface {
 	Handler(http.Handler) http.Handler
-}, sessionView deviceplacement.ClientInstanceSessionViewObservation, resourceView deviceplacement.ClientInstanceResourceViewObservation, backend *fakeConversationBackend) *runtimeClientInstanceChangesHarness {
+}, sessionView placementclient.ClientInstanceSessionViewObservation, resourceView placementclient.ClientInstanceResourceViewObservation, backend *fakeConversationBackend) *runtimeClientInstanceChangesHarness {
 	t.Helper()
 	sessions := newAuthenticatedSessionRoutesWithObservationCandidatesBackend(backend, nil)
 	testRoutes := http.NewServeMux()

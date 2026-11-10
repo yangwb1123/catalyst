@@ -9,6 +9,12 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,9 +22,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceSchedulerSelectionPreviewGateE2EWhenConfigured(t *testing.T) {
@@ -58,7 +61,7 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerSelectionPreviewGateE2EWhen
 type schedulerPreviewGateHarness struct {
 	server          *httptest.Server
 	production      http.Handler
-	owner           deviceplacement.Owner
+	owner           placementowner.Owner
 	request         schedulerSelectionPreviewRequest
 	sessionSource   *fixtureClientInstanceSessionViewSource
 	resourceSource  *fixtureClientInstanceResourceViewSource
@@ -66,7 +69,7 @@ type schedulerPreviewGateHarness struct {
 	recorder        *conversationHTTPRecorder
 }
 
-func schedulerPreviewGateAuth(t *testing.T) (*authn.Authenticator, string, deviceplacement.Owner) {
+func schedulerPreviewGateAuth(t *testing.T) (*authn.Authenticator, string, placementowner.Owner) {
 	t.Helper()
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
@@ -80,7 +83,7 @@ func schedulerPreviewGateAuth(t *testing.T) (*authn.Authenticator, string, devic
 		t.Fatal(err)
 	}
 	t.Cleanup(authenticator.Close)
-	return authenticator, token, deviceplacement.Owner{
+	return authenticator, token, placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 }
@@ -88,7 +91,7 @@ func schedulerPreviewGateAuth(t *testing.T) (*authn.Authenticator, string, devic
 func newSchedulerPreviewGateHarness(
 	t *testing.T,
 	authenticator *authn.Authenticator,
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	request schedulerSelectionPreviewRequest,
 ) *schedulerPreviewGateHarness {
 	t.Helper()
@@ -132,7 +135,7 @@ func newSchedulerPreviewGateHarness(
 	}
 }
 
-func schedulerPreviewGateRequest(owner deviceplacement.Owner) schedulerSelectionPreviewRequest {
+func schedulerPreviewGateRequest(owner placementowner.Owner) schedulerSelectionPreviewRequest {
 	return schedulerSelectionPreviewRequest{
 		ConversationID: "conversation-a", RunID: "run-a", AttemptID: "attempt-a",
 		Requirements: deviceplacement.Requirements{
@@ -145,12 +148,12 @@ func schedulerPreviewGateRequest(owner deviceplacement.Owner) schedulerSelection
 }
 
 func schedulerPreviewGateViews(
-	t *testing.T, owner deviceplacement.Owner, mode string,
-) (deviceplacement.ClientInstanceSessionViewObservation, deviceplacement.ClientInstanceResourceViewObservation) {
+	t *testing.T, owner placementowner.Owner, mode string,
+) (placementclient.ClientInstanceSessionViewObservation, placementclient.ClientInstanceResourceViewObservation) {
 	t.Helper()
 	instances := schedulerPreviewGateInstances(mode, false)
-	session, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{Owner: owner, Instances: instances},
+	session, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{Owner: owner, Instances: instances},
 	)
 	if err != nil {
 		t.Fatalf("observe scheduler preview Gate session view: %v", err)
@@ -166,7 +169,7 @@ func schedulerPreviewGateViews(
 	return session, resource
 }
 
-func schedulerPreviewGateInstances(mode string, resource bool) []deviceplacement.ClientInstanceSessionViewInstance {
+func schedulerPreviewGateInstances(mode string, resource bool) []placementclient.ClientInstanceSessionViewInstance {
 	instances := gateDispatchPlanInstances("visible", resource)
 	for index := range instances {
 		instances[index].SessionIDs = []string{"conversation-a"}
@@ -183,9 +186,9 @@ func schedulerPreviewGateInstances(mode string, resource bool) []deviceplacement
 
 func schedulerPreviewGateInventory(
 	t *testing.T,
-	owner deviceplacement.Owner,
-	resource deviceplacement.ClientInstanceResourceViewObservation,
-) deviceplacement.SessionDeviceObservationInventoryV2 {
+	owner placementowner.Owner,
+	resource placementclient.ClientInstanceResourceViewObservation,
+) placementinventory.SessionDeviceObservationInventoryV2 {
 	t.Helper()
 	inventory := fixtureDeviceInventoryReadV2Value(owner)
 	inventory.EvaluatedAtMS = 300_000
@@ -212,19 +215,19 @@ func schedulerPreviewGateInventory(
 	device.AvailableCPUCores = resourceDevice.AvailableCPUCores
 	device.AvailableMemoryBytes = resourceDevice.AvailableMemoryBytes
 	device.AvailableStorage = resourceDevice.AvailableStorageBytes
-	device.GPUs = []deviceplacement.GPUDeclarationV2{}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(inventory); err != nil {
+	device.GPUs = []placementinventory.GPUDeclarationV2{}
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(inventory); err != nil {
 		t.Fatalf("validate scheduler preview Gate inventory: %v", err)
 	}
 	return inventory
 }
 
-func schedulerPreviewGatePolicy(owner deviceplacement.Owner) deviceplacement.PlacementPolicyRegistry {
-	return deviceplacement.PlacementPolicyRegistry{
-		SchemaVersion:  deviceplacement.PlacementPolicyRegistrySchemaVersion,
-		EvaluationMode: deviceplacement.PlacementPolicyRegistryEvaluationMode,
+func schedulerPreviewGatePolicy(owner placementowner.Owner) placementpolicy.PlacementPolicyRegistry {
+	return placementpolicy.PlacementPolicyRegistry{
+		SchemaVersion:  placementpolicy.PlacementPolicyRegistrySchemaVersion,
+		EvaluationMode: placementpolicy.PlacementPolicyRegistryEvaluationMode,
 		Owner:          owner,
-		Policies: []deviceplacement.PlacementPolicy{{
+		Policies: []placementpolicy.PlacementPolicy{{
 			DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1,
 			HeartbeatSequence: 1, DataResidencyZones: []string{"us-west"},
 			TrustZone: "untrusted", SandboxLevels: []string{"process"},
@@ -301,7 +304,7 @@ func assertSchedulerPreviewGateProductionClosed(
 }
 
 func runForgeConsoleClientInstanceSchedulerPreviewGateE2E(
-	t *testing.T, apiURL, token string, owner deviceplacement.Owner,
+	t *testing.T, apiURL, token string, owner placementowner.Owner,
 	request schedulerSelectionPreviewRequest, clientKinds []string, wantPosts int,
 ) {
 	t.Helper()
@@ -351,14 +354,14 @@ func schedulerPreviewGateFlutterExecutable(t *testing.T) string {
 }
 
 func writeSchedulerPreviewGateInput(
-	t *testing.T, temporaryDirectory, apiURL, token string, owner deviceplacement.Owner,
+	t *testing.T, temporaryDirectory, apiURL, token string, owner placementowner.Owner,
 	request schedulerSelectionPreviewRequest, clientKinds []string, wantPosts int,
 ) string {
 	t.Helper()
 	inputJSON, err := json.Marshal(struct {
 		APIURL                  string                           `json:"api_url"`
 		AccessToken             string                           `json:"access_token"`
-		Owner                   deviceplacement.Owner            `json:"owner"`
+		Owner                   placementowner.Owner             `json:"owner"`
 		ClientKinds             []string                         `json:"client_kinds"`
 		ExpectedCard            bool                             `json:"expect_scheduler_preview_card"`
 		ExpectedDeviceID        string                           `json:"expected_device_id"`

@@ -3,6 +3,8 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"net/http"
 	"os"
 	"os/exec"
@@ -10,9 +12,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // runForgeConsoleClientInstanceSessionProjectionE2EWithToken drives the real
@@ -23,7 +22,7 @@ import (
 func runForgeConsoleClientInstanceSessionProjectionE2EWithToken(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	instanceID string,
 	visible, hidden model.Conversation,
 	prompt string,
@@ -73,18 +72,18 @@ func clientInstanceProjectionFlutter(t *testing.T) (string, string) {
 	return consoleRoot, flutterExecutable
 }
 
-func clientInstanceProjectionConsoleInput(t *testing.T, apiURL, token string, owner deviceplacement.Owner, instanceID string, visible, hidden model.Conversation, prompt string) []byte {
+func clientInstanceProjectionConsoleInput(t *testing.T, apiURL, token string, owner placementowner.Owner, instanceID string, visible, hidden model.Conversation, prompt string) []byte {
 	t.Helper()
 	inputJSON, err := json.Marshal(struct {
-		APIURL              string                `json:"api_url"`
-		AccessToken         string                `json:"access_token"`
-		Owner               deviceplacement.Owner `json:"owner"`
-		InstanceID          string                `json:"instance_id"`
-		VisibleConversation string                `json:"visible_conversation_id"`
-		HiddenConversation  string                `json:"hidden_conversation_id"`
-		VisibleTitle        string                `json:"visible_title"`
-		HiddenTitle         string                `json:"hidden_title"`
-		Prompt              string                `json:"prompt"`
+		APIURL              string               `json:"api_url"`
+		AccessToken         string               `json:"access_token"`
+		Owner               placementowner.Owner `json:"owner"`
+		InstanceID          string               `json:"instance_id"`
+		VisibleConversation string               `json:"visible_conversation_id"`
+		HiddenConversation  string               `json:"hidden_conversation_id"`
+		VisibleTitle        string               `json:"visible_title"`
+		HiddenTitle         string               `json:"hidden_title"`
+		Prompt              string               `json:"prompt"`
 	}{
 		APIURL: apiURL, AccessToken: token, Owner: owner,
 		InstanceID:          instanceID,

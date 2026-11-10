@@ -1,0 +1,42 @@
+[
+  {
+    "title": "Enforce JSON resource limits during decoding",
+    "problem": "Verified: Python checks container limits only after json.loads constructs the tree, and converts integer tokens before checking int64 bounds. A 4,301-digit integer raises raw ValueError under the default interpreter limit but ContractError when that limit is disabled. Proposed: enforce structural and numeric limits before materialization or conversion.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 4,
+    "confidence": 10,
+    "evidence": [
+      "harness/planning_capability_ownership_projection/codec.py:walk",
+      "harness/planning_capability_ownership_projection/codec.py:_integer",
+      "harness/planning_capability_ownership_projection/codec.py:decode_canonical",
+      "forge-core/internal/planningownership/json_parse.go:decodeJSONNode",
+      "forge-core/internal/planningownership/json_parse.go:parseCanonicalInt"
+    ],
+    "acceptance": [
+      "Oversized integer tokens consistently raise ContractError with Python's integer-string limit enabled or disabled, without arbitrary-precision conversion.",
+      "Depth-17, 65-field and 513-item inputs stop decoding at their respective limits rather than constructing the complete invalid tree.",
+      "Existing Python ownership-projection tests and go test ./internal/planningownership pass; golden bytes and digests remain unchanged."
+    ]
+  },
+  {
+    "title": "Make CLI projection output directly validatable",
+    "problem": "Verified: project emits canonical JSON plus LF, but validate passes that LF into the exact canonical decoder and rejects the command's own output. Removing the final LF succeeds. Proposed: separate CLI transport framing from canonical payload validation, without relaxing the pure decoder.",
+    "value": 6,
+    "risk_reduction": 4,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/planning_capability_ownership_projection/check.py:_run",
+      "harness/planning_capability_ownership_projection/check.py:_emit",
+      "harness/planning_capability_ownership_projection/projection.py:decode_projection",
+      "forge-core/internal/planningownership/command.go:writeCommandOutput",
+      "harness/test_planning_capability_ownership_projection.py:OwnershipProjectionTests.test_cli_exact_success_and_empty_failure_stdout"
+    ],
+    "acceptance": [
+      "Unmodified Python and Go project stdout round-trips through the internal validate command successfully.",
+      "The CLI accepts existing bare canonical input and exactly one transport LF, but rejects double LF, other whitespace and trailing content.",
+      "Pure decode_projection retains exact-byte validation; digest preimages, payload bounds and authority-neutral semantics remain unchanged."
+    ]
+  }
+]

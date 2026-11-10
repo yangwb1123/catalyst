@@ -3,14 +3,14 @@ package appserver
 import (
 	"context"
 	"errors"
-	"forgeos/forge-core/internal/devicecredentialerror"
-	"net/http"
-
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/devicecredential"
+	"forgeos/forge-core/internal/devicecredentialerror"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	inventorylifecyclefiles "forgeos/forge-core/internal/deviceinventory/lifecyclefiles"
+	inventoryregistry "forgeos/forge-core/internal/deviceinventory/registry"
+	"net/http"
 )
 
 // lifecycleCredentialCandidatePath is an injected metadata-only credential
@@ -67,7 +67,7 @@ func newLifecycleCredentialCandidateRoutes(config *lifecycleRegistryCandidateCon
 		return http.HandlerFunc(serveDisabledLifecycleRegistryCandidate)
 	}
 	return authn.RequireScopes(
-		http.HandlerFunc(lifecycleCredentialCandidateHandler{store: config.Store}.ServeHTTP),
+		http.HandlerFunc(lifecycleCredentialCandidateHandler{store: config.Store}.serveHTTP),
 		lifecycleCredentialCandidateScope,
 	)
 }
@@ -76,7 +76,7 @@ type lifecycleCredentialCandidateHandler struct {
 	store lifecycleRegistryCandidateStore
 }
 
-func (handler lifecycleCredentialCandidateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler lifecycleCredentialCandidateHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if !validateLifecycleCredentialCandidateTransport(w, r) {
 		return
 	}
@@ -84,7 +84,7 @@ func (handler lifecycleCredentialCandidateHandler) ServeHTTP(w http.ResponseWrit
 	if !ok {
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -148,13 +148,13 @@ func decodeLifecycleCredentialCandidateRequest(w http.ResponseWriter, r *http.Re
 
 func (handler lifecycleCredentialCandidateHandler) computeCredentialCandidate(
 	ctx context.Context,
-	owner model.Owner,
+	owner sessionOwner,
 	request lifecycleCredentialCandidateRequest,
 ) (
-	deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
-	[]deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+	[]inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	deviceidentity.Owner,
-	deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	devicecredential.Transition,
 	error,
 ) {
@@ -167,8 +167,8 @@ func (handler lifecycleCredentialCandidateHandler) computeCredentialCandidate(
 	}
 	ownerValue := deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
 	states := snapshot.States()
-	if err := deviceinventory.ValidatePersistedEnrollmentHeartbeatLifecycleRegistry(
-		deviceinventory.PersistedEnrollmentHeartbeatLifecycleRegistryState{Owner: ownerValue, States: states},
+	if err := inventoryregistry.ValidatePersistedEnrollmentHeartbeatLifecycleRegistry(
+		inventoryregistry.PersistedEnrollmentHeartbeatLifecycleRegistryState{Owner: ownerValue, States: states},
 	); err != nil {
 		return emptyCredentialCandidateComputation(err)
 	}
@@ -190,7 +190,7 @@ func (handler lifecycleCredentialCandidateHandler) computeCredentialCandidate(
 }
 
 func applyCredentialCandidate(
-	image deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	image inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	owner deviceidentity.Owner,
 	request lifecycleCredentialCandidateRequest,
 ) (devicecredential.Transition, error) {
@@ -224,18 +224,18 @@ func applyCredentialCandidate(
 }
 
 func emptyCredentialCandidateComputation(err error) (
-	deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
-	[]deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+	[]inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	deviceidentity.Owner,
-	deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	devicecredential.Transition,
 	error,
 ) {
-	return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, nil,
-		deviceidentity.Owner{}, deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}, devicecredential.Transition{}, err
+	return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, nil,
+		deviceidentity.Owner{}, inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}, devicecredential.Transition{}, err
 }
 
-func credentialCandidateStateIndex(states []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState, deviceID string) int {
+func credentialCandidateStateIndex(states []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState, deviceID string) int {
 	for index := range states {
 		if states[index].Device.DeviceID == deviceID {
 			return index
@@ -249,7 +249,7 @@ func writeLifecycleCredentialCandidateResponse(
 	r *http.Request,
 	owner deviceidentity.Owner,
 	request lifecycleCredentialCandidateRequest,
-	current deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	current inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 	transition devicecredential.Transition,
 ) {
 	writeConversationJSON(w, r, http.StatusOK, lifecycleCredentialCandidateResponse{
@@ -271,10 +271,10 @@ func writeLifecycleCredentialCandidateComputeError(w http.ResponseWriter, r *htt
 		writeConversationError(w, r, http.StatusConflict, "credential_conflict", "device lifecycle image is stale; refresh and retry")
 	case errors.Is(err, errLifecycleCredentialCandidateBinding):
 		writeConversationError(w, r, http.StatusBadRequest, "credential_rejected", "credential candidate does not match the live device binding")
-	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryFileCASInvalid),
-		errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryOwnerMismatch),
-		errors.Is(err, deviceinventory.ErrLifecycleRegistryOwnerMismatch),
-		errors.Is(err, deviceinventory.ErrLifecycleRegistryInvalidState):
+	case errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryFileCASInvalid),
+		errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryOwnerMismatch),
+		errors.Is(err, inventoryregistry.ErrLifecycleRegistryOwnerMismatch),
+		errors.Is(err, inventoryregistry.ErrLifecycleRegistryInvalidState):
 		writeConversationError(w, r, http.StatusBadGateway, "lifecycle_registry_invalid", "lifecycle registry source response is invalid")
 	default:
 		var credentialErr devicecredentialerror.ErrorCode
@@ -288,9 +288,9 @@ func writeLifecycleCredentialCandidateComputeError(w http.ResponseWriter, r *htt
 
 func writeLifecycleCredentialCandidateError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryFileCASConflict):
+	case errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryFileCASConflict):
 		writeConversationError(w, r, http.StatusConflict, "credential_conflict", "lifecycle registry changed; refresh and retry")
-	case errors.Is(err, deviceinventory.ErrLifecycleRegistryOwnerMismatch):
+	case errors.Is(err, inventoryregistry.ErrLifecycleRegistryOwnerMismatch):
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "lifecycle registry owner does not match the authenticated principal")
 	case errors.Is(err, devicecredentialerror.ErrCredentialTerminal),
 		errors.Is(err, devicecredentialerror.ErrRotationUnchanged),
@@ -300,7 +300,7 @@ func writeLifecycleCredentialCandidateError(w http.ResponseWriter, r *http.Reque
 		writeConversationError(w, r, http.StatusConflict, "credential_conflict", "device credential lifecycle transition is not allowed")
 	case errors.Is(err, devicecredentialerror.ErrApprovalRevoked):
 		writeConversationError(w, r, http.StatusConflict, "approval_required", "device owner approval does not permit a credential candidate")
-	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryFileCASWrite):
+	case errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryFileCASWrite):
 		writeConversationBackendUnavailable(w, r)
 	default:
 		writeConversationError(w, r, http.StatusBadRequest, "credential_rejected", "device credential candidate was rejected")

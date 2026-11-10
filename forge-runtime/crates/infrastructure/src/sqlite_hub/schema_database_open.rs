@@ -43,7 +43,7 @@ pub(in crate::sqlite_hub) fn open_database(path: &Path) -> Result<Connection, Hu
 pub(in crate::sqlite_hub) fn open_existing_current_read_only_database(
     path: &Path,
 ) -> Result<Connection, HubStoreError> {
-    open_existing_validated_read_only_database(path, &[SCHEMA_VERSION], "current schema version 34")
+    open_existing_validated_read_only_database(path, &[SCHEMA_VERSION], "current schema version 36")
 }
 pub(in crate::sqlite_hub) fn open_existing_dispatch_preflight_read_only_database(
     path: &Path,

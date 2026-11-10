@@ -1,0 +1,64 @@
+[
+  {
+    "title": "Bind worker probes to the candidate root",
+    "problem": "The root option controls journaling, fingerprinting and worker cwd, but default probes retain the importing harness's ROOT. Reproduced: SCA on an empty temporary root returned N-A with zero manifests directly, but its worker returned PASS with six manifests from this checkout. Proposed: reject root mismatches or propagate one verified root throughout.",
+    "value": 9,
+    "risk_reduction": 9,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/acceptance/formal.mjs:47-60",
+      "harness/acceptance-parallel.mjs:workerOptions",
+      "harness/acceptance-kernel.mjs:18-19",
+      "harness/acceptance-worker.mjs:runNamedProbe",
+      "harness/acceptance.mjs:probeSCA"
+    ],
+    "acceptance": [
+      "Real-worker tests against two distinct fixture roots inspect the watched root or explicitly reject a root mismatch.",
+      "An empty alternate root never inherits this checkout's SCA PASS.",
+      "Default CLI and --json retain their exact eleven-row contract and reject candidate drift."
+    ]
+  },
+  {
+    "title": "Require positive journal and containment tests outside worker namespaces",
+    "problem": "Formal workers enter a non-initial user namespace, where journal, coordinator and teardown tests return early after checking namespace rejection. Reproduced: all nine journal tests passed inside that namespace, although seven used alternate rejection bodies. Repository and generated CI lack a separate initial-namespace positive lane. Proposed: require that lane without weakening namespace restrictions.",
+    "value": 9,
+    "risk_reduction": 8,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/acceptance-parallel.mjs:LINUX_NAMESPACE_ARGS",
+      "harness/test_acceptance_candidate_journal.mjs:nestedJournalRejected",
+      "harness/test_acceptance_parallel.mjs:nestedFormalRejected",
+      "harness/test_acceptance_process.mjs:nestedWorkerRejected",
+      ".github/workflows/forge.yml:48-49",
+      "harness/scaffold/forge-init.mjs:renderForgeCi"
+    ],
+    "acceptance": [
+      "CI directly runs the journal, parallel and process suites in the initial user namespace and requires execution of their positive bodies.",
+      "ABA mutation, ancestor rebinding, helper death and detached-process cleanup scenarios execute rather than take rejection alternates.",
+      "Nested-namespace rejection remains independently tested; generated CI includes the same positive lane."
+    ]
+  },
+  {
+    "title": "Apply the total deadline to the entire formal collection",
+    "problem": "The total timer exists only inside runSubtasks; journal setup and synchronous pre/post fingerprinting fall outside it. Reproduced with fast injected probes and a 128 MiB candidate: a configured 10 ms total timeout returned all PASS rows after 283 ms. Proposed: enforce one end-to-end deadline and make fingerprint work interruptible.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 5,
+    "confidence": 10,
+    "evidence": [
+      "harness/acceptance/formal.mjs:47-64",
+      "harness/acceptance-parallel.mjs:runSubtasks",
+      "harness/acceptance-parallel.mjs:installTotalTimeout",
+      "harness/acceptance-candidate.mjs:digestRegular",
+      "harness/acceptance-candidate.mjs:descriptorCandidateFingerprint",
+      "harness/acceptance/candidate-journal.mjs:waitForReady"
+    ],
+    "acceptance": [
+      "A 128 MiB fixture with a 10 ms total budget fails with a deadline reason instead of returning PASS rows.",
+      "Deadline tests cover journal setup, both fingerprints, probe execution and final barriers.",
+      "Blocked fingerprint work is terminated within the deadline plus documented cleanup grace, with no surviving helper processes."
+    ]
+  }
+]

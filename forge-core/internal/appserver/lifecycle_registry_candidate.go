@@ -4,14 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
-
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	inventorylifecyclefiles "forgeos/forge-core/internal/deviceinventory/lifecyclefiles"
+	inventoryregistry "forgeos/forge-core/internal/deviceinventory/registry"
 	"forgeos/forge-core/internal/executionprofile"
 	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	"net/http"
 )
 
 // lifecycleRegistryCandidatePath is a private, test-only transport for one
@@ -38,13 +38,13 @@ const (
 // cannot select an owner from the request body or retain a caller's token.
 // The snapshot is opaque and is only used for the store's exact-image CAS.
 type lifecycleRegistryCandidateStore interface {
-	ReadSnapshot(context.Context, model.Owner) (deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, error)
+	ReadSnapshot(context.Context, sessionOwner) (inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, error)
 	ReplaceStatesIfUnchanged(
 		context.Context,
-		model.Owner,
-		deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
-		[]deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
-	) (deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, error)
+		sessionOwner,
+		inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+		[]inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
+	) (inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, error)
 }
 
 type lifecycleRegistryCandidateConfig struct {
@@ -67,8 +67,8 @@ func newPersistedLifecycleRegistryCandidateStore(path string) lifecycleRegistryC
 	return persistedLifecycleRegistryCandidateStore{path: path}
 }
 
-func (store persistedLifecycleRegistryCandidateStore) adapter(owner model.Owner) (deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter, error) {
-	return deviceinventory.NewPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter(
+func (store persistedLifecycleRegistryCandidateStore) adapter(owner sessionOwner) (inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter, error) {
+	return inventorylifecyclefiles.NewPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter(
 		store.path,
 		deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 	)
@@ -76,36 +76,36 @@ func (store persistedLifecycleRegistryCandidateStore) adapter(owner model.Owner)
 
 func (store persistedLifecycleRegistryCandidateStore) ReadSnapshot(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, error) {
+	owner sessionOwner,
+) (inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, error) {
 	if ctx == nil {
-		return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, fmt.Errorf("lifecycle registry candidate store requires a context")
+		return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, fmt.Errorf("lifecycle registry candidate store requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, err
+		return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, err
 	}
 	adapter, err := store.adapter(owner)
 	if err != nil {
-		return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, err
+		return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, err
 	}
 	return adapter.ReadSnapshot()
 }
 
 func (store persistedLifecycleRegistryCandidateStore) ReplaceStatesIfUnchanged(
 	ctx context.Context,
-	owner model.Owner,
-	snapshot deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
-	next []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
-) (deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, error) {
+	owner sessionOwner,
+	snapshot inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+	next []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
+) (inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, error) {
 	if ctx == nil {
-		return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, fmt.Errorf("lifecycle registry candidate store requires a context")
+		return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, fmt.Errorf("lifecycle registry candidate store requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, err
+		return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, err
 	}
 	adapter, err := store.adapter(owner)
 	if err != nil {
-		return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, err
+		return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, err
 	}
 	return adapter.ReplaceStatesIfUnchanged(snapshot, next)
 }
@@ -115,13 +115,13 @@ func (store persistedLifecycleRegistryCandidateStore) ReplaceStatesIfUnchanged(
 // over HTTP.  A subsequent PUT re-reads the current image and lets the
 // injected adapter perform exact-image CAS before replacing the full set.
 type lifecycleRegistryCandidateEnvelope struct {
-	SchemaVersion string                                                       `json:"schema_version"`
-	Owner         deviceidentity.Owner                                         `json:"owner"`
-	States        []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState `json:"states"`
+	SchemaVersion string                                                          `json:"schema_version"`
+	Owner         deviceidentity.Owner                                            `json:"owner"`
+	States        []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState `json:"states"`
 }
 
 type lifecycleRegistryCandidateWriteRequest struct {
-	States []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState `json:"states"`
+	States []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState `json:"states"`
 }
 
 // newLifecycleRegistryCandidateRoutes constructs the candidate only for
@@ -132,7 +132,7 @@ func newLifecycleRegistryCandidateRoutes(config *lifecycleRegistryCandidateConfi
 		return http.HandlerFunc(serveDisabledLifecycleRegistryCandidate)
 	}
 	registry := requireLifecycleRegistryCandidateScopes(
-		http.HandlerFunc(lifecycleRegistryCandidateHandler{store: config.Store}.ServeHTTP),
+		http.HandlerFunc(lifecycleRegistryCandidateHandler{store: config.Store}.serveHTTP),
 	)
 	heartbeat := newLifecycleHeartbeatCandidateRoutes(config)
 	signedHeartbeat := newLifecycleSignedHeartbeatCandidateRoutes(config)
@@ -182,7 +182,7 @@ func newActivatedLifecycleRegistryReadRoutes(path string) http.Handler {
 				writeJSON(w, r, http.StatusNotFound, notFoundBody)
 				return
 			}
-			registry.ServeHTTP(w, r)
+			registry.serveHTTP(w, r)
 		}),
 		lifecycleRegistryCandidateReadScope,
 	)
@@ -233,7 +233,7 @@ type lifecycleRegistryCandidateHandler struct {
 	store lifecycleRegistryCandidateStore
 }
 
-func (handler lifecycleRegistryCandidateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler lifecycleRegistryCandidateHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.EscapedPath() != lifecycleRegistryCandidatePath {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
 		return
@@ -258,7 +258,7 @@ func (handler lifecycleRegistryCandidateHandler) serveRead(w http.ResponseWriter
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "GET requests must not include a body")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -301,7 +301,7 @@ func (handler lifecycleRegistryCandidateHandler) serveReplace(w http.ResponseWri
 			return
 		}
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -333,15 +333,15 @@ func (handler lifecycleRegistryCandidateHandler) serveReplace(w http.ResponseWri
 }
 
 func lifecycleRegistryCandidateEnvelopeFor(
-	owner model.Owner,
-	states []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	owner sessionOwner,
+	states []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 ) (lifecycleRegistryCandidateEnvelope, error) {
-	deviceOwner := deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
-	value := deviceinventory.PersistedEnrollmentHeartbeatLifecycleRegistryState{
-		Owner:  deviceOwner,
+	authenticatedSessionOwner := deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
+	value := inventoryregistry.PersistedEnrollmentHeartbeatLifecycleRegistryState{
+		Owner:  authenticatedSessionOwner,
 		States: states,
 	}
-	canonical, err := deviceinventory.CanonicalizePersistedEnrollmentHeartbeatLifecycleRegistry(value)
+	canonical, err := inventoryregistry.CanonicalizePersistedEnrollmentHeartbeatLifecycleRegistry(value)
 	if err != nil {
 		return lifecycleRegistryCandidateEnvelope{}, err
 	}
@@ -355,17 +355,17 @@ func lifecycleRegistryCandidateEnvelopeFor(
 		canonical.States[index].ChallengeCandidate = nil
 	}
 	return lifecycleRegistryCandidateEnvelope{
-		SchemaVersion: deviceinventory.PersistedLifecycleRegistryFileSchemaVersion,
-		Owner:         deviceOwner,
+		SchemaVersion: inventorylifecyclefiles.PersistedLifecycleRegistryFileSchemaVersion,
+		Owner:         authenticatedSessionOwner,
 		States:        canonical.States,
 	}, nil
 }
 
 func writeLifecycleRegistryCandidateReadError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryOwnerMismatch):
+	case errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryOwnerMismatch):
 		writeConversationError(w, r, http.StatusBadGateway, "lifecycle_registry_invalid", "lifecycle registry source response is invalid")
-	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryFileCASInvalid):
+	case errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryFileCASInvalid):
 		writeConversationError(w, r, http.StatusBadGateway, "lifecycle_registry_invalid", "lifecycle registry source is unavailable")
 	default:
 		writeConversationError(w, r, http.StatusBadGateway, "lifecycle_registry_error", "lifecycle registry request failed")
@@ -374,16 +374,16 @@ func writeLifecycleRegistryCandidateReadError(w http.ResponseWriter, r *http.Req
 
 func writeLifecycleRegistryCandidateReplaceError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryFileCASConflict):
+	case errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryFileCASConflict):
 		writeConversationError(w, r, http.StatusConflict, "lifecycle_registry_conflict", "lifecycle registry changed; retry with a fresh image")
-	case errors.Is(err, deviceinventory.ErrLifecycleRegistryOwnerMismatch):
+	case errors.Is(err, inventoryregistry.ErrLifecycleRegistryOwnerMismatch):
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "lifecycle registry state owner must match the authenticated principal")
-	case errors.Is(err, deviceinventory.ErrLifecycleRegistryInvalidState),
-		errors.Is(err, deviceinventory.ErrLifecycleRegistryDuplicateDevice),
-		errors.Is(err, deviceinventory.ErrLifecycleRegistryDuplicateRunner),
-		errors.Is(err, deviceinventory.ErrLifecycleRegistryCapacityExceeded):
+	case errors.Is(err, inventoryregistry.ErrLifecycleRegistryInvalidState),
+		errors.Is(err, inventoryregistry.ErrLifecycleRegistryDuplicateDevice),
+		errors.Is(err, inventoryregistry.ErrLifecycleRegistryDuplicateRunner),
+		errors.Is(err, inventoryregistry.ErrLifecycleRegistryCapacityExceeded):
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "lifecycle registry replacement is invalid")
-	case errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryFileCASWrite):
+	case errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryFileCASWrite):
 		writeConversationBackendUnavailable(w, r)
 	default:
 		writeConversationError(w, r, http.StatusBadGateway, "lifecycle_registry_error", "lifecycle registry replacement failed")

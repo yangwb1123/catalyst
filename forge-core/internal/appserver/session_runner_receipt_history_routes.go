@@ -3,12 +3,11 @@ package appserver
 import (
 	"bytes"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 // sessionRunnerReceiptHistoryPreviewScope is the existing conversation read
@@ -33,7 +32,7 @@ func serveSessionRunnerReceiptHistoryPreview(w http.ResponseWriter, r *http.Requ
 		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	var input deviceplacement.SessionRunnerReceiptHistoryObservation
+	var input placementreceipts.SessionRunnerReceiptHistoryObservation
 	body, err := readStrictConversationJSON(w, r, &input)
 	if err != nil || !hasExactSessionRunnerReceiptHistoryFields(body) {
 		if err == nil {
@@ -63,8 +62,8 @@ func serveSessionRunnerReceiptHistoryPreview(w http.ResponseWriter, r *http.Requ
 	writeSessionRunnerReceiptHistoryPreview(w, r, input)
 }
 
-func writeSessionRunnerReceiptHistoryPreview(w http.ResponseWriter, r *http.Request, input deviceplacement.SessionRunnerReceiptHistoryObservation) {
-	derived, err := deviceplacement.ObserveSessionRunnerReceiptHistory(deviceplacement.SessionRunnerReceiptHistoryRequest{
+func writeSessionRunnerReceiptHistoryPreview(w http.ResponseWriter, r *http.Request, input placementreceipts.SessionRunnerReceiptHistoryObservation) {
+	derived, err := placementreceipts.ObserveSessionRunnerReceiptHistory(placementreceipts.SessionRunnerReceiptHistoryRequest{
 		Owner: input.Owner, ConversationID: input.ConversationID, PromptID: input.PromptID,
 		RunID: input.RunID, Receipts: input.Receipts,
 	})
@@ -120,7 +119,7 @@ func hasExactSessionRunnerReceiptHistoryFields(body []byte) bool {
 		return false
 	}
 	var receipts []json.RawMessage
-	if err := json.Unmarshal(object["receipts"], &receipts); err != nil || len(receipts) == 0 || len(receipts) > deviceplacement.MaxSessionRunnerReceiptHistory {
+	if err := json.Unmarshal(object["receipts"], &receipts); err != nil || len(receipts) == 0 || len(receipts) > placementreceipts.MaxSessionRunnerReceiptHistory {
 		return false
 	}
 	for _, receipt := range receipts {

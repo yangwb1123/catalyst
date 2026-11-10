@@ -9,6 +9,11 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,18 +21,14 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 type executionBoundaryGateHarness struct {
 	server          *httptest.Server
 	production      http.Handler
 	token           string
-	owner           deviceplacement.Owner
-	request         deviceplacement.RunnerExecutionBoundaryPreviewRequest
+	owner           placementowner.Owner
+	request         placementdispatch.RunnerExecutionBoundaryPreviewRequest
 	boundaryPath    string
 	sessionSource   *fixtureClientInstanceSessionViewSource
 	resourceSource  *fixtureClientInstanceResourceViewSource
@@ -61,7 +62,7 @@ func newExecutionBoundaryGateHarness(t *testing.T) *executionBoundaryGateHarness
 	t.Helper()
 	issuer, token, authenticator := newSnaplinkObservationE2EAuthenticator(t)
 
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	identityOwner := deviceidentity.Owner{
@@ -69,11 +70,11 @@ func newExecutionBoundaryGateHarness(t *testing.T) *executionBoundaryGateHarness
 	}
 	registryPath, entry := admissionCLILease(t, owner)
 	transport := runnerTransportAdmissionE2ERequest(t, identityOwner, entry)
-	request := deviceplacement.RunnerExecutionBoundaryPreviewRequest{
+	request := placementdispatch.RunnerExecutionBoundaryPreviewRequest{
 		Owner: owner, ConversationID: entry.ConversationID, RunID: entry.RunID,
 		AttemptID: entry.AttemptID, AttemptState: "accepted", Command: transport.Command,
 		Transport: transport.Transport, ExpectedPayloadSHA256: transport.ExpectedPayloadSHA256,
-		Controls: deviceplacement.RunnerExecutionBoundaryControls{EffectState: "not_started"},
+		Controls: placementdispatch.RunnerExecutionBoundaryControls{EffectState: "not_started"},
 	}
 	activation, authority := executionBoundaryGateAuthority()
 	sessionSource := &fixtureClientInstanceSessionViewSource{}
@@ -179,9 +180,9 @@ func runExecutionBoundaryGateCase(
 
 func executionBoundaryGateViews(
 	t *testing.T,
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	mode string,
-) (deviceplacement.ClientInstanceSessionViewObservation, deviceplacement.ClientInstanceResourceViewObservation) {
+) (placementclient.ClientInstanceSessionViewObservation, placementclient.ClientInstanceResourceViewObservation) {
 	t.Helper()
 	sessionInstances := gateDispatchPlanInstances("visible", false)
 	resourceInstances := gateDispatchPlanInstances("visible", true)
@@ -204,8 +205,8 @@ func executionBoundaryGateViews(
 			}
 		}
 	}
-	session, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{Owner: owner, Instances: sessionInstances},
+	session, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{Owner: owner, Instances: sessionInstances},
 	)
 	if err != nil {
 		t.Fatalf("observe execution-boundary Gate session view: %v", err)
@@ -281,8 +282,8 @@ func assertExecutionBoundaryGateProductionClosed(t *testing.T, harness *executio
 func runForgeConsoleClientInstanceRunnerExecutionBoundaryGateE2E(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
-	request deviceplacement.RunnerExecutionBoundaryPreviewRequest,
+	owner placementowner.Owner,
+	request placementdispatch.RunnerExecutionBoundaryPreviewRequest,
 	clientKinds []string,
 	expectCard bool,
 	recorder *conversationHTTPRecorder,
@@ -290,12 +291,12 @@ func runForgeConsoleClientInstanceRunnerExecutionBoundaryGateE2E(
 	t.Helper()
 	consoleRoot, flutterExecutable := executionBoundaryGateConsole(t)
 	inputJSON, err := json.Marshal(struct {
-		APIURL      string                                                `json:"api_url"`
-		AccessToken string                                                `json:"access_token"`
-		Owner       deviceplacement.Owner                                 `json:"owner"`
-		ClientKinds []string                                              `json:"client_kinds"`
-		ExpectCard  bool                                                  `json:"expect_execution_boundary_card"`
-		Request     deviceplacement.RunnerExecutionBoundaryPreviewRequest `json:"request"`
+		APIURL      string                                                  `json:"api_url"`
+		AccessToken string                                                  `json:"access_token"`
+		Owner       placementowner.Owner                                    `json:"owner"`
+		ClientKinds []string                                                `json:"client_kinds"`
+		ExpectCard  bool                                                    `json:"expect_execution_boundary_card"`
+		Request     placementdispatch.RunnerExecutionBoundaryPreviewRequest `json:"request"`
 	}{
 		APIURL: apiURL, AccessToken: token, Owner: owner,
 		ClientKinds: clientKinds, ExpectCard: expectCard, Request: request,

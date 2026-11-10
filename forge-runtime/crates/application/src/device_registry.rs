@@ -3,8 +3,8 @@
 //! Forge Core Go owns the authoritative inventory, identity binding, persistence,
 //! and scheduling leases. This facade does not create any of those effects.
 
-pub use crate::runtime_domain::DEVICE_HEARTBEAT_STALE_AFTER_MS;
-use crate::runtime_domain::{
+pub use forge_device_domain::DEVICE_HEARTBEAT_STALE_AFTER_MS;
+use forge_device_domain::{
     Device, DeviceHeartbeatError, DevicePlacementCandidate, DevicePlacementDecision,
     DevicePlacementRequest, DevicePlacementValidationError, DeviceStateError,
     MAX_DEVICE_CAPABILITY_LEASE_TTL_MS, RunnerHeartbeat, RunnerInstance, apply_device_heartbeat,

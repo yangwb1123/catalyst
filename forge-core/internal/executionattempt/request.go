@@ -83,7 +83,7 @@ type controlVersionBinding struct {
 type attemptRequestInput struct {
 	ScopeRef               core.ScopeRef              `json:"scope_ref"`
 	AttemptRef             core.EntityRef             `json:"attempt_ref"`
-	workItemRef            core.EntityRef             `json:"work_item_ref"`
+	WorkItemRef            core.EntityRef             `json:"work_item_ref"`
 	ProjectRef             core.EntityRef             `json:"project_ref"`
 	ProjectSnapshotRef     core.EntityRef             `json:"project_snapshot_ref"`
 	ControlVersions        controlVersionBinding      `json:"control_versions"`
@@ -129,7 +129,7 @@ func (value attemptRequest) ScopeRef() core.ScopeRef { return cloneScope(value.i
 
 func (value attemptRequest) AttemptRef() core.EntityRef { return value.input.AttemptRef }
 
-func (value attemptRequest) workItemRef() core.EntityRef { return value.input.workItemRef }
+func (value attemptRequest) workItemRef() core.EntityRef { return value.input.WorkItemRef }
 
 func (value attemptRequest) ProjectRef() core.EntityRef { return value.input.ProjectRef }
 
@@ -255,7 +255,7 @@ func validateScopeRelations(value attemptRequestInput) error {
 	if err := exactRef(value.AttemptRef, "attempt", scope.AttemptID, "attempt_ref"); err != nil {
 		return err
 	}
-	if err := exactRef(value.workItemRef, "work_item", scope.WorkItemID, "work_item_ref"); err != nil {
+	if err := exactRef(value.WorkItemRef, "work_item", scope.WorkItemID, "work_item_ref"); err != nil {
 		return err
 	}
 	if err := exactRef(value.ProjectRef, "project", scope.ProjectID, "project_ref"); err != nil {

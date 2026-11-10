@@ -2,13 +2,11 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementdispatchplan "forgeos/forge-core/internal/deviceplacement/dispatchplan"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // runnerDispatchPlanPreviewScope is deliberately the existing conversation
@@ -41,7 +39,7 @@ func serveRunnerDispatchPlanPreview(w http.ResponseWriter, r *http.Request) {
 		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	var request deviceplacement.RunnerDispatchPlanPreviewRequest
+	var request placementdispatchplan.RunnerDispatchPlanPreviewRequest
 	body, err := readStrictConversationJSON(w, r, &request)
 	if err != nil {
 		writeConversationRequestError(w, r, err)
@@ -51,13 +49,13 @@ func serveRunnerDispatchPlanPreview(w http.ResponseWriter, r *http.Request) {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner dispatch-plan preview request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
 	}
-	if !sameRunnerDispatchOwner(request.Placement.Owner, owner) ||
-		!sameRunnerDispatchOwner(request.Intent.Owner, owner) {
+	if !owner.matchesPlacement(request.Placement.Owner) ||
+		!owner.matchesPlacement(request.Intent.Owner) {
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "Runner dispatch-plan preview owner must match the authenticated principal")
 		return
 	}
@@ -69,10 +67,10 @@ func serveRunnerDispatchPlanPreview(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeRunnerDispatchPlanPreviewObservation(
-	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerDispatchPlanPreviewRequest,
-	owner model.Owner, conversationID, runID string,
+	w http.ResponseWriter, r *http.Request, request placementdispatchplan.RunnerDispatchPlanPreviewRequest,
+	owner sessionOwner, conversationID, runID string,
 ) {
-	observation, err := deviceplacement.ObserveRunnerDispatchPlanPreview(request)
+	observation, err := placementdispatchplan.ObserveRunnerDispatchPlanPreview(request)
 	if err != nil {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner dispatch-plan preview request is invalid")
 		return
@@ -90,20 +88,16 @@ func writeRunnerDispatchPlanPreviewObservation(
 }
 
 func validRunnerDispatchPlanPreviewObservation(
-	value deviceplacement.RunnerDispatchPlanPreviewObservation,
-	owner model.Owner,
+	value placementdispatchplan.RunnerDispatchPlanPreviewObservation,
+	owner sessionOwner,
 	conversationID string,
 	runID string,
 ) bool {
 	return value.Validate() == nil &&
-		sameRunnerDispatchOwner(value.Owner, owner) &&
+		owner.matchesPlacement(value.Owner) &&
 		value.ConversationID == conversationID && value.RunID == runID &&
 		value.SelectedTargetID == nil && value.PreviewOnly &&
-		value.Authority == (deviceplacement.RunnerDispatchPlanPreviewAuthority{})
-}
-
-func sameRunnerDispatchOwner(value deviceplacement.Owner, owner model.Owner) bool {
-	return value.Issuer == owner.Issuer && value.Subject == owner.Subject && value.TenantID == owner.TenantID
+		value.Authority == (placementdispatchplan.RunnerDispatchPlanPreviewAuthority{})
 }
 
 func runnerDispatchPlanPreviewPathIDs(path string) (string, string, bool) {

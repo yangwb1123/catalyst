@@ -1,0 +1,61 @@
+[
+  {
+    "title": "Prevent special-file inputs from hanging validation",
+    "problem": "read_bounded_file limits bytes but uses blocking Path.open without checking file type. A FIFO without a writer reproduced an indefinite wait. Proposed: nonblocking descriptor-based opening and regular-file validation.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/transition_receipt_contract/canonical.py:154",
+      "harness/transition_receipt_contract/contract.py:load_golden",
+      "harness/transition_receipt_contract_check.py:_run",
+      "harness/platform_core_contract/file_read_tests.py:PlatformCoreFileReadTests"
+    ],
+    "acceptance": [
+      "FIFO inputs without writers fail promptly with ContractError rather than blocking.",
+      "Directories, devices, and regular-file-to-FIFO replacement races are rejected before payload reads.",
+      "Existing golden and instance CLI tests continue to pass with unchanged hashes."
+    ]
+  },
+  {
+    "title": "Enforce structural budgets before JSON materialization",
+    "problem": "decode_canonical calls json.loads before enforcing depth, object-field, and array-item limits. A roughly 3 MB nested million-object array produced an uncaught MemoryError under a 64 MiB address-space limit. Proposed: bounded pre-decoding structural checks and controlled resource-error handling.",
+    "value": 8,
+    "risk_reduction": 6,
+    "effort": 4,
+    "confidence": 10,
+    "evidence": [
+      "harness/transition_receipt_contract/canonical.py:136",
+      "harness/transition_receipt_contract/canonical.py:66",
+      "harness/transition_receipt_contract/canonical.py:80",
+      "forge-core/internal/transitionreceiptcontract/json_decode.go:decodeArray",
+      "harness/test_transition_receipt_contract_check.py:test_programmatic_byte_ceiling_precedes_encoding"
+    ],
+    "acceptance": [
+      "Within-byte-budget inputs exceeding depth 16, 64 object fields, or 256 array elements are rejected before full collection materialization.",
+      "On Linux, the nested million-object input returns ContractError under a 64 MiB address-space limit without MemoryError or traceback.",
+      "Existing canonical rejection tests and all five frozen golden hashes remain unchanged."
+    ]
+  },
+  {
+    "title": "Normalize dependency errors at public compatibility boundaries",
+    "problem": "Malformed Grant and Approval inputs escape as dependency-specific ContractError classes, which are not instances of the package's exported ContractError; both cases were reproduced. Proposed: translate those validation failures into the module's error type, matching Rust's existing boundary handling.",
+    "value": 6,
+    "risk_reduction": 4,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/transition_receipt_contract/__init__.py",
+      "harness/transition_receipt_contract/compatibility.py:16",
+      "harness/transition_receipt_contract/compatibility.py:69",
+      "forge-runtime/crates/domain/src/transition_receipt_contract/compatibility.rs:project_approval_refs",
+      "harness/test_transition_receipt_cross_contract.py"
+    ],
+    "acceptance": [
+      "Malformed inputs to both projection helpers and both compatibility evaluators raise transition_receipt_contract.ContractError.",
+      "Translated exceptions preserve the original dependency exception as their cause.",
+      "Valid compatibility outputs, mismatch reason codes, and authority-neutral result strings remain unchanged."
+    ]
+  }
+]

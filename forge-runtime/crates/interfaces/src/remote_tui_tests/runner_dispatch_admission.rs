@@ -23,7 +23,7 @@ fn request() -> Value {
 }
 
 fn response(request: &Value) -> Value {
-    let command: forge_runtime_domain::execution::runner_command::RunnerCommand =
+    let command: forge_runner_domain::runner_command::RunnerCommand =
         serde_json::from_value(request["command"].clone()).unwrap();
     json!({
         "schema_version":"forge.runner-dispatch-admission/v1",

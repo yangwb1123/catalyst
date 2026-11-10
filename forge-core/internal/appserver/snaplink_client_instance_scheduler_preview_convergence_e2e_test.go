@@ -13,6 +13,15 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
+	"forgeos/forge-core/internal/runtimebridge/model"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,15 +30,10 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 type schedulerConvergenceFixture struct {
-	owner                                      deviceplacement.Owner
+	owner                                      placementowner.Owner
 	sessionSource                              *fixtureClientInstanceSessionViewSource
 	resourceSource                             *fixtureClientInstanceResourceViewSource
 	inventorySource, projectionInventorySource *fixtureDeviceInventoryReadV2Source
@@ -46,7 +50,7 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerPreviewConvergenceE2EWhenCo
 
 	issuer, ssoClient, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	fixture := newSchedulerConvergenceFixture(t, owner)
@@ -65,7 +69,7 @@ func TestSnaplinkAuthenticatedClientInstanceSchedulerPreviewConvergenceE2EWhenCo
 	assertSchedulerConvergenceProductionClosed(t, authenticator, token, requestBody)
 }
 
-func newSchedulerConvergenceFixture(t *testing.T, owner deviceplacement.Owner) *schedulerConvergenceFixture {
+func newSchedulerConvergenceFixture(t *testing.T, owner placementowner.Owner) *schedulerConvergenceFixture {
 	t.Helper()
 	sessionSource, resourceSource := newPairedConvergenceSources(t, owner)
 
@@ -77,11 +81,11 @@ func newSchedulerConvergenceFixture(t *testing.T, owner deviceplacement.Owner) *
 	inventory.Devices[0].Device.SnapshotObservedAtMS = 250_000
 	inventory.Devices[0].Device.LeaseExpiresAtMS = 600_000
 	inventorySource := &fixtureDeviceInventoryReadV2Source{value: inventory}
-	policySource := &fixtureSchedulerSelectionPolicySource{value: deviceplacement.PlacementPolicyRegistry{
-		SchemaVersion:  deviceplacement.PlacementPolicyRegistrySchemaVersion,
-		EvaluationMode: deviceplacement.PlacementPolicyRegistryEvaluationMode,
+	policySource := &fixtureSchedulerSelectionPolicySource{value: placementpolicy.PlacementPolicyRegistry{
+		SchemaVersion:  placementpolicy.PlacementPolicyRegistrySchemaVersion,
+		EvaluationMode: placementpolicy.PlacementPolicyRegistryEvaluationMode,
 		Owner:          owner,
-		Policies: []deviceplacement.PlacementPolicy{{
+		Policies: []placementpolicy.PlacementPolicy{{
 			DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1,
 			HeartbeatSequence: 1, DataResidencyZones: []string{"us-west"},
 			TrustZone: "untrusted", SandboxLevels: []string{"process"},
@@ -118,7 +122,7 @@ func schedulerConvergenceBackend() *fakeConversationBackend {
 	}
 }
 
-func schedulerConvergenceProjectionInventory(owner deviceplacement.Owner) *fixtureDeviceInventoryReadV2Source {
+func schedulerConvergenceProjectionInventory(owner placementowner.Owner) *fixtureDeviceInventoryReadV2Source {
 	// The Runtime CLI's explicit --instance path performs a second strict
 	// inventory/resource convergence read before its planning-only POST. Keep
 	// that display image aligned with resourceView while the scheduler route
@@ -127,7 +131,7 @@ func schedulerConvergenceProjectionInventory(owner deviceplacement.Owner) *fixtu
 	projectionInventory.Devices[0].Device.ReservationState = "none"
 	projectionInventory.Devices[0].Device.SnapshotObservedAtMS = 100_000
 	projectionInventory.Devices[0].Device.LeaseExpiresAtMS = 200_000
-	projectionInventory.Devices[0].Device.GPUs = []deviceplacement.GPUDeclarationV2{}
+	projectionInventory.Devices[0].Device.GPUs = []placementinventory.GPUDeclarationV2{}
 	return &fixtureDeviceInventoryReadV2Source{value: projectionInventory}
 }
 
@@ -187,7 +191,7 @@ func schedulerConvergenceRequestBody(t *testing.T) []byte {
 	return requestBody
 }
 
-func (fixture *schedulerConvergenceFixture) readPreview(t *testing.T, token string, requestBody []byte) deviceplacement.SchedulerSelectionPreviewObservation {
+func (fixture *schedulerConvergenceFixture) readPreview(t *testing.T, token string, requestBody []byte) placementinventorypolicy.SchedulerSelectionPreviewObservation {
 	t.Helper()
 	server := fixture.server
 	previewResponse := snaplinkConversationRequest(t, server.Client(), server.URL, token,
@@ -195,7 +199,7 @@ func (fixture *schedulerConvergenceFixture) readPreview(t *testing.T, token stri
 	if previewResponse.StatusCode != http.StatusOK {
 		t.Fatalf("paired scheduler preview status=%d body=%q", previewResponse.StatusCode, readConversationClientBody(t, previewResponse))
 	}
-	var preview deviceplacement.SchedulerSelectionPreviewObservation
+	var preview placementinventorypolicy.SchedulerSelectionPreviewObservation
 	previewBody := readConversationClientBody(t, previewResponse)
 	if err := json.Unmarshal([]byte(previewBody), &preview); err != nil {
 		t.Fatalf("decode paired scheduler preview: %v body=%q", err, previewBody)
@@ -206,16 +210,16 @@ func (fixture *schedulerConvergenceFixture) readPreview(t *testing.T, token stri
 	return preview
 }
 
-func (fixture *schedulerConvergenceFixture) assertConvergence(t *testing.T, gotSession deviceplacement.ClientInstanceSessionViewObservation, gotResource deviceplacement.ClientInstanceResourceViewObservation, preview deviceplacement.SchedulerSelectionPreviewObservation) {
+func (fixture *schedulerConvergenceFixture) assertConvergence(t *testing.T, gotSession placementclient.ClientInstanceSessionViewObservation, gotResource placementclient.ClientInstanceResourceViewObservation, preview placementinventorypolicy.SchedulerSelectionPreviewObservation) {
 	t.Helper()
 	owner, sessionSource, resourceSource := fixture.owner, fixture.sessionSource, fixture.resourceSource
 	inventorySource, projectionInventorySource, policySource, backend := fixture.inventorySource, fixture.projectionInventorySource, fixture.policySource, fixture.backend
 	if gotSession.Owner != owner || gotResource.Owner != owner ||
 		sessionSource.calls != 1 || resourceSource.calls != 1 || inventorySource.calls != 1 || projectionInventorySource.calls != 0 || policySource.calls != 1 ||
-		sessionSource.owner != (model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
-		resourceSource.owner != (model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
-		inventorySource.owner != (model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
-		policySource.owner != (model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
+		sessionSource.owner != (sessionOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
+		resourceSource.owner != (sessionOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
+		inventorySource.owner != (sessionOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
+		policySource.owner != (sessionOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
 		backend.runOwner != (model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
 		len(gotSession.Instances) != 5 || len(gotResource.Instances) != 5 ||
 		string(marshalConvergenceJSON(t, gotSession.Instances)) != string(marshalConvergenceJSON(t, gotResource.Instances)) {
@@ -229,7 +233,7 @@ func (fixture *schedulerConvergenceFixture) assertConvergence(t *testing.T, gotS
 	if !preview.SelectionAvailable || preview.SelectedDeviceID == nil || *preview.SelectedDeviceID != gotResource.Devices[0].DeviceID ||
 		preview.SelectedInstanceID == nil || *preview.SelectedInstanceID != gotResource.Devices[0].RunnerInstanceID ||
 		preview.SelectionReason != "first_sorted_eligible_candidate" ||
-		preview.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) || !preview.PreviewOnly {
+		preview.Authority != (placementinventorypolicy.SchedulerSelectionPreviewAuthority{}) || !preview.PreviewOnly {
 		t.Fatalf("paired scheduler preview=%#v", preview)
 	}
 
@@ -279,7 +283,7 @@ func (fixture *schedulerConvergenceFixture) assertRuntimeCLI(t *testing.T, execu
 		t.Fatalf("authenticated client-instance scheduler preview Runtime CLI failed: stderr=%q stdout=%q err=%v",
 			visibleStderr, visibleOutput, visibleErr)
 	}
-	var cliPreview deviceplacement.SchedulerSelectionPreviewObservation
+	var cliPreview placementinventorypolicy.SchedulerSelectionPreviewObservation
 	if err := json.Unmarshal([]byte(visibleOutput), &cliPreview); err != nil {
 		t.Fatalf("decode client-instance scheduler preview Runtime CLI: %v stdout=%q", err, visibleOutput)
 	}
@@ -288,7 +292,7 @@ func (fixture *schedulerConvergenceFixture) assertRuntimeCLI(t *testing.T, execu
 		cliPreview.AttemptID != "attempt-a" || !cliPreview.SelectionAvailable ||
 		cliPreview.SelectedDeviceID == nil || *cliPreview.SelectedDeviceID != "device-a" ||
 		cliPreview.SelectedInstanceID == nil || *cliPreview.SelectedInstanceID != "runner-a" ||
-		!cliPreview.PreviewOnly || cliPreview.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
+		!cliPreview.PreviewOnly || cliPreview.Authority != (placementinventorypolicy.SchedulerSelectionPreviewAuthority{}) {
 		t.Fatalf("client-instance scheduler preview Runtime CLI=%#v err=%v", cliPreview, err)
 	}
 	assertSchedulerPreviewCLIRequestOrder(t, (*requestOrder)[visibleStart:], true)

@@ -4,20 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 type fixtureDeviceInventoryReadSource struct {
-	value deviceplacement.SessionDeviceObservationInventory
+	value placementsession.SessionDeviceObservationInventory
 	err   error
 	calls int
-	owner model.Owner
+	owner sessionOwner
 }
 
 func TestDeviceInventoryReadCandidateDefaultsClosedWithoutExplicitConfig(t *testing.T) {
@@ -46,10 +46,10 @@ func TestDeviceInventoryReadCandidateDefaultsClosedWithoutExplicitConfig(t *test
 	}
 }
 
-func (source *fixtureDeviceInventoryReadSource) ReadOwnedDeviceInventory(
+func (source *fixtureDeviceInventoryReadSource) readOwnedDeviceInventory(
 	_ context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventory, error) {
+	owner sessionOwner,
+) (placementsession.SessionDeviceObservationInventory, error) {
 	source.calls++
 	source.owner = owner
 	return source.value, source.err
@@ -57,9 +57,9 @@ func (source *fixtureDeviceInventoryReadSource) ReadOwnedDeviceInventory(
 
 func TestDeviceInventoryReadCandidateUsesVerifiedOwnerAndFixtureSource(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := model.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := sessionOwner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	source := &fixtureDeviceInventoryReadSource{
-		value: fixtureDeviceInventoryReadValue(deviceplacement.Owner{
+		value: fixtureDeviceInventoryReadValue(placementowner.Owner{
 			Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 		}),
 	}
@@ -71,11 +71,11 @@ func TestDeviceInventoryReadCandidateUsesVerifiedOwnerAndFixtureSource(t *testin
 	if response.Code != http.StatusOK {
 		t.Fatalf("candidate status=%d body=%q", response.Code, response.Body.String())
 	}
-	var got deviceplacement.SessionDeviceObservationInventory
+	var got placementsession.SessionDeviceObservationInventory
 	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode candidate response: %v body=%q", err, response.Body.String())
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventory(got); err != nil {
+	if err := placementsession.ValidateSessionDeviceObservationInventory(got); err != nil {
 		t.Fatalf("candidate response validation: %v", err)
 	}
 	if source.calls != 1 || source.owner != owner || got.Owner.Subject != owner.Subject ||
@@ -90,7 +90,7 @@ func TestDeviceInventoryReadCandidateUsesVerifiedOwnerAndFixtureSource(t *testin
 func TestDeviceInventoryReadCandidateRejectsForeignSourceOwner(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	source := &fixtureDeviceInventoryReadSource{
-		value: fixtureDeviceInventoryReadValue(deviceplacement.Owner{
+		value: fixtureDeviceInventoryReadValue(placementowner.Owner{
 			Issuer: identity.issuer, Subject: "account-foreign", TenantID: "tenant-slate",
 		}),
 	}
@@ -109,7 +109,7 @@ func TestDeviceInventoryReadCandidateRejectsForeignSourceOwner(t *testing.T) {
 
 func TestDeviceInventoryReadCandidateRejectsUnsafeSourceNumbers(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	value := fixtureDeviceInventoryReadValue(owner)
 	value.Devices[0].Device.LeaseExpiresAtMS = deviceplacement.MaxSafeIntegerMS + 1
 	source := &fixtureDeviceInventoryReadSource{value: value}
@@ -125,7 +125,7 @@ func TestDeviceInventoryReadCandidateRejectsUnsafeSourceNumbers(t *testing.T) {
 
 func TestDeviceInventoryReadCandidateRejectsQueryBodyAndScope(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	source := &fixtureDeviceInventoryReadSource{value: fixtureDeviceInventoryReadValue(deviceplacement.Owner{
+	source := &fixtureDeviceInventoryReadSource{value: fixtureDeviceInventoryReadValue(placementowner.Owner{
 		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 	})}
 	handler := authenticator.Handler(newDeviceInventoryReadCandidateRoutes(&deviceInventoryReadCandidateConfig{
@@ -172,16 +172,16 @@ func TestDeviceInventoryReadCandidateResponseBudgetFailsClosed(t *testing.T) {
 	}
 }
 
-func fixtureDeviceInventoryReadValue(owner deviceplacement.Owner) deviceplacement.SessionDeviceObservationInventory {
-	return deviceplacement.SessionDeviceObservationInventory{
+func fixtureDeviceInventoryReadValue(owner placementowner.Owner) placementsession.SessionDeviceObservationInventory {
+	return placementsession.SessionDeviceObservationInventory{
 		SchemaVersion:              "forge.device-inventory-observation/v1",
 		EvaluationMode:             deviceplacement.EvaluationMode,
 		EvaluatedAtMS:              200000,
 		Owner:                      owner,
 		OwnerDeclarationUnverified: true,
 		InventoryUnverified:        true,
-		Notice:                     deviceplacement.SessionDeviceObservationInventoryNotice,
-		Devices: []deviceplacement.SessionPlacementCandidate{{
+		Notice:                     placementsession.SessionDeviceObservationInventoryNotice,
+		Devices: []placementsession.SessionPlacementCandidate{{
 			InstanceID: "runner-a",
 			Device: deviceplacement.Device{
 				DeviceID: "device-a", Owner: owner, ApprovalState: "approved", CordonState: "clear", Liveness: "online",
@@ -202,9 +202,9 @@ func fixtureDeviceInventoryReadValue(owner deviceplacement.Owner) deviceplacemen
 // by focused route tests with a second distinct Runner/device pair. Both rows
 // intentionally carry the same owner declaration so the authenticated E2E
 // proves owner binding across a bounded multi-Runner page.
-func fixtureDeviceInventoryReadValueMultiple(owner deviceplacement.Owner) deviceplacement.SessionDeviceObservationInventory {
+func fixtureDeviceInventoryReadValueMultiple(owner placementowner.Owner) placementsession.SessionDeviceObservationInventory {
 	value := fixtureDeviceInventoryReadValue(owner)
-	value.Devices = append(value.Devices, deviceplacement.SessionPlacementCandidate{
+	value.Devices = append(value.Devices, placementsession.SessionPlacementCandidate{
 		InstanceID: "runner-b",
 		Device: deviceplacement.Device{
 			DeviceID: "device-b", Owner: owner, ApprovalState: "approved", CordonState: "clear", Liveness: "online",

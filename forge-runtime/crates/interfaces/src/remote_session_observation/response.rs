@@ -34,7 +34,7 @@ pub(in super::super) fn validate_response(
             "Forge API returned an invalid session device observation shape".into(),
         ));
     }
-    crate::device_resource_summary_command::session_observation::validate_value(value)
+    crate::device::device_resource_summary_command::session_observation::validate_value(value)
         .map_err(|error| RemoteError(error.to_string()))?;
 
     let request_object = validate_binding(response, request)?;

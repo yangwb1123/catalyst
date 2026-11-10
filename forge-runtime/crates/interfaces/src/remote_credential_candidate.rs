@@ -16,12 +16,12 @@ const MAX_INPUT_BYTES: usize = 2 * 1024 * 1024;
 
 pub(super) fn read_request(input: &str) -> Result<Value, RemoteError> {
     let bytes = read_bounded_input(input)?;
-    crate::device_json_unique::reject_duplicate_keys(&bytes).map_err(|_| {
+    crate::device::device_json_unique::reject_duplicate_keys(&bytes).map_err(|_| {
         RemoteError("remote credential-candidate input contains duplicate JSON keys".into())
     })?;
     let value: Value = serde_json::from_slice(&bytes)
         .map_err(|_| RemoteError("remote credential-candidate input is invalid JSON".into()))?;
-    crate::device_credential_candidate_command::validate_remote_request(&value)
+    crate::device::device_credential_candidate_command::validate_remote_request(&value)
         .map_err(|error| RemoteError(error.to_string()))?;
     Ok(value)
 }
@@ -37,21 +37,20 @@ pub(super) fn read_tui_request(input: &str) -> Result<Value, RemoteError> {
 }
 
 pub(super) fn validate_response(value: &Value, request: &Value) -> Result<(), RemoteError> {
-    crate::device_credential_candidate_command::validate_remote_response(value, request)
+    crate::device::device_credential_candidate_command::validate_remote_response(value, request)
         .map(|_| ())
         .map_err(|error| RemoteError(error.to_string()))
 }
 
 pub(super) fn render_human(value: &Value, writer: &mut impl Write) -> Result<(), RemoteError> {
-    let output = crate::device_credential_candidate_command::decode_remote_response(value)
+    let output = crate::device::device_credential_candidate_command::decode_remote_response(value)
         .map_err(|error| RemoteError(error.to_string()))?;
-    crate::device_credential_candidate_command::write_remote_output(&output, writer).map_err(
-        |error| {
+    crate::device::device_credential_candidate_command::write_remote_output(&output, writer)
+        .map_err(|error| {
             RemoteError(format!(
                 "credential-candidate response could not be rendered: {error}"
             ))
-        },
-    )
+        })
 }
 
 fn read_bounded_input(input: &str) -> Result<Vec<u8>, RemoteError> {

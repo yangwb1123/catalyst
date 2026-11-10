@@ -23,7 +23,7 @@ Web/App/Mobile Gate perform one strict POST and clear owner state after an
 authorization failure. The default Console Gate remains request-free.
 
 The Core value contract and route tests are in
-`forge-core/internal/deviceplacement/runner_dispatch_admission.go` and
+`forge-core/internal/deviceplacement/dispatch/runner_dispatch_admission.go` and
 `forge-core/internal/appserver/runner_dispatch_admission_routes_test.go`.
 The canonical receiver image is
 `docs/contracts/fixtures/forge-runner-dispatch-admission-v1.json`.

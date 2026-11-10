@@ -1,0 +1,63 @@
+[
+  {
+    "title": "Make materialized-view verification byte- and type-exact",
+    "problem": "Verified: a valid proposed_at_unix_ms=1 can be replaced with true in the derived view; after resealing state/result, Python accepts it even though view_sha256 no longer matches the view. Python dictionary equality conflates booleans and integers; Go uses canonical-byte equality. This breaks structural integrity and cross-language parity, not authentication.",
+    "value": 9,
+    "risk_reduction": 8,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/authenticated_adr_lifecycle_contract/ledger.py:332",
+      "harness/authenticated_adr_lifecycle_contract/ledger.py:359",
+      "forge-core/internal/authenticatedadrlifecyclecontract/view.go:40",
+      "forge-core/internal/authenticatedadrlifecyclecontract/shape.go:189",
+      "docs/contracts/authenticated-architecture-decision-lifecycle-v1.schema.json:284"
+    ],
+    "acceptance": [
+      "Deterministic regressions reject 0/false and 1/true substitutions in view timestamps through both Python validation entry points.",
+      "Canonical-byte comparison rejects a view differing from its reconstructed ledger projection, including after outer state resealing.",
+      "Existing golden bytes remain unchanged; Python/Go suites and source-only governance checks pass with intentionally refreshed implementation pins."
+    ]
+  },
+  {
+    "title": "Remove redundant ledger cloning and prefix serialization",
+    "problem": "Verified: each prefix reconstruction deep-copies the complete final ledger, discards its copied entries, copies the prefix again, and serializes it repeatedly for hashing. Go mirrors this pattern. With 256 entries and a 64 MiB ledger ceiling, validation work grows substantially beyond input size. Proposed: reuse immutable canonical entry encodings and stream required prefix hashes; worst-case latency and memory benefits are not yet measured.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 5,
+    "confidence": 9,
+    "evidence": [
+      "harness/authenticated_adr_lifecycle_contract/ledger.py:55",
+      "harness/authenticated_adr_lifecycle_contract/ledger.py:292",
+      "harness/authenticated_adr_approval_contract/canonical.py:148",
+      "harness/authenticated_adr_lifecycle_contract/constants.py:48",
+      "forge-core/internal/authenticatedadrlifecyclecontract/ledger_validate.go:103",
+      "forge-core/internal/authenticatedadrlifecyclecontract/digest.go:9"
+    ],
+    "acceptance": [
+      "Deterministic 32-, 128-, and 256-entry benchmarks report elapsed time and allocations or peak memory, demonstrating improvement over the existing implementation.",
+      "Instrumentation confirms prefix construction no longer recursively clones the complete template ledger.",
+      "Every prefix digest and final ledger/view/state digest matches the existing reference algorithm; stale-CAS rejection and input immutability remain unchanged."
+    ]
+  },
+  {
+    "title": "Keep malformed-input failures within the ContractError interface",
+    "problem": "Verified: array-valued delivery_disposition or decision status raises an unhandled TypeError during set membership. The CLI exits unsuccessfully but prints a traceback instead of its controlled error diagnostic. Proposed: use type-aware enum validation rather than broad exception suppression.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/authenticated_adr_lifecycle_contract/documents.py:293",
+      "harness/authenticated_adr_lifecycle_contract/ledger.py:366",
+      "harness/authenticated_adr_lifecycle_contract_check.py:35",
+      "harness/authenticated_adr_approval_contract/shape.py:25",
+      "harness/test_authenticated_adr_lifecycle_contract.py:427"
+    ],
+    "acceptance": [
+      "Table-driven cases for null, boolean, integer, array, and object enum values consistently raise ContractError through validate_document and decode_document.",
+      "CLI malformed-input cases exit 1, emit no success marker, and provide a field-specific diagnostic without a traceback.",
+      "python3 -S -B -m unittest harness.test_authenticated_adr_lifecycle_contract passes, retaining only the documented optional jsonschema skip."
+    ]
+  }
+]

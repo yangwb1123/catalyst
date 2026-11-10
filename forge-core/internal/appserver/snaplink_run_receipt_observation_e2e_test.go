@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
 	"net/http"
 	"os"
 	"os/exec"
@@ -11,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func runObservationTUI(t *testing.T, executable, apiURL, accessToken, conversationID, runID, sessionObservationInput string) {
@@ -135,7 +136,7 @@ func runSessionRunnerReceiptTUI(
 func runSessionRunnerReceiptPreviewE2E(
 	t *testing.T,
 	executable, apiURL, accessToken, conversationID, promptID, runID string,
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	commandID, commandSHA256 string,
 	observationJSON []byte,
 	recorder *conversationHTTPRecorder,
@@ -153,14 +154,14 @@ func runSessionRunnerReceiptPreviewE2E(
 	if err != nil {
 		t.Fatalf("authenticated CLI session Runner receipt preview failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var observation deviceplacement.SessionRunnerReceiptObservation
+	var observation placementreceipts.SessionRunnerReceiptObservation
 	if err := json.Unmarshal([]byte(output), &observation); err != nil {
 		t.Fatalf("decode authenticated CLI session Runner receipt observation: %v stdout=%q", err, output)
 	}
 	if err := observation.Validate(); err != nil || observation.Owner != owner ||
 		observation.ConversationID != conversationID || observation.PromptID != promptID ||
 		observation.RunID != runID || observation.SelectedTargetID != nil ||
-		observation.Authority != (deviceplacement.SessionRunnerReceiptAuthority{}) ||
+		observation.Authority != (placementreceipts.SessionRunnerReceiptAuthority{}) ||
 		observation.ReceiptObservation.CommandID != commandID ||
 		observation.ReceiptObservation.CommandSHA256 != commandSHA256 ||
 		observation.ReceiptObservation.DispositionKind != expectedDisposition ||
@@ -218,19 +219,19 @@ func assertNoDeviceOrDispatchRequests(t *testing.T, requests []recordedConversat
 }
 
 func observeRunnerTerminalReceiptFixture(
-	t *testing.T, command deviceplacement.RunnerTerminalCommand, proof deviceplacement.RunnerTerminalLeaseProof,
-	commandSHA256 string, disposition deviceplacement.RunnerTerminalDisposition,
-) deviceplacement.RunnerTerminalReceiptObservation {
+	t *testing.T, command placementrunner.RunnerTerminalCommand, proof placementrunner.RunnerTerminalLeaseProof,
+	commandSHA256 string, disposition placementrunner.RunnerTerminalDisposition,
+) placementrunner.RunnerTerminalReceiptObservation {
 	t.Helper()
-	receiptObservation, err := deviceplacement.ObserveRunnerTerminalReceipt(
-		deviceplacement.RunnerTerminalReceiptRequest{
-			Grant: deviceplacement.RunnerTerminalLeaseGrant{
+	receiptObservation, err := placementrunner.ObserveRunnerTerminalReceipt(
+		placementrunner.RunnerTerminalReceiptRequest{
+			Grant: placementrunner.RunnerTerminalLeaseGrant{
 				V: 1, AttemptID: proof.AttemptID, TargetID: proof.TargetID,
 				Epoch: proof.Epoch, FencingToken: proof.FencingToken,
 				IssuedAtMS: 100, ExpiresAtMS: 2000,
 			},
 			Command: command,
-			Receipt: deviceplacement.RunnerTerminalReceipt{
+			Receipt: placementrunner.RunnerTerminalReceipt{
 				V: 1, CommandID: command.CommandID, CommandSHA256: commandSHA256,
 				Proof:        proof,
 				Disposition:  disposition,
@@ -245,7 +246,7 @@ func observeRunnerTerminalReceiptFixture(
 		receiptObservation.ManualReviewRequired != uncertain ||
 		receiptObservation.AutomaticRetry ||
 		receiptObservation.FollowUp != map[bool]string{true: "reconciliation_manual", false: "none"}[uncertain] ||
-		receiptObservation.Authority != (deviceplacement.RunnerTerminalReceiptAuthority{}) {
+		receiptObservation.Authority != (placementrunner.RunnerTerminalReceiptAuthority{}) {
 		t.Fatalf("Runner terminal receipt observation=%#v err=%v", receiptObservation, err)
 	}
 	return receiptObservation
@@ -253,18 +254,18 @@ func observeRunnerTerminalReceiptFixture(
 
 func marshalSessionRunnerReceiptObservation(
 	t *testing.T,
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	conversationID, promptID, runID string,
-	intent deviceplacement.RunnerExecutionIntentObservation,
-	command deviceplacement.RunnerTerminalCommand,
-	proof deviceplacement.RunnerTerminalLeaseProof,
+	intent placementrunner.RunnerExecutionIntentObservation,
+	command placementrunner.RunnerTerminalCommand,
+	proof placementrunner.RunnerTerminalLeaseProof,
 	commandSHA256 string,
-	disposition deviceplacement.RunnerTerminalDisposition,
+	disposition placementrunner.RunnerTerminalDisposition,
 ) ([]byte, error) {
 	t.Helper()
 	receiptObservation := observeRunnerTerminalReceiptFixture(t, command, proof, commandSHA256, disposition)
-	sessionObservation, err := deviceplacement.ObserveSessionRunnerReceipt(
-		deviceplacement.SessionRunnerReceiptObservationRequest{
+	sessionObservation, err := placementreceipts.ObserveSessionRunnerReceipt(
+		placementreceipts.SessionRunnerReceiptObservationRequest{
 			Owner: owner, ConversationID: conversationID, PromptID: promptID,
 			RunID: runID, Intent: intent, Receipt: receiptObservation,
 		},
@@ -272,7 +273,7 @@ func marshalSessionRunnerReceiptObservation(
 	if err != nil || !sessionObservation.PromptRunBindingValid ||
 		!sessionObservation.ReceiptBindingValid || !sessionObservation.PreviewOnly ||
 		sessionObservation.SelectedTargetID != nil ||
-		sessionObservation.Authority != (deviceplacement.SessionRunnerReceiptAuthority{}) {
+		sessionObservation.Authority != (placementreceipts.SessionRunnerReceiptAuthority{}) {
 		t.Fatalf("session Runner receipt observation=%#v err=%v", sessionObservation, err)
 	}
 	return json.Marshal(sessionObservation)

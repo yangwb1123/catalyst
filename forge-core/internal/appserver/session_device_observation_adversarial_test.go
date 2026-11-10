@@ -2,11 +2,11 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
 	"net/http"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSessionDeviceObservationPreviewRejectsDuplicateAndUnsafeDeclarations(t *testing.T) {
@@ -119,18 +119,18 @@ func TestSessionDeviceObservationPreviewAcceptsZeroCapacityUnknownState(t *testi
 	if response.Code != http.StatusOK {
 		t.Fatalf("zero-capacity observation status=%d body=%q", response.Code, response.Body.String())
 	}
-	var observation deviceplacement.SessionDeviceObservation
+	var observation placementsession.SessionDeviceObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatalf("decode zero-capacity observation: %v", err)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservation(observation); err != nil {
+	if err := placementsession.ValidateSessionDeviceObservation(observation); err != nil {
 		t.Fatalf("validate zero-capacity observation: %v", err)
 	}
 	if observation.ResourceSummary.DeviceCount != 9 || observation.ResourceSummary.RunnerInstanceCount != 9 ||
 		observation.ResourceSummary.AvailableCPUCores != 0 || observation.ResourceSummary.AvailableMemoryBytes != 0 ||
 		observation.ResourceSummary.AvailableStorageBytes != 0 || observation.ResourceSummary.AvailableGPUCount != 0 ||
 		observation.ResourceSummary.AvailableGPUMemoryBytes != 0 || observation.ResourceSummary.EligibleDeviceCount != 0 ||
-		observation.ResourceSummary.EligibleInstanceCount != 0 || observation.Authority != (deviceplacement.SessionPlacementAuthority{}) {
+		observation.ResourceSummary.EligibleInstanceCount != 0 || observation.Authority != (placementsession.SessionPlacementAuthority{}) {
 		t.Fatalf("unexpected zero-capacity observation: %#v", observation)
 	}
 }

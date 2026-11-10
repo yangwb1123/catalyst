@@ -5,7 +5,15 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
 	"forgeos/forge-core/internal/executionleaseregistry"
+	"forgeos/forge-core/internal/runtimebridge"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"io"
 	"net/http"
 	"os"
@@ -14,13 +22,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // TestRunAcceptedExecuteRunnerExecutionBoundaryAcrossClients crosses the
@@ -46,10 +47,10 @@ func TestRunAcceptedExecuteRunnerExecutionBoundaryAcrossClients(t *testing.T) {
 	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
 	conversationID, runID := seedRunnerExecutionBoundaryRun(t, root, runtimeStateDir, runtimeExecutable, owner)
 	clientInstancePath := filepath.Join(t.TempDir(), "client-instance-session-view.json")
-	writeClientInstanceSessionViewSourceFileAtPath(t, clientInstancePath, owner, []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-app-001", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-mobile-001", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "active"},
+	writeClientInstanceSessionViewSourceFileAtPath(t, clientInstancePath, owner, []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-app-001", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-mobile-001", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "active"},
 	})
 	registryPath, leasePath, entry := claimRunnerExecutionBoundaryLease(t, owner, conversationID, runID)
 	config := runnerExecutionBoundaryServerConfig(t, issuer, ssoClient, stateDir, runtimeStateDir, runtimeExecutable, registryPath, clientInstancePath, leasePath)
@@ -145,9 +146,9 @@ func seedRunnerExecutionBoundaryRun(t *testing.T, root, runtimeStateDir, runtime
 func claimRunnerExecutionBoundaryLease(t *testing.T, owner deviceidentity.Owner, conversationID, runID string) (string, string, executionleaseregistry.RegistryEntry) {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	leaseAdapter, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
+	leaseAdapter, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
 		leasePath, owner, func() (string, error) { return "token-execution-boundary-a", nil },
 	)
 	if err != nil {
@@ -222,14 +223,14 @@ func startRunnerExecutionBoundaryServer(t *testing.T, config Config) Ready {
 	return ready
 }
 
-func runnerExecutionBoundaryRequest(t *testing.T, owner deviceidentity.Owner, entry executionleaseregistry.RegistryEntry) deviceplacement.RunnerExecutionBoundaryPreviewRequest {
+func runnerExecutionBoundaryRequest(t *testing.T, owner deviceidentity.Owner, entry executionleaseregistry.RegistryEntry) placementdispatch.RunnerExecutionBoundaryPreviewRequest {
 	t.Helper()
 	transportRequest := runnerTransportAdmissionE2ERequest(t, owner, entry)
-	return deviceplacement.RunnerExecutionBoundaryPreviewRequest{
+	return placementdispatch.RunnerExecutionBoundaryPreviewRequest{
 		Owner: ownerToPlacement(owner), ConversationID: entry.ConversationID, RunID: entry.RunID,
 		AttemptID: entry.AttemptID, AttemptState: "accepted", Command: transportRequest.Command,
 		Transport: transportRequest.Transport, ExpectedPayloadSHA256: transportRequest.ExpectedPayloadSHA256,
-		Controls: deviceplacement.RunnerExecutionBoundaryControls{EffectState: "not_started"},
+		Controls: placementdispatch.RunnerExecutionBoundaryControls{EffectState: "not_started"},
 	}
 }
 
@@ -258,12 +259,12 @@ func newRunnerExecutionBoundaryPost(t *testing.T, client *http.Client, token, li
 	}
 }
 
-func assertRunnerExecutionBoundaryResponse(t *testing.T, status int, responseBody []byte, request deviceplacement.RunnerExecutionBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
+func assertRunnerExecutionBoundaryResponse(t *testing.T, status int, responseBody []byte, request placementdispatch.RunnerExecutionBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner) {
 	t.Helper()
 	if status != http.StatusOK {
 		t.Fatalf("execution boundary status=%d body=%q", status, responseBody)
 	}
-	var observation deviceplacement.RunnerExecutionBoundaryObservation
+	var observation placementdispatch.RunnerExecutionBoundaryObservation
 	if err := json.Unmarshal(responseBody, &observation); err != nil {
 		t.Fatalf("decode execution boundary: %v body=%q", err, responseBody)
 	}
@@ -277,7 +278,7 @@ func assertRunnerExecutionBoundaryResponse(t *testing.T, status int, responseBod
 
 func runRunnerExecutionBoundaryClients(
 	t *testing.T, configuredRuntime, runtimeExecutable, listen, token string, body []byte,
-	request deviceplacement.RunnerExecutionBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner,
+	request placementdispatch.RunnerExecutionBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner,
 ) {
 	t.Helper()
 	if configuredRuntime != "" {
@@ -327,13 +328,13 @@ func assertReleasedRunnerExecutionBoundary(t *testing.T, status int, responseBod
 	if status != http.StatusOK {
 		t.Fatalf("released execution boundary status=%d body=%q", status, responseBody)
 	}
-	var observation deviceplacement.RunnerExecutionBoundaryObservation
+	var observation placementdispatch.RunnerExecutionBoundaryObservation
 	if err := json.Unmarshal(responseBody, &observation); err != nil {
 		t.Fatal(err)
 	}
 	if err := observation.Validate(); err != nil || observation.ExecutionBoundaryReady ||
 		!containsAdmissionReason(observation.RejectionReasons, "lease_inactive_at_evaluated_time") ||
-		observation.Authority != (deviceplacement.RunnerExecutionBoundaryAuthority{}) {
+		observation.Authority != (placementdispatch.RunnerExecutionBoundaryAuthority{}) {
 		t.Fatalf("released execution boundary=%#v err=%v", observation, err)
 	}
 }
@@ -343,8 +344,8 @@ func runnerExecutionBoundaryPathIDsURL(conversationID, runID string) string {
 }
 
 func assertRunnerExecutionBoundaryE2EReady(
-	t *testing.T, observation deviceplacement.RunnerExecutionBoundaryObservation,
-	request deviceplacement.RunnerExecutionBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner,
+	t *testing.T, observation placementdispatch.RunnerExecutionBoundaryObservation,
+	request placementdispatch.RunnerExecutionBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner,
 ) {
 	t.Helper()
 	if err := observation.Validate(); err != nil || !observation.ExecutionBoundaryReady || !observation.ActivationAllowed ||
@@ -352,14 +353,14 @@ func assertRunnerExecutionBoundaryE2EReady(
 		observation.ConversationID != request.ConversationID || observation.RunID != request.RunID ||
 		observation.AttemptID != request.AttemptID || observation.TargetID != entry.Grant.TargetID ||
 		observation.LeaseEpoch != entry.Grant.Epoch || observation.Owner != ownerToPlacement(owner) ||
-		observation.Authority != (deviceplacement.RunnerExecutionBoundaryAuthority{}) || len(observation.RejectionReasons) != 0 {
+		observation.Authority != (placementdispatch.RunnerExecutionBoundaryAuthority{}) || len(observation.RejectionReasons) != 0 {
 		t.Fatalf("execution boundary observation=%#v err=%v", observation, err)
 	}
 }
 
 func runForgeRuntimeRunnerExecutionBoundaryRemoteCLI(
 	t *testing.T, executable, apiURL, accessToken string, body []byte,
-	request deviceplacement.RunnerExecutionBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner,
+	request placementdispatch.RunnerExecutionBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry, owner deviceidentity.Owner,
 ) {
 	t.Helper()
 	inputPath := filepath.Join(t.TempDir(), "runner-execution-boundary-request.json")
@@ -370,7 +371,7 @@ func runForgeRuntimeRunnerExecutionBoundaryRemoteCLI(
 	if err != nil {
 		t.Fatalf("authenticated execution boundary Runtime CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var value deviceplacement.RunnerExecutionBoundaryObservation
+	var value placementdispatch.RunnerExecutionBoundaryObservation
 	if err := json.Unmarshal([]byte(output), &value); err != nil {
 		t.Fatalf("decode execution boundary Runtime CLI: %v stdout=%q", err, output)
 	}
@@ -379,7 +380,7 @@ func runForgeRuntimeRunnerExecutionBoundaryRemoteCLI(
 
 func runForgeRuntimeRunnerExecutionBoundaryRemoteTUI(
 	t *testing.T, executable, apiURL, accessToken string, body []byte,
-	request deviceplacement.RunnerExecutionBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry,
+	request placementdispatch.RunnerExecutionBoundaryPreviewRequest, entry executionleaseregistry.RegistryEntry,
 ) {
 	t.Helper()
 	ptyScript, err := exec.LookPath("script")
@@ -418,16 +419,16 @@ func runForgeRuntimeRunnerExecutionBoundaryRemoteTUI(
 }
 
 func runForgeConsoleRunnerExecutionBoundaryE2EWithToken(
-	t *testing.T, apiURL, token string, request deviceplacement.RunnerExecutionBoundaryPreviewRequest, owner deviceidentity.Owner,
+	t *testing.T, apiURL, token string, request placementdispatch.RunnerExecutionBoundaryPreviewRequest, owner deviceidentity.Owner,
 ) {
 	t.Helper()
 	consoleRoot := forgeConsoleE2ERoot(t)
 	flutterExecutable := forgeConsoleFlutterExecutable(t, "execution boundary E2E")
 	input := struct {
-		APIURL      string                                                `json:"api_url"`
-		AccessToken string                                                `json:"access_token"`
-		Owner       model.Owner                                           `json:"owner"`
-		Request     deviceplacement.RunnerExecutionBoundaryPreviewRequest `json:"request"`
+		APIURL      string                                                  `json:"api_url"`
+		AccessToken string                                                  `json:"access_token"`
+		Owner       model.Owner                                             `json:"owner"`
+		Request     placementdispatch.RunnerExecutionBoundaryPreviewRequest `json:"request"`
 	}{
 		APIURL: apiURL, AccessToken: token,
 		Owner: model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}, Request: request,
@@ -441,15 +442,15 @@ func runForgeConsoleRunnerExecutionBoundaryE2EWithToken(
 }
 
 func runForgeConsoleRunnerExecutionBoundaryGateE2EWithToken(
-	t *testing.T, apiURL, token string, request deviceplacement.RunnerExecutionBoundaryPreviewRequest,
+	t *testing.T, apiURL, token string, request placementdispatch.RunnerExecutionBoundaryPreviewRequest,
 ) {
 	t.Helper()
 	consoleRoot := forgeConsoleE2ERoot(t)
 	flutterExecutable := forgeConsoleFlutterExecutable(t, "Runner execution boundary Gate E2E")
 	input := struct {
-		APIURL      string                                                `json:"api_url"`
-		AccessToken string                                                `json:"access_token"`
-		Request     deviceplacement.RunnerExecutionBoundaryPreviewRequest `json:"request"`
+		APIURL      string                                                  `json:"api_url"`
+		AccessToken string                                                  `json:"access_token"`
+		Request     placementdispatch.RunnerExecutionBoundaryPreviewRequest `json:"request"`
 	}{APIURL: apiURL, AccessToken: token, Request: request}
 	inputPath, flutterHome := writeForgeConsoleE2EInput(t, input, "runner-execution-boundary-gate-e2e-input.json",
 		"encode Flutter Runner execution boundary Gate input: %v", "write private Flutter Runner execution boundary Gate input: %v", "create isolated Flutter home: %v")

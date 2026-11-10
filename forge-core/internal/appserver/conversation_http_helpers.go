@@ -13,23 +13,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/runtimebridge"
 )
 
+// conversationOwner converts the authenticated HTTP binding only where the
+// Conversation/Run bridge contract is needed.
 func conversationOwner(r *http.Request) (model.Owner, bool) {
-	principal, ok := authn.PrincipalFromContext(r.Context())
-	if !ok {
-		return model.Owner{}, false
-	}
-	owner := model.Owner{Issuer: principal.Issuer, Subject: principal.Subject, TenantID: principal.TenantID}
-	if strings.TrimSpace(owner.Issuer) == "" || len(owner.Issuer) > 2048 ||
-		strings.TrimSpace(owner.Subject) == "" || len(owner.Subject) > 255 ||
-		strings.TrimSpace(owner.TenantID) == "" || len(owner.TenantID) > 256 ||
-		strings.ContainsAny(owner.Issuer+owner.Subject+owner.TenantID, "\x00\r\n") {
-		return model.Owner{}, false
-	}
-	return owner, true
+	owner, ok := authenticatedSessionOwner(r)
+	return owner.bridgeOwner(), ok
 }
 
 func requestIdempotencyKey(r *http.Request) (string, error) {

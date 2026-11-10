@@ -13,7 +13,7 @@ impl RemoteClient {
         let response = self
             .send_read_json(self.http.get(self.endpoint("/api/v1/devices")?))
             .await?;
-        crate::device_inventory_command::validate_remote_response(&response)
+        crate::device::device_inventory_command::validate_remote_response(&response)
             .map_err(|_| RemoteError("Forge API returned an invalid device inventory".into()))?;
         Ok(response)
     }
@@ -38,7 +38,7 @@ impl RemoteClient {
         &self,
         request: &Value,
     ) -> Result<Value, RemoteError> {
-        crate::device_credential_candidate_command::validate_remote_request(request)
+        crate::device::device_credential_candidate_command::validate_remote_request(request)
             .map_err(|error| RemoteError(error.to_string()))?;
         let response = self
             .send_json(
@@ -47,8 +47,10 @@ impl RemoteClient {
                     .json(request),
             )
             .await?;
-        crate::device_credential_candidate_command::validate_remote_response(&response, request)
-            .map_err(|error| RemoteError(error.to_string()))?;
+        crate::device::device_credential_candidate_command::validate_remote_response(
+            &response, request,
+        )
+        .map_err(|error| RemoteError(error.to_string()))?;
         Ok(response)
     }
 
@@ -64,7 +66,7 @@ impl RemoteClient {
                     .get(self.endpoint("/api/v1/devices/observations/v2")?),
             )
             .await?;
-        crate::device_inventory_observation_v2_command::validate_remote_response(&response)
+        crate::device::device_inventory_observation_v2_command::validate_remote_response(&response)
             .map_err(|_| RemoteError("Forge API returned an invalid v2 device inventory".into()))?;
         Ok(response)
     }
@@ -82,9 +84,10 @@ impl RemoteClient {
                     .get(self.endpoint("/api/v1/client-instances/session-view")?),
             )
             .await?;
-        crate::device_client_session_view_command::validate_remote_response(&response).map_err(
-            |_| RemoteError("Forge API returned an invalid client-instance session view".into()),
-        )?;
+        crate::device::device_client_session_view_command::validate_remote_response(&response)
+            .map_err(|_| {
+                RemoteError("Forge API returned an invalid client-instance session view".into())
+            })?;
         Ok(response)
     }
 
@@ -102,10 +105,12 @@ impl RemoteClient {
                     .get(self.endpoint("/api/v1/client-instances/resource-view")?),
             )
             .await?;
-        crate::device_client_instance_resource_view_command::validate_remote_response(&response)
-            .map_err(|_| {
-                RemoteError("Forge API returned an invalid client-instance resource view".into())
-            })?;
+        crate::device::device_client_instance_resource_view_command::validate_remote_response(
+            &response,
+        )
+        .map_err(|_| {
+            RemoteError("Forge API returned an invalid client-instance resource view".into())
+        })?;
         Ok(response)
     }
 

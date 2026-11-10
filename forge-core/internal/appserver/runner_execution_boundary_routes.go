@@ -3,18 +3,17 @@ package appserver
 import (
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/authn"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
+	"forgeos/forge-core/internal/executionlease"
 	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // runnerExecutionBoundaryPath is an owner-authenticated, metadata-only
@@ -48,7 +47,7 @@ func newRunnerExecutionBoundaryRoutes(config *runnerExecutionBoundaryConfig) htt
 		activation:   config.Activation,
 		authority:    config.Authority,
 		backend:      config.Backend,
-	}.ServeHTTP), runnerTransportAdmissionScope)
+	}.serveHTTP), runnerTransportAdmissionScope)
 }
 
 func serveDisabledRunnerExecutionBoundary(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +62,7 @@ type runnerExecutionBoundaryHandler struct {
 	backend      conversationBackend
 }
 
-func (handler runnerExecutionBoundaryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler runnerExecutionBoundaryHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	conversationID, runID, ok := runnerExecutionBoundaryPathIDs(r.URL.EscapedPath())
 	if !ok {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
@@ -78,7 +77,7 @@ func (handler runnerExecutionBoundaryHandler) ServeHTTP(w http.ResponseWriter, r
 		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	var request deviceplacement.RunnerExecutionBoundaryPreviewRequest
+	var request placementdispatch.RunnerExecutionBoundaryPreviewRequest
 	body, err := readStrictConversationJSON(w, r, &request)
 	if err != nil {
 		writeConversationRequestError(w, r, err)
@@ -91,12 +90,12 @@ func (handler runnerExecutionBoundaryHandler) ServeHTTP(w http.ResponseWriter, r
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner execution boundary request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
 	}
-	declaredOwner := model.Owner{Issuer: request.Owner.Issuer, Subject: request.Owner.Subject, TenantID: request.Owner.TenantID}
+	declaredOwner := sessionOwner{Issuer: request.Owner.Issuer, Subject: request.Owner.Subject, TenantID: request.Owner.TenantID}
 	if declaredOwner != owner {
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "Runner execution boundary owner must match the authenticated principal")
 		return
@@ -110,7 +109,7 @@ func (handler runnerExecutionBoundaryHandler) ServeHTTP(w http.ResponseWriter, r
 }
 
 func (handler runnerExecutionBoundaryHandler) serveLeasePreview(
-	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerExecutionBoundaryPreviewRequest, owner model.Owner,
+	w http.ResponseWriter, r *http.Request, request placementdispatch.RunnerExecutionBoundaryPreviewRequest, owner sessionOwner,
 ) {
 	if err := verifyOwnedRunReference(r.Context(), handler.backend, owner, request.ConversationID, request.RunID); err != nil {
 		writeOwnedRunReferenceError(w, r, err)
@@ -125,7 +124,7 @@ func (handler runnerExecutionBoundaryHandler) serveLeasePreview(
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "Runner execution boundary clock response is invalid")
 		return
 	}
-	registry, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetReadAdapter(
+	registry, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetReadAdapter(
 		handler.registryPath,
 		deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 	)
@@ -147,12 +146,12 @@ func (handler runnerExecutionBoundaryHandler) serveLeasePreview(
 }
 
 func (handler runnerExecutionBoundaryHandler) writeObservation(
-	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerExecutionBoundaryPreviewRequest,
+	w http.ResponseWriter, r *http.Request, request placementdispatch.RunnerExecutionBoundaryPreviewRequest,
 	entry executionleaseregistry.RegistryEntry, evaluatedAtMS uint64,
 ) {
-	observation, err := deviceplacement.ObserveRunnerExecutionBoundaryPreview(
+	observation, err := placementdispatch.ObserveRunnerExecutionBoundaryPreview(
 		request,
-		deviceplacement.RunnerDispatchAdmissionLease{
+		placementdispatch.RunnerDispatchAdmissionLease{
 			TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch,
 			IssuedAtMS: entry.Grant.IssuedAtMS, ExpiresAtMS: entry.Grant.ExpiresAtMS,
 			Current: true, Active: entry.IsActive(evaluatedAtMS),

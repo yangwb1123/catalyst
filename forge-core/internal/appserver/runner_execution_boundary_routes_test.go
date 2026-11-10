@@ -4,19 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
 	"forgeos/forge-core/internal/executionleaseregistry"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 func TestRunnerExecutionBoundaryRequiresServerOwnedAuthorityAndRechecksLease(t *testing.T) {
@@ -45,11 +45,11 @@ func TestRunnerExecutionBoundaryRequiresServerOwnedAuthorityAndRechecksLease(t *
 	}
 	transport := runnerTransportAdmissionObservation(t)
 	command := runnerDispatchAdmissionIntent(t)
-	request := deviceplacement.RunnerExecutionBoundaryPreviewRequest{
+	request := placementdispatch.RunnerExecutionBoundaryPreviewRequest{
 		Owner: ownerToPlacement(owner), ConversationID: "conversation-1", RunID: "run-1",
 		AttemptID: "attempt-1", AttemptState: "accepted", Command: command,
 		Transport: transport, ExpectedPayloadSHA256: transport.PayloadSHA256,
-		Controls: deviceplacement.RunnerExecutionBoundaryControls{EffectState: "not_started"},
+		Controls: placementdispatch.RunnerExecutionBoundaryControls{EffectState: "not_started"},
 	}
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -67,12 +67,12 @@ func TestRunnerExecutionBoundaryRequiresServerOwnedAuthorityAndRechecksLease(t *
 
 func runnerExecutionBoundaryTestLeaseRegistry(
 	t *testing.T, owner deviceidentity.Owner,
-) (string, string, deviceinventory.PersistedExecutionLeaseRegistryFileSetWriteAdapter) {
+) (string, string, inventoryleasefiles.PersistedExecutionLeaseRegistryFileSetWriteAdapter) {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	leaseAdapter, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
+	leaseAdapter, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
 		leasePath, owner, func() (string, error) { return "token-a", nil },
 	)
 	if err != nil {
@@ -95,9 +95,9 @@ func runnerExecutionBoundaryTestActivation(acceptanceID string) devicefabricgate
 
 func assertRunnerExecutionBoundaryReady(
 	t *testing.T, response *httptest.ResponseRecorder, entry executionleaseregistry.RegistryEntry,
-) deviceplacement.RunnerExecutionBoundaryObservation {
+) placementdispatch.RunnerExecutionBoundaryObservation {
 	t.Helper()
-	var observation deviceplacement.RunnerExecutionBoundaryObservation
+	var observation placementdispatch.RunnerExecutionBoundaryObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func assertRunnerExecutionBoundaryReady(
 	}
 	if !observation.ExecutionBoundaryReady || !observation.ActivationAllowed ||
 		!observation.RunnerAuthorityAccepted || observation.LeaseEpoch != entry.Grant.Epoch ||
-		observation.Authority != (deviceplacement.RunnerExecutionBoundaryAuthority{}) {
+		observation.Authority != (placementdispatch.RunnerExecutionBoundaryAuthority{}) {
 		t.Fatalf("execution boundary observation=%#v", observation)
 	}
 	if strings.Contains(response.Body.String(), "fencing_token") || strings.Contains(response.Body.String(), "argv") ||
@@ -118,7 +118,7 @@ func assertRunnerExecutionBoundaryReady(
 
 func assertRunnerExecutionBoundaryReleaseRechecked(
 	t *testing.T, routes http.Handler, identity *conversationTestIdentity, path string, body []byte,
-	entry executionleaseregistry.RegistryEntry, observation deviceplacement.RunnerExecutionBoundaryObservation,
+	entry executionleaseregistry.RegistryEntry, observation placementdispatch.RunnerExecutionBoundaryObservation,
 ) {
 	t.Helper()
 	releaseBody, err := json.Marshal(schedulerSelectionLeaseReleaseRequest{
@@ -150,7 +150,7 @@ func TestRunnerExecutionBoundaryRouteRemainsClosedWithoutAuthorityConfig(t *test
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
 	activation := acceptedInventoryActivation()
 	activation.Mode = devicefabricgate.ModeExecute
@@ -205,11 +205,11 @@ func TestRunnerExecutionBoundaryPreviewRequiresDurableOwnerRunWhenBackendBound(t
 		Activation: activation, Authority: authority, Backend: backend,
 	})
 	transport := runnerTransportAdmissionObservation(t)
-	request := deviceplacement.RunnerExecutionBoundaryPreviewRequest{
+	request := placementdispatch.RunnerExecutionBoundaryPreviewRequest{
 		Owner: ownerToPlacement(owner), ConversationID: "conversation-1", RunID: "run-1",
 		AttemptID: "attempt-1", AttemptState: "accepted", Command: runnerDispatchAdmissionIntent(t),
 		Transport: transport, ExpectedPayloadSHA256: transport.PayloadSHA256,
-		Controls: deviceplacement.RunnerExecutionBoundaryControls{EffectState: "not_started"},
+		Controls: placementdispatch.RunnerExecutionBoundaryControls{EffectState: "not_started"},
 	}
 	body, err := json.Marshal(request)
 	if err != nil {

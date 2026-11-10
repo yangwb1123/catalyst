@@ -14,7 +14,7 @@ const EXPECTED_MACRO_SOURCES: &[(&str, &str)] = &[
         "13955f55f79c104293d13f824374d7eb37d2eab261875b1270ad6ad3a44c411e",
     ),
     (
-        "crates/domain/src/device_registry/model.rs",
+        "crates/device/domain/src/model.rs",
         "348171c4349c79ce3ddb15157b69b5a05f75ccfd6a373c551e68111478868171",
     ),
     (

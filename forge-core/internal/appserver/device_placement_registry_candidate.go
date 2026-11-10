@@ -3,11 +3,11 @@ package appserver
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	"net/http"
 )
 
 // devicePlacementRegistryCandidatePath is an explicitly injected candidate
@@ -50,7 +50,7 @@ func newDevicePlacementRegistryCandidateRoutes(config *devicePlacementRegistryCa
 		http.HandlerFunc(devicePlacementRegistryCandidateHandler{
 			source: config.Source,
 			now:    config.Now,
-		}.ServeHTTP),
+		}.serveHTTP),
 		devicePlacementRegistryCandidateScope,
 	)
 }
@@ -64,7 +64,7 @@ type devicePlacementRegistryCandidateHandler struct {
 	now    devicePlacementRegistryCandidateClock
 }
 
-func (handler devicePlacementRegistryCandidateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler devicePlacementRegistryCandidateHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.EscapedPath() != devicePlacementRegistryCandidatePath {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
 		return
@@ -88,7 +88,7 @@ func (handler devicePlacementRegistryCandidateHandler) ServeHTTP(w http.Response
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "registry placement preview request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -97,7 +97,7 @@ func (handler devicePlacementRegistryCandidateHandler) ServeHTTP(w http.Response
 }
 
 func (handler devicePlacementRegistryCandidateHandler) evaluatePreview(
-	w http.ResponseWriter, r *http.Request, request devicePlacementRegistryCandidateRequest, owner model.Owner,
+	w http.ResponseWriter, r *http.Request, request devicePlacementRegistryCandidateRequest, owner sessionOwner,
 ) {
 	if handler.source == nil || handler.now == nil {
 		writeConversationBackendUnavailable(w, r)
@@ -112,7 +112,7 @@ func (handler devicePlacementRegistryCandidateHandler) evaluatePreview(
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "registry placement preview clock response is invalid")
 		return
 	}
-	observation, err := handler.source.ReadOwnedDeviceInventoryV2(r.Context(), owner)
+	observation, err := handler.source.readOwnedDeviceInventoryV2(r.Context(), owner)
 	if err != nil {
 		writeConversationBackendError(w, r, err)
 		return
@@ -121,9 +121,9 @@ func (handler devicePlacementRegistryCandidateHandler) evaluatePreview(
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "registry placement preview source response is invalid")
 		return
 	}
-	result, err := deviceplacement.EvaluatePersistedInventoryObservationV2(
+	result, err := placementinventorypolicy.EvaluatePersistedInventoryObservationV2(
 		observation,
-		deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		owner.placementOwner(),
 		request.Requirements,
 		evaluatedAtMS,
 	)
@@ -144,17 +144,17 @@ func (handler devicePlacementRegistryCandidateHandler) evaluatePreview(
 }
 
 func validDevicePlacementRegistryCandidateResult(
-	value deviceplacement.PersistedInventoryPlacementV2Evaluation,
-	owner model.Owner,
+	value placementinventorypolicy.PersistedInventoryPlacementV2Evaluation,
+	owner sessionOwner,
 	evaluatedAtMS int64,
 ) bool {
-	return value.SchemaVersion == deviceplacement.PersistedInventoryPlacementV2SchemaVersion &&
-		value.EvaluationMode == deviceplacement.PersistedInventoryPlacementV2EvaluationMode &&
-		value.SourceSchemaVersion == deviceplacement.SessionDeviceObservationInventoryV2SchemaVersion &&
-		value.Owner == (deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) &&
+	return value.SchemaVersion == placementinventorypolicy.PersistedInventoryPlacementV2SchemaVersion &&
+		value.EvaluationMode == placementinventorypolicy.PersistedInventoryPlacementV2EvaluationMode &&
+		value.SourceSchemaVersion == placementinventory.SessionDeviceObservationInventoryV2SchemaVersion &&
+		value.Owner == (owner.placementOwner()) &&
 		value.EvaluatedAtMS == evaluatedAtMS &&
-		value.Notice == deviceplacement.PersistedInventoryPlacementV2Notice &&
+		value.Notice == placementinventorypolicy.PersistedInventoryPlacementV2Notice &&
 		value.SelectedDeviceID == nil && value.SelectedInstanceID == nil &&
-		value.Authority == (deviceplacement.PersistedInventoryPlacementBatchAuthority{}) &&
+		value.Authority == (placementinventory.PersistedInventoryPlacementBatchAuthority{}) &&
 		value.EligibleCandidateCount >= 0 && value.EligibleCandidateCount <= len(value.Decisions)
 }

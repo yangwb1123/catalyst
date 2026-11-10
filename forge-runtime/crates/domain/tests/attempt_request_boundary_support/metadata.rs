@@ -19,19 +19,23 @@ const METADATA_TIMEOUT: Duration = Duration::from_secs(30);
 const EXPECTED_DEPENDENCY_FILES: &[(&str, &str)] = &[
     (
         "Cargo.lock",
-        "2def9976046108f417f155db3d91be23282fa5e20af48be13e94b5f04990da8b",
+        "fe0a2c496621696f093936f90396a0434b23189630696eae3cca433c92020f74",
     ),
     (
         "Cargo.toml",
-        "29d86d61e1a13bf91e5d527286f42213a047bf5d36aaf228f5f5de679499fa80",
+        "6580b8dd42ee68b3e9f540ff1a5d290a77713eccc1bd20e746f40f845d428460",
     ),
     (
         "crates/application/Cargo.toml",
-        "239e2c6c45f291343b263f636dfc3d9eee452f25edb05de5f4ae26e311163678",
+        "d154fd45e82ca9231ef40fe7584d3187f3d01ea8b59103eb29c84b2eb846acf4",
     ),
     (
         "crates/domain/Cargo.toml",
-        "a8bfc8ef4ecf35ba930dd5501329d842a9dee7a64901907b8e455fe83b10cae9",
+        "733896aa1694f65398347017c79515efdd2e6649efd6d1d411960a46a9dafbe1",
+    ),
+    (
+        "crates/device/domain/Cargo.toml",
+        "44515aa6ea730eb23900c88a6d6cb6ff55c5554e886354950f3d71eb5d1efe5a",
     ),
     (
         "crates/infrastructure/Cargo.toml",
@@ -39,8 +43,11 @@ const EXPECTED_DEPENDENCY_FILES: &[(&str, &str)] = &[
     ),
     (
         "crates/interfaces/Cargo.toml",
-        // 29b6356 adds futures-util for bounded SSE reads; Domain is unchanged.
-        "72153a84f71dc2e2795745a6d7422609333a339cff0880eb7d85d49e787b5c05",
+        "43fe763b14e2720bf18f77a990a9ea0be7356bc4070f8c15637b789e4cbc8476",
+    ),
+    (
+        "crates/runner/domain/Cargo.toml",
+        "dd04eca1220c66fa531db1a115596317a428d3365d2230b2e658e38e4e27ff44",
     ),
 ];
 

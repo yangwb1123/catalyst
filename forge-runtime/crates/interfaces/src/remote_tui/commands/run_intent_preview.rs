@@ -26,9 +26,11 @@ pub(super) fn show_run_intent_preview<W: Write>(
         input: input.to_owned(),
         placement_input: placement_input.to_owned(),
     });
-    match crate::device_run_intent_command::execute(&command) {
-        Ok(output) => crate::device_run_intent_command::write_output(&output, false, writer)
-            .map_err(io_error)?,
+    match crate::device::device_run_intent_command::execute(&command) {
+        Ok(output) => {
+            crate::device::device_run_intent_command::write_output(&output, false, writer)
+                .map_err(io_error)?;
+        }
         Err(error) => writeln!(writer, "Run-intent preview failed: {error}").map_err(io_error)?,
     }
     Ok(())

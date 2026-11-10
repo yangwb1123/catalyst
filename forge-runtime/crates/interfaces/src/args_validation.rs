@@ -49,6 +49,7 @@ fn validate_management_scope(options: &GlobalOptions, command: &Command) -> Resu
                 | Command::Group(_)
                 | Command::Run(
                     RunCommand::List { .. }
+                        | RunCommand::IntentProfile { .. }
                         | RunCommand::Show { .. }
                         | RunCommand::Explain { .. }
                         | RunCommand::Lineage { .. },
@@ -74,6 +75,9 @@ fn validate_group_execution_scope(
                 | Command::Agent(_)
                 | Command::Run(
                     RunCommand::Start { .. }
+                        | RunCommand::PrepareIntent { .. }
+                        | RunCommand::ExecuteIntent { .. }
+                        | RunCommand::IntentQueue(_)
                         | RunCommand::Resume { .. }
                         | RunCommand::Restart { .. }
                         | RunCommand::Branch { .. }
@@ -106,6 +110,9 @@ fn require_project(options: &GlobalOptions, command: &Command) -> Result<(), Str
 fn project_required_operation(command: &Command) -> Option<&'static str> {
     match command {
         Command::Run(RunCommand::Start { .. }) => Some("start"),
+        Command::Run(RunCommand::PrepareIntent { .. }) => Some("prepare-intent"),
+        Command::Run(RunCommand::ExecuteIntent { .. }) => Some("execute-intent"),
+        Command::Run(RunCommand::IntentQueue(_)) => Some("local intent management"),
         Command::Run(RunCommand::Resume { .. }) => Some("resume"),
         Command::Run(RunCommand::Restart { .. }) => Some("restart"),
         Command::Run(RunCommand::Branch { .. }) => Some("branch"),

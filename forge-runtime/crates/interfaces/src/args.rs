@@ -42,7 +42,7 @@ pub use group_commands::{
 };
 pub(crate) use remote_args::parse_scope;
 pub use remote_args::{PromptPageCursor, RemoteCommand, RemoteConversationScope};
-pub use run_args::RunCommand;
+pub use run_args::{IntentQueueCommand, RunCommand};
 #[derive(Debug, Eq, PartialEq)]
 pub struct Args {
     pub state_dir: Option<PathBuf>,
@@ -340,6 +340,10 @@ mod group_run_tests;
 #[cfg(test)]
 #[path = "run_branch_args_tests.rs"]
 mod run_branch_tests;
+
+#[cfg(test)]
+#[path = "intent_run/args_tests.rs"]
+mod intent_run_tests;
 #[cfg(test)]
 #[path = "args_tests.rs"]
 mod tests;

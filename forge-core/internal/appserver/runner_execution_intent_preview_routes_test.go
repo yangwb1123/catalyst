@@ -2,14 +2,15 @@ package appserver
 
 import (
 	"encoding/json"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
+	"forgeos/forge-core/internal/runtimebridge"
+	"forgeos/forge-core/internal/runtimebridge/model"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 func TestRunnerExecutionIntentPreviewCandidateBindsOwnerAndPath(t *testing.T) {
@@ -21,8 +22,8 @@ func TestRunnerExecutionIntentPreviewCandidateBindsOwnerAndPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	modelOwner := model.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	modelOwner := sessionOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
 	request := runnerExecutionIntentPreviewRequest(owner, "conversation-001", "run-001")
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -34,7 +35,7 @@ func TestRunnerExecutionIntentPreviewCandidateBindsOwnerAndPath(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("Runner execution-intent preview status=%d body=%q", response.Code, response.Body.String())
 	}
-	var observation deviceplacement.RunnerExecutionIntentObservation
+	var observation placementrunner.RunnerExecutionIntentObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatalf("decode Runner execution-intent preview: %v body=%q", err, response.Body.String())
 	}
@@ -50,7 +51,7 @@ func TestRunnerExecutionIntentPreviewCandidateBindsOwnerAndPath(t *testing.T) {
 func TestRunnerExecutionIntentPreviewCandidateRejectsAmbiguousBodiesAndProductionStaysClosed(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	candidate := authenticator.Handler(newAuthenticatedSessionRoutesWithObservationCandidates(nil, nil))
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	request := runnerExecutionIntentPreviewRequest(owner, "conversation-001", "run-001")
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -93,7 +94,7 @@ func TestRunnerExecutionIntentPreviewBindsOwnerScopedPromptAndRunReferences(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	request := runnerExecutionIntentPreviewRequest(owner, "conversation-001", "run-001")
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -176,31 +177,31 @@ func runnerExecutionIntentPreviewTestBackend() *fakeConversationBackend {
 	}
 }
 
-func runnerExecutionIntentPreviewRequest(owner deviceplacement.Owner, conversationID, runID string) deviceplacement.RunnerExecutionIntentRequest {
+func runnerExecutionIntentPreviewRequest(owner placementowner.Owner, conversationID, runID string) placementrunner.RunnerExecutionIntentRequest {
 	promptID := "prompt-001"
 	attemptID := "attempt-001"
 	commandID := "command-001"
 	targetID := "runner-1"
 	idempotencyKey := runID + ":" + attemptID + ":" + commandID
-	return deviceplacement.RunnerExecutionIntentRequest{
+	return placementrunner.RunnerExecutionIntentRequest{
 		Owner: owner, ConversationID: conversationID,
-		Prompt: deviceplacement.RunIntentPromptReceipt{
+		Prompt: placementsession.RunIntentPromptReceipt{
 			PromptID: promptID, ConversationID: conversationID, Role: "user", AcceptedAtMS: 200,
 			IntentID: "intent-001", InitialEventID: "event-001", InitialEventSequence: 1, InitialEventType: "submitted",
 		},
-		Run: deviceplacement.RunIntentRunReference{
+		Run: placementsession.RunIntentRunReference{
 			RunID: runID, ConversationID: conversationID, PromptID: promptID, CreatedAtMS: 200,
 			LatestSequence: 1, Status: "nonterminal",
 		},
-		Binding: deviceplacement.RunnerExecutionIntentBinding{
+		Binding: placementrunner.RunnerExecutionIntentBinding{
 			ConversationID: conversationID, PromptID: promptID, RunID: runID, AttemptID: attemptID,
 			CommandID: commandID, TargetID: targetID,
 			CommandSHA256:  "42ed02a535113450e6f2cc757fb9b4e2cce6143724274191bbae159e9ea8de7a",
 			IdempotencyKey: idempotencyKey,
 		},
-		Command: deviceplacement.RunnerExecutionCommand{
+		Command: placementrunner.RunnerExecutionCommand{
 			V: 1, CommandID: commandID,
-			LeaseProof:     deviceplacement.RunnerExecutionLeaseProof{AttemptID: attemptID, TargetID: targetID, Epoch: 1, FencingToken: "fence-001"},
+			LeaseProof:     placementrunner.RunnerExecutionLeaseProof{AttemptID: attemptID, TargetID: targetID, Epoch: 1, FencingToken: "fence-001"},
 			IdempotencyKey: idempotencyKey, WorkspaceRef: "workspace-001",
 			Argv: []string{"forge-task", "--prompt-ref", promptID}, TimeoutMS: 5_000, MaxOutputBytes: 65_536,
 		},

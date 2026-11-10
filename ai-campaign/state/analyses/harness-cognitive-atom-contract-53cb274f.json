@@ -1,0 +1,44 @@
+[
+  {
+    "title": "Reject malformed atom types without uncaught exceptions",
+    "problem": "Verified: canonical inputs containing array/object atom_type or atom_id values raise uncaught TypeError. _validate_spec performs set membership on invalid values, and validate_atom_set hashes invalid IDs. These exceptions escape check_projection_bytes and the CLI instead of producing controlled rejection diagnostics.",
+    "value": 8,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/cognitive_atom_contract/projection.py:307",
+      "harness/cognitive_atom_contract/projection.py:361",
+      "harness/cognitive_atom_contract/projection.py:371",
+      "harness/cognitive_atom_contract_check.py:67",
+      "harness/test_cognitive_atom_contract_check.py:169"
+    ],
+    "acceptance": [
+      "Deterministic regressions for array/object atom_type and atom_id values return nonempty issue lists without raising exceptions.",
+      "Mixed-type atom IDs are rejected before sorting or hashing.",
+      "The CLI rejects these inputs with exit 1, empty stdout, ERROR diagnostics, and no traceback.",
+      "python3 -B -m unittest discover -s harness -p 'test_cognitive_atom_contract_check.py' passes."
+    ]
+  },
+  {
+    "title": "Detach projected reference arrays from source records",
+    "problem": "Verified: _project_spec reuses all three source reference lists. Mutating one projection changes the source records and another projection produced from them, invalidating previously computed digests. Go and Rust already copy these lists; the Python object API lacks equivalent ownership isolation.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/cognitive_atom_contract/projection.py:140",
+      "harness/cognitive_atom_contract/projection.py:173",
+      "forge-core/internal/cognitiveatomcontract/project.go:103",
+      "forge-core/internal/cognitiveatomcontract/project.go:220",
+      "forge-runtime/crates/domain/src/cognitive_atom_contract/projection.rs:276"
+    ],
+    "acceptance": [
+      "Projected supporting, contradicting, and derived-from reference arrays share no mutable list identity with source records or independently produced projections.",
+      "Mutating one projection leaves source canonical bytes unchanged and source validation successful.",
+      "Mutating source reference arrays leaves an existing projection unchanged and structurally valid.",
+      "Existing golden atom bytes, IDs, closure digests, and set digests remain identical; authority and instruction controls remain unchanged."
+    ]
+  }
+]

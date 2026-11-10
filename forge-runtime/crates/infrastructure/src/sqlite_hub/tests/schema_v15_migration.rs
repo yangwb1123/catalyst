@@ -258,8 +258,8 @@ fn current_physical_columns_and_catalog_counts_are_locked() {
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .expect("catalog counts");
-    // v33 and v34 add the shared-session journal and execution-consent catalog.
-    assert_eq!((tables, implicit_indexes, explicit_indexes), (53, 115, 47));
+    // v36 adds the cancellation table, unique Run index, and owner/project page index.
+    assert_eq!((tables, implicit_indexes, explicit_indexes), (55, 117, 48));
     drop((connection, root));
 }
 
@@ -365,6 +365,7 @@ fn without_v15_and_v16(snapshot: &[SchemaRow]) -> Vec<SchemaRow> {
                 && !super::V32_OWNER_CURSOR_OBJECTS.contains(&name.as_str())
                 && !super::V33_PROJECT_CONSENT_OBJECTS.contains(&name.as_str())
                 && !super::V34_PENDING_RUN_INTENT_OBJECTS.contains(&name.as_str())
+                && !super::V36_LOCAL_INTENT_CANCELLATION_OBJECTS.contains(&name.as_str())
                 && !matches!(
                     name.as_str(),
                     "governance_record_append_batches"

@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
-
 	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceinventory"
+	inventorypersistence "forgeos/forge-core/internal/deviceinventory/persistence"
+	inventorysnapshot "forgeos/forge-core/internal/deviceinventory/snapshot"
 	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	"net/http"
 )
 
 // clientInstanceResourceViewCandidatePath is mounted only by the accepted
@@ -23,10 +23,10 @@ const clientInstanceResourceViewCandidatePath = "/api/v1/client-instances/resour
 const clientInstanceResourceViewCandidateScope = deviceInventoryReadCandidateScope
 
 type clientInstanceResourceViewReadSource interface {
-	ReadOwnedClientInstanceResourceView(
+	readOwnedClientInstanceResourceView(
 		context.Context,
-		model.Owner,
-	) (deviceplacement.ClientInstanceResourceViewObservation, error)
+		sessionOwner,
+	) (placementclient.ClientInstanceResourceViewObservation, error)
 }
 
 type clientInstanceResourceViewCandidateConfig struct {
@@ -39,16 +39,16 @@ type clientInstanceResourceViewCandidateConfig struct {
 // rows are copied on construction so this adapter has no mutable authority.
 type persistedInventoryClientInstanceResourceViewSource struct {
 	reader    clientInstanceResourceViewStateReader
-	instances []deviceplacement.ClientInstanceSessionViewInstance
+	instances []placementclient.ClientInstanceSessionViewInstance
 }
 
 type clientInstanceResourceViewStateReader interface {
-	readStates(context.Context, model.Owner) ([]deviceinventory.PersistedInventoryState, error)
+	readStates(context.Context, sessionOwner) ([]inventorypersistence.PersistedInventoryState, error)
 }
 
 func newPersistedInventoryFileSetClientInstanceResourceViewSource(
 	path string,
-	instances []deviceplacement.ClientInstanceSessionViewInstance,
+	instances []placementclient.ClientInstanceSessionViewInstance,
 ) clientInstanceResourceViewReadSource {
 	fileSource := newPersistedInventoryFileSetReadSource(path, 0)
 	return newPersistedInventoryClientInstanceResourceViewSource(fileSource, instances)
@@ -56,9 +56,9 @@ func newPersistedInventoryFileSetClientInstanceResourceViewSource(
 
 func newPersistedInventoryClientInstanceResourceViewSource(
 	reader clientInstanceResourceViewStateReader,
-	instances []deviceplacement.ClientInstanceSessionViewInstance,
+	instances []placementclient.ClientInstanceSessionViewInstance,
 ) clientInstanceResourceViewReadSource {
-	copyInstances := make([]deviceplacement.ClientInstanceSessionViewInstance, len(instances))
+	copyInstances := make([]placementclient.ClientInstanceSessionViewInstance, len(instances))
 	for index, instance := range instances {
 		copyInstances[index] = instance
 		copyInstances[index].SessionIDs = append([]string(nil), instance.SessionIDs...)
@@ -66,26 +66,26 @@ func newPersistedInventoryClientInstanceResourceViewSource(
 	return persistedInventoryClientInstanceResourceViewSource{reader: reader, instances: copyInstances}
 }
 
-func (source persistedInventoryClientInstanceResourceViewSource) ReadOwnedClientInstanceResourceView(
+func (source persistedInventoryClientInstanceResourceViewSource) readOwnedClientInstanceResourceView(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.ClientInstanceResourceViewObservation, error) {
+	owner sessionOwner,
+) (placementclient.ClientInstanceResourceViewObservation, error) {
 	if ctx == nil {
-		return deviceplacement.ClientInstanceResourceViewObservation{}, fmt.Errorf("client-instance resource view source requires a context")
+		return placementclient.ClientInstanceResourceViewObservation{}, fmt.Errorf("client-instance resource view source requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.ClientInstanceResourceViewObservation{}, err
+		return placementclient.ClientInstanceResourceViewObservation{}, err
 	}
 	if source.reader == nil {
-		return deviceplacement.ClientInstanceResourceViewObservation{}, fmt.Errorf("client-instance resource view source is unavailable")
+		return placementclient.ClientInstanceResourceViewObservation{}, fmt.Errorf("client-instance resource view source is unavailable")
 	}
 	states, err := source.reader.readStates(ctx, owner)
 	if err != nil {
-		return deviceplacement.ClientInstanceResourceViewObservation{}, err
+		return placementclient.ClientInstanceResourceViewObservation{}, err
 	}
-	return deviceplacement.BuildPersistedInventoryClientInstanceResourceView(
+	return placementclient.BuildPersistedInventoryClientInstanceResourceView(
 		states,
-		deviceinventory.SnapshotOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		inventorysnapshot.SnapshotOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		source.instances,
 	)
 }
@@ -98,7 +98,7 @@ func newClientInstanceResourceViewCandidateRoutes(config *clientInstanceResource
 		return http.HandlerFunc(serveDisabledClientInstanceResourceViewCandidate)
 	}
 	return authn.RequireScopes(
-		http.HandlerFunc(clientInstanceResourceViewCandidateHandler{source: config.Source}.ServeHTTP),
+		http.HandlerFunc(clientInstanceResourceViewCandidateHandler{source: config.Source}.serveHTTP),
 		clientInstanceResourceViewCandidateScope,
 	)
 }
@@ -111,7 +111,7 @@ type clientInstanceResourceViewCandidateHandler struct {
 	source clientInstanceResourceViewReadSource
 }
 
-func (handler clientInstanceResourceViewCandidateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler clientInstanceResourceViewCandidateHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.EscapedPath() != clientInstanceResourceViewCandidatePath {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
 		return
@@ -129,7 +129,7 @@ func (handler clientInstanceResourceViewCandidateHandler) ServeHTTP(w http.Respo
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "client-instance resource view query is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -138,7 +138,7 @@ func (handler clientInstanceResourceViewCandidateHandler) ServeHTTP(w http.Respo
 		writeConversationBackendUnavailable(w, r)
 		return
 	}
-	view, err := handler.source.ReadOwnedClientInstanceResourceView(r.Context(), owner)
+	view, err := handler.source.readOwnedClientInstanceResourceView(r.Context(), owner)
 	if err != nil {
 		writeConversationBackendError(w, r, err)
 		return
@@ -156,9 +156,9 @@ func (handler clientInstanceResourceViewCandidateHandler) ServeHTTP(w http.Respo
 }
 
 func validClientInstanceResourceViewCandidate(
-	value deviceplacement.ClientInstanceResourceViewObservation,
-	owner model.Owner,
+	value placementclient.ClientInstanceResourceViewObservation,
+	owner sessionOwner,
 ) bool {
-	return value.Owner == (deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) &&
+	return value.Owner == (owner.placementOwner()) &&
 		value.Validate() == nil
 }

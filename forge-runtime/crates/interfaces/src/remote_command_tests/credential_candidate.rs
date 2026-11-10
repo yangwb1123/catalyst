@@ -71,24 +71,31 @@ async fn credential_candidate_http_errors_are_not_replayed() {
 #[test]
 fn credential_candidate_request_and_response_binding_reject_drift() {
     let request = request();
-    crate::device_credential_candidate_command::validate_remote_request(&request)
+    crate::device::device_credential_candidate_command::validate_remote_request(&request)
         .expect("valid request");
 
     let mut unknown = request.clone();
     unknown["credential_material"] = json!("secret");
-    assert!(crate::device_credential_candidate_command::validate_remote_request(&unknown).is_err());
+    assert!(
+        crate::device::device_credential_candidate_command::validate_remote_request(&unknown)
+            .is_err()
+    );
 
     let mut drifted = response();
     drifted["device_id"] = json!("device-2");
     assert!(
-        crate::device_credential_candidate_command::validate_remote_response(&drifted, &request)
-            .is_err()
+        crate::device::device_credential_candidate_command::validate_remote_response(
+            &drifted, &request
+        )
+        .is_err()
     );
 
     let mut authority = response();
     authority["authority"]["persisted"] = json!(true);
     assert!(
-        crate::device_credential_candidate_command::validate_remote_response(&authority, &request)
-            .is_err()
+        crate::device::device_credential_candidate_command::validate_remote_response(
+            &authority, &request
+        )
+        .is_err()
     );
 }

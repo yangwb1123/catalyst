@@ -8,6 +8,12 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/runtimebridge"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,16 +22,11 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 type sessionProjectionFixture struct {
 	identity                       *conversationTestIdentity
-	owner                          deviceplacement.Owner
+	owner                          placementowner.Owner
 	executable, ownerToken, scopes string
 	source                         *staticClientInstanceSessionViewSource
 	resourceSource                 *fixtureClientInstanceResourceViewSource
@@ -91,7 +92,7 @@ func newSessionProjectionFixture(t *testing.T, executable string, bridge *runtim
 	t.Helper()
 	source := &staticClientInstanceSessionViewSource{}
 	resourceSource := &fixtureClientInstanceResourceViewSource{}
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 	}
 	// The explicit CLI Prompt-write guard reads the same owner-bound inventory
@@ -100,7 +101,7 @@ func newSessionProjectionFixture(t *testing.T, executable string, bridge *runtim
 	// occurs only after the pair has converged.
 	inventory := fixtureDeviceInventoryReadV2Value(owner)
 	inventory.Devices[0].Device.ReservationState = "none"
-	inventory.Devices[0].Device.GPUs = []deviceplacement.GPUDeclarationV2{}
+	inventory.Devices[0].Device.GPUs = []placementinventory.GPUDeclarationV2{}
 	inventorySource := &fixtureDeviceInventoryReadV2Source{value: inventory}
 	sessions := newAuthenticatedSessionRoutesWithObservationCandidates(bridge, nil)
 	testRoutes := http.NewServeMux()
@@ -143,7 +144,7 @@ func (fixture *sessionProjectionFixture) createConversationsAndViews(t *testing.
 	// explicit observation only after the real Conversations exist.
 	fixture.source.value = view
 	resourceView := fixtureClientInstanceResourceView(fixture.owner)
-	resourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), view.Instances...)
+	resourceView.Instances = append([]placementclient.ClientInstanceSessionViewInstance(nil), view.Instances...)
 	if err := resourceView.Validate(); err != nil {
 		t.Fatalf("build paired resource view: %v", err)
 	}
@@ -151,17 +152,17 @@ func (fixture *sessionProjectionFixture) createConversationsAndViews(t *testing.
 	fixture.first, fixture.second = first, second
 }
 
-func fiveClientProjectionSessionView(t *testing.T, owner deviceplacement.Owner, first, second model.Conversation) deviceplacement.ClientInstanceSessionViewObservation {
+func fiveClientProjectionSessionView(t *testing.T, owner placementowner.Owner, first, second model.Conversation) placementclient.ClientInstanceSessionViewObservation {
 	t.Helper()
-	view, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{
+	view, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{
 			Owner: owner,
-			Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-				{InstanceID: "client-mobile-001", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{second.ID}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-app-001", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{first.ID}, ObservedAtMS: 200_500, Status: "idle"},
-				{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{first.ID}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{second.ID}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-cli-001", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{first.ID, second.ID}, ObservedAtMS: 200_500, Status: "active"},
+			Instances: []placementclient.ClientInstanceSessionViewInstance{
+				{InstanceID: "client-mobile-001", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{second.ID}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-app-001", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{first.ID}, ObservedAtMS: 200_500, Status: "idle"},
+				{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{first.ID}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-tui-001", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{second.ID}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-cli-001", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{first.ID, second.ID}, ObservedAtMS: 200_500, Status: "active"},
 			},
 		},
 	)
@@ -169,15 +170,15 @@ func fiveClientProjectionSessionView(t *testing.T, owner deviceplacement.Owner, 
 		t.Fatalf("build five-client session view: %v", err)
 	}
 	if len(view.Instances) != 5 || view.Instances[0].InstanceID != "client-app-001" ||
-		view.Instances[4].InstanceID != "client-web-001" || view.Authority != (deviceplacement.ClientInstanceSessionViewAuthority{}) {
+		view.Instances[4].InstanceID != "client-web-001" || view.Authority != (placementclient.ClientInstanceSessionViewAuthority{}) {
 		t.Fatalf("unexpected five-client session view: %#v", view)
 	}
 	wantClientKinds := map[string]string{
-		"client-cli-001":    deviceplacement.ClientKindCLI,
-		"client-tui-001":    deviceplacement.ClientKindTUI,
-		"client-web-001":    deviceplacement.ClientKindWeb,
-		"client-app-001":    deviceplacement.ClientKindApp,
-		"client-mobile-001": deviceplacement.ClientKindMobile,
+		"client-cli-001":    placementclient.ClientKindCLI,
+		"client-tui-001":    placementclient.ClientKindTUI,
+		"client-web-001":    placementclient.ClientKindWeb,
+		"client-app-001":    placementclient.ClientKindApp,
+		"client-mobile-001": placementclient.ClientKindMobile,
 	}
 	for _, instance := range view.Instances {
 		if want := wantClientKinds[instance.InstanceID]; want == "" || instance.ClientKind != want {
@@ -196,7 +197,7 @@ func (fixture *sessionProjectionFixture) assertServedView(t *testing.T) {
 	if servedViewResponse.StatusCode != http.StatusOK {
 		t.Fatalf("session view candidate status=%d body=%q", servedViewResponse.StatusCode, readConversationClientBody(t, servedViewResponse))
 	}
-	var servedView deviceplacement.ClientInstanceSessionViewObservation
+	var servedView placementclient.ClientInstanceSessionViewObservation
 	if err := json.NewDecoder(servedViewResponse.Body).Decode(&servedView); err != nil {
 		_ = servedViewResponse.Body.Close()
 		t.Fatalf("decode session view candidate: %v", err)
@@ -316,7 +317,7 @@ func (fixture *sessionProjectionFixture) assertCLIHiddenPromptWrite(t *testing.T
 			t.Fatalf("hidden CLI instance Prompt write escaped the pair guard: %#v", request)
 		}
 	}
-	if fixture.inventorySource.calls != 1 || fixture.inventorySource.owner != (model.Owner{
+	if fixture.inventorySource.calls != 1 || fixture.inventorySource.owner != (sessionOwner{
 		Issuer: identity.issuer, Subject: fixture.owner.Subject, TenantID: fixture.owner.TenantID,
 	}) {
 		t.Fatalf("CLI Prompt inventory source=%#v; want one owner-bound read and no hidden read", fixture.inventorySource)

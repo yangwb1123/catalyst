@@ -1,12 +1,11 @@
 package appserver
 
 import (
-	"net/http"
-	"testing"
-
 	"forgeos/forge-core/internal/devicefabricgate"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	"net/http"
+	"testing"
 )
 
 // TestAcceptedDeviceFabricAssemblyKeepsLifecycleMutationCandidatesClosed
@@ -19,7 +18,7 @@ import (
 func TestAcceptedDeviceFabricAssemblyKeepsLifecycleMutationCandidatesClosed(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 		lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1),
 	})
 

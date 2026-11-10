@@ -63,10 +63,12 @@ use super::{
     schema_v32_sql::MIGRATE_V31_TO_V32_SQL,
     schema_v33_sql::MIGRATE_V32_TO_V33_SQL,
     schema_v34_sql::MIGRATE_V33_TO_V34_SQL,
+    schema_v35_sql::MIGRATE_V34_TO_V35_SQL,
+    schema_v36_sql::MIGRATE_V35_TO_V36_SQL,
     unavailable,
 };
 
-pub(super) const SCHEMA_VERSION: i64 = 34;
+pub(super) const SCHEMA_VERSION: i64 = 36;
 const CONNECTION_BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 fn read_only_schema_required(version: i64, requirement: &str) -> HubStoreError {
     HubStoreError::Corrupt {
@@ -79,14 +81,23 @@ pub(super) fn sqlite_error(error: SqliteError) -> HubStoreError {
 }
 fn migrate_or_validate(connection: &Connection) -> Result<(), OpenAttemptError> {
     let version = schema_version(connection)?;
+    migrate_or_validate_after_version_read(connection, version)
+}
+
+fn migrate_or_validate_after_version_read(
+    connection: &Connection,
+    version: i64,
+) -> Result<(), OpenAttemptError> {
     if version == SCHEMA_VERSION {
         return validate_current_in_read_transaction(connection);
     }
     // Build the immutable expected-schema cache before taking SQLite's writer
     // lock. Its first construction replays every historical migration and can
     // be expensive; holding BEGIN IMMEDIATE during that work made concurrent
-    // first opens exhaust the bounded BUSY/LOCKED retry deadline.
-    contract::validate_migration_source(connection, version)?;
+    // first opens exhaust the bounded BUSY/LOCKED retry deadline. Do not
+    // validate the target here: another opener may already have migrated it
+    // since the version read. Re-read and validate together under the lock.
+    contract::prepare_expected_schemas()?;
     migrate_or_validate_with_before_final(connection, |_| Ok(()))
 }
 
@@ -184,6 +195,8 @@ fn migrate_endpoint_only_v25_to_current(connection: &Connection) -> Result<(), O
     connection.execute_batch(MIGRATE_V31_TO_V32_SQL)?;
     connection.execute_batch(MIGRATE_V32_TO_V33_SQL)?;
     connection.execute_batch(MIGRATE_V33_TO_V34_SQL)?;
+    connection.execute_batch(MIGRATE_V34_TO_V35_SQL)?;
+    connection.execute_batch(MIGRATE_V35_TO_V36_SQL)?;
     Ok(())
 }
 
@@ -252,13 +265,19 @@ fn migrate_late(connection: &Connection, version: i64) -> Result<(), OpenAttempt
     Ok(())
 }
 
-/// Upgrades valid execution/governance v17 through v33 sources to v34.
+/// Upgrades valid execution/governance v17 through v35 sources to v36.
 fn migrate_latest(connection: &Connection, version: i64) -> Result<(), OpenAttemptError> {
     migrate_v17_to_v26(connection, version)?;
     migrate_v27_to_v31(connection, version)?;
     migrate_project_execution_consent(connection, version)?;
     if version <= 33 {
         connection.execute_batch(MIGRATE_V33_TO_V34_SQL)?;
+    }
+    if version <= 34 {
+        connection.execute_batch(MIGRATE_V34_TO_V35_SQL)?;
+    }
+    if version <= 35 {
+        connection.execute_batch(MIGRATE_V35_TO_V36_SQL)?;
     }
     Ok(())
 }
@@ -388,3 +407,7 @@ use location::verify_private_directory_permissions;
 #[cfg(all(test, unix))]
 #[path = "tests/schema_permissions.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/schema_open_interleaving.rs"]
+mod open_interleaving_tests;

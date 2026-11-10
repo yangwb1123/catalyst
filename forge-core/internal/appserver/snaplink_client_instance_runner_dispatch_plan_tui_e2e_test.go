@@ -11,6 +11,11 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,10 +24,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanTUIConvergenceE2EWhenConfigured(t *testing.T) {
@@ -44,7 +45,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanTUIConvergenceE2EW
 
 	issuer, _, token, authenticator := newSnaplinkConvergenceIdentity(t)
 
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	sessionSource, resourceSource, inventorySource := newRunnerTUIProjectionSources(t, owner)
@@ -68,14 +69,14 @@ func TestSnaplinkAuthenticatedClientInstanceRunnerDispatchPlanTUIConvergenceE2EW
 	assertDispatchPlanTUIProductionClosed(t, authenticator, token, dispatchPath, body)
 }
 
-func newRunnerTUIProjectionSources(t *testing.T, owner deviceplacement.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, *fixtureDeviceInventoryReadV2Source) {
+func newRunnerTUIProjectionSources(t *testing.T, owner placementowner.Owner) (*fixtureClientInstanceSessionViewSource, *fixtureClientInstanceResourceViewSource, *fixtureDeviceInventoryReadV2Source) {
 	t.Helper()
-	instances, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{
+	instances, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{
 			Owner: owner,
-			Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-				{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "idle"},
+			Instances: []placementclient.ClientInstanceSessionViewInstance{
+				{InstanceID: "client-tui-001", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "idle"},
 			},
 		},
 	)
@@ -83,7 +84,7 @@ func newRunnerTUIProjectionSources(t *testing.T, owner deviceplacement.Owner) (*
 		t.Fatalf("observe client-instance session view: %v", err)
 	}
 	resourceView := fixtureClientInstanceResourceView(owner)
-	resourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), instances.Instances...)
+	resourceView.Instances = append([]placementclient.ClientInstanceSessionViewInstance(nil), instances.Instances...)
 	if err := resourceView.Validate(); err != nil {
 		t.Fatalf("validate paired resource view: %v", err)
 	}
@@ -96,7 +97,7 @@ func newRunnerTUIProjectionSources(t *testing.T, owner deviceplacement.Owner) (*
 	inventory.Devices[0].Device.AvailableCPUCores = resourceView.Devices[0].AvailableCPUCores
 	inventory.Devices[0].Device.AvailableMemoryBytes = resourceView.Devices[0].AvailableMemoryBytes
 	inventory.Devices[0].Device.AvailableStorage = resourceView.Devices[0].AvailableStorageBytes
-	inventory.Devices[0].Device.GPUs = make([]deviceplacement.GPUDeclarationV2, 0)
+	inventory.Devices[0].Device.GPUs = make([]placementinventory.GPUDeclarationV2, 0)
 	inventorySource := &fixtureDeviceInventoryReadV2Source{value: inventory}
 	sessionSource := &fixtureClientInstanceSessionViewSource{value: instances}
 	resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}

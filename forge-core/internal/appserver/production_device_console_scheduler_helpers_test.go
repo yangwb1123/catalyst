@@ -3,7 +3,8 @@ package appserver
 import (
 	"context"
 	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"os/exec"
 	"testing"
 	"time"
@@ -70,7 +71,7 @@ func runForgeConsoleSchedulerSelectionPreviewE2EWithToken(
 	input := struct {
 		APIURL                 string                           `json:"api_url"`
 		AccessToken            string                           `json:"access_token"`
-		Owner                  deviceplacement.Owner            `json:"owner"`
+		Owner                  placementowner.Owner             `json:"owner"`
 		ClientKinds            []string                         `json:"client_kinds"`
 		Request                schedulerSelectionPreviewRequest `json:"request"`
 		ExpectedConversationID string                           `json:"expected_conversation_id"`
@@ -82,7 +83,7 @@ func runForgeConsoleSchedulerSelectionPreviewE2EWithToken(
 		ExpectedInstanceID     string                           `json:"expected_instance_id"`
 	}{
 		APIURL: apiURL, AccessToken: token,
-		Owner:       deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		Owner:       placementowner.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		ClientKinds: []string{"web", "app", "mobile"},
 		Request: schedulerSelectionPreviewRequest{
 			ConversationID: conversationID, RunID: runID, AttemptID: "attempt-1",
@@ -130,7 +131,7 @@ func runForgeConsoleSchedulerSelectionPreviewGateE2EWithToken(
 	input := struct {
 		APIURL                 string                           `json:"api_url"`
 		AccessToken            string                           `json:"access_token"`
-		Owner                  deviceplacement.Owner            `json:"owner"`
+		Owner                  placementowner.Owner             `json:"owner"`
 		Request                schedulerSelectionPreviewRequest `json:"request"`
 		ExpectedConversationID string                           `json:"expected_conversation_id"`
 		ExpectedRunID          string                           `json:"expected_run_id"`
@@ -141,7 +142,7 @@ func runForgeConsoleSchedulerSelectionPreviewGateE2EWithToken(
 		ExpectedInstanceID     string                           `json:"expected_instance_id"`
 	}{
 		APIURL: apiURL, AccessToken: token,
-		Owner: deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		Owner: placementowner.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		Request: schedulerSelectionPreviewRequest{
 			ConversationID: conversationID, RunID: runID, AttemptID: "attempt-1",
 			Requirements: requirements,

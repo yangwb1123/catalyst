@@ -7,6 +7,10 @@ use super::{
     Command, GlobalOptions, next_value, parse_optional_id_and_limit, require_empty, usage,
 };
 
+#[path = "intent_run/queue_args.rs"]
+mod intent_queue_args;
+pub use intent_queue_args::IntentQueueCommand;
+
 const DEFAULT_MAX_OUTPUT_TOKENS: u32 = 4_096;
 const MAX_OUTPUT_TOKENS: u32 = 32_768;
 const MAX_ALLOWED_READS: usize = 32;
@@ -14,6 +18,20 @@ const MAX_ALLOWED_READ_PATH_BYTES: usize = 1_024;
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum RunCommand {
+    IntentQueue(IntentQueueCommand),
+    IntentProfile {
+        profile: PathBuf,
+    },
+    ExecuteIntent {
+        intent_id: String,
+        owner: PathBuf,
+        profile: PathBuf,
+    },
+    PrepareIntent {
+        intent_id: String,
+        owner: PathBuf,
+        profile: PathBuf,
+    },
     Start {
         conversation_id: String,
         prompt_id: String,
@@ -61,6 +79,13 @@ pub(super) fn parse(
     global: &mut GlobalOptions,
 ) -> Result<Command, String> {
     match tokens.pop_front().as_deref() {
+        Some(operation @ ("list-intents" | "show-intent" | "cancel-intent")) => {
+            intent_queue_args::parse(operation, tokens)
+        }
+        Some("intent-profile") => parse_intent_profile(tokens),
+        Some(operation @ ("prepare-intent" | "execute-intent")) => {
+            parse_local_intent(operation, tokens)
+        }
         Some("start") => parse_start(tokens, global),
         Some("list") => parse_list(tokens),
         Some("show") => parse_show(tokens),
@@ -72,6 +97,47 @@ pub(super) fn parse(
         Some(value) => Err(with_usage(&format!("unknown run command '{value}'"))),
         None => Err(with_usage("run command is required")),
     }
+}
+
+fn parse_intent_profile(tokens: &mut VecDeque<String>) -> Result<Command, String> {
+    let profile = next_value(tokens, "run intent-profile")?.into();
+    require_empty(tokens)?;
+    Ok(Command::Run(RunCommand::IntentProfile { profile }))
+}
+
+fn parse_local_intent(operation: &str, tokens: &mut VecDeque<String>) -> Result<Command, String> {
+    let intent_id = next_value(tokens, operation)?;
+    let mut owner = None;
+    let mut profile = None;
+    while let Some(option) = tokens.pop_front() {
+        let slot = match option.as_str() {
+            "--owner" => &mut owner,
+            "--profile" => &mut profile,
+            _ => {
+                return Err(with_usage(&format!(
+                    "unknown {operation} option '{option}'"
+                )));
+            }
+        };
+        set_once(slot, PathBuf::from(next_value(tokens, &option)?), &option)?;
+    }
+    let owner = owner.ok_or_else(|| with_usage(&format!("{operation} requires --owner FILE")))?;
+    let profile =
+        profile.ok_or_else(|| with_usage(&format!("{operation} requires --profile FILE")))?;
+    let command = if operation == "execute-intent" {
+        RunCommand::ExecuteIntent {
+            intent_id,
+            owner,
+            profile,
+        }
+    } else {
+        RunCommand::PrepareIntent {
+            intent_id,
+            owner,
+            profile,
+        }
+    };
+    Ok(Command::Run(command))
 }
 
 fn parse_start(

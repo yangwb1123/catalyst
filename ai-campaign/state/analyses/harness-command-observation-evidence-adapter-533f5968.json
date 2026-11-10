@@ -1,0 +1,62 @@
+[
+  {
+    "title": "Reject provably contradictory stream digests",
+    "problem": "Verified in Python and Rust: a single-output-stream observation can have a combined digest different from that stream and still produce sealed Evidence. Cross-stream validation checks counts, not this necessary digest relationship. Proposed: reject these contradictions without claiming preimage verification.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/command_observation_evidence_adapter/adapter.py:_validate_streams",
+      "harness/command_observation_evidence_adapter/adapter.py:_build_record",
+      "forge-core/internal/commandobservationevidencecontract/validate.go:validateStreams",
+      "forge-runtime/crates/domain/src/command_observation_evidence_contract/validation.rs:validate_streams",
+      "docs/adr/0049-command-observation-evidence-adapter-v1.md"
+    ],
+    "acceptance": [
+      "Python, Go and Rust reject stdout-only and stderr-only observations whose combined full digest differs from the nonempty stream, even when each stream independently satisfies retention invariants.",
+      "For single-output-stream observations with equal retained lengths, mismatching retained digests are rejected.",
+      "Existing goldens, valid interleaved captures and truncation tests remain passing; no preimage-authentication or PASS claim is introduced."
+    ]
+  },
+  {
+    "title": "Enforce complete request bounds in Rust digest helpers",
+    "problem": "Verified: with 257 sorted subjects, Rust command_sha256 and source_snapshot_sha256 succeed while request_sha256 rejects the request. The first two helpers canonicalize only their subobjects, skipping request-wide limits that Python enforces. Proposed: share complete bounded request validation before returning any digest.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "forge-runtime/crates/domain/src/command_observation_evidence_contract/codec.rs:command_sha256",
+      "forge-runtime/crates/domain/src/command_observation_evidence_contract/codec.rs:source_snapshot_sha256",
+      "forge-runtime/crates/domain/src/command_observation_evidence_contract/validation.rs:validate_binding",
+      "harness/command_observation_evidence_adapter/adapter.py:_require_valid_request",
+      "forge-runtime/crates/domain/src/command_observation_evidence_contract/tests/strict.rs:exported_digest_helpers_reject_invalid_complete_requests"
+    ],
+    "acceptance": [
+      "All three Rust request-based digest helpers reject 257 sorted subjects or supersedes_record_ids.",
+      "All three reject requests exceeding 131072 canonical bytes even when command and observation separately fit.",
+      "Valid boundary inputs preserve existing cross-language canonical bytes and digests."
+    ]
+  },
+  {
+    "title": "Make object-based validation consistently fail closed",
+    "problem": "Verified: subjects containing a lone surrogate cause validate_request and adapt_request to raise UnicodeEncodeError; mixed-type extra object keys can raise TypeError. Semantic processing precedes canonical structural validation. Proposed: reject malformed objects through bounded validation errors rather than leaking incidental exceptions.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/command_observation_evidence_adapter/adapter.py:_identifier_list",
+      "harness/command_observation_evidence_adapter/adapter.py:_exact_fields",
+      "harness/command_observation_evidence_adapter/adapter.py:validate_request",
+      "harness/command_observation_evidence_adapter/codec.py:_walk_limits",
+      "harness/test_command_observation_evidence_adapter_check.py"
+    ],
+    "acceptance": [
+      "Lone-surrogate identifiers and mixed-type object keys return nonempty validation issues without UnicodeEncodeError or TypeError.",
+      "adapt_request and request-based digest helpers raise ContractError for those inputs and return no partial result.",
+      "Oversized objects are rejected before field-set construction or diagnostic sorting; existing golden and read-only CLI tests pass."
+    ]
+  }
+]

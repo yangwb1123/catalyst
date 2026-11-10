@@ -6,19 +6,19 @@ use sha2::{Digest, Sha256};
 
 const RUN_STORE: &str = "crates/domain/src/run_store.rs";
 const RUN_STORE_SHA256: &str = "3e1dcec4391811039c9816fe6429790fef1adc63020a0b71455fc6dbdaa517fa";
-const REMOTE_LOGIN: &str = "crates/interfaces/src/remote_login.rs";
+const REMOTE_LOGIN: &str = "crates/interfaces/src/remote_command/remote_login.rs";
 const REMOTE_LOGIN_SHA256: &str =
-    "feb4a5f797b867475fc2e7150d735077c3326cf5a501d509ed7887feaa368a2b";
+    "34702b7f0a14c3afefcdffe9839267ea3a4d1698d36e0a82bdc72ad54f472aeb";
 const RUNTIME_RPC_VALIDATION: &str = "crates/interfaces/src/runtime_rpc/validation.rs";
 const RUNTIME_RPC_VALIDATION_SHA256: &str =
     "7ca91fea365695fb54c44e12815a9994cbc704db84a1953370f04f1397e4da8d";
-const RESOURCE_SUMMARY: &str = "crates/interfaces/src/device_resource_summary_command.rs";
+const RESOURCE_SUMMARY: &str = "crates/interfaces/src/device/device_resource_summary_command.rs";
 const RESOURCE_SUMMARY_SHA256: &str =
-    "fcc66afb929113cb774eb5dfb3e5d77580c8ac59223ac0b59741b35d4ae83f6c";
+    "ebb806225be25a7e065cea6f60c5ac171e6568a78948c0edaa31f4808e21e817";
 const SESSION_OBSERVATION: &str =
-    "crates/interfaces/src/device_resource_summary_command/session_observation.rs";
+    "crates/interfaces/src/device/device_resource_summary_command/session_observation.rs";
 const SESSION_OBSERVATION_SHA256: &str =
-    "ec362d1fb62653cfcf056caf7de0312594bf1cfa8d11e9fa86c448ca300901f9";
+    "1c057877543e50ac7b404f4d8fb77d2264fa3485819ded126ee525111d25a89e";
 const INERT_FLAGS: &[&[u8]] = &[
     b"default",
     b"deny_unknown_fields",

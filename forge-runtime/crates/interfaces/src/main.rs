@@ -5,39 +5,7 @@ mod args;
 mod cli_usage;
 mod client_instance_session_scope;
 mod demo;
-mod device_attempt_request_command;
-mod device_client_instance_resource_view_command;
-mod device_client_instance_scheduler_selection_preview_command;
-mod device_client_session_view_command;
-mod device_command;
-mod device_credential_candidate_command;
-mod device_dispatch;
-mod device_execution_lease_checkpoint_command;
-mod device_heartbeat_persistence_command;
-mod device_identity_proof_command;
-mod device_inventory_command;
-mod device_inventory_observation_v2_command;
-mod device_inventory_persisted_observation_command;
-mod device_inventory_persistence_command;
-mod device_inventory_placement_batch_evaluation_command;
-mod device_inventory_placement_evaluation_command;
-mod device_inventory_placement_evaluation_v2_command;
-mod device_inventory_snapshot_command;
-mod device_inventory_status_command;
-mod device_json_unique;
-mod device_pending_run_intent_command;
-mod device_resource_summary_command;
-mod device_run_attempt_lease_dispatch_preflight_command;
-mod device_run_execution_evidence_command;
-mod device_run_intent_command;
-mod device_run_observed_command;
-mod device_runner_attempt_boundary_command;
-mod device_runner_dispatch_plan_command;
-mod device_runner_execution_intent_command;
-mod device_runner_lease_fencing_command;
-mod device_runner_receipt_command;
-mod device_session_runner_receipt_command;
-mod device_session_runner_receipt_history_command;
+mod device;
 mod governance_journal;
 mod group_agent_graph;
 mod group_analysis_panel_command;
@@ -51,6 +19,8 @@ mod group_run_output;
 mod hub_command;
 mod hub_output;
 mod human_event_sink;
+#[path = "intent_run/mod.rs"]
+mod intent_run_command;
 mod openai_prepared_dispatch;
 mod remote_command;
 mod remote_credential_candidate;
@@ -97,7 +67,7 @@ async fn dispatch(args: &Args) -> ExitCode {
         }
         Command::Version => cli_usage::version::run(args.json),
         Command::Demo(demo_args) => run_demo(demo_args, args.project.as_deref()).await,
-        Command::Device(command) => device_dispatch::run(command, args.json),
+        Command::Device(command) => device::device_dispatch::run(command, args.json),
         Command::Agent(agent_args) => run_agent(args, agent_args).await,
         Command::Governance(command) => run_governance_journal(args, command),
         Command::Remote(command) => remote_dispatch::run(args, command).await,
@@ -121,47 +91,61 @@ async fn dispatch(args: &Args) -> ExitCode {
 
 async fn run_project_command(args: &Args, command: &args::RunCommand) -> ExitCode {
     match command {
-        args::RunCommand::Start {
-            conversation_id,
-            prompt_id,
-            read_path,
-            allowed_read_paths,
-            live,
-            model,
-            max_output_tokens,
-        } => {
-            let mode = if *live {
-                run_command::StartMode::Live
-            } else {
-                run_command::StartMode::Deterministic
-            };
-            let max_tool_calls = if *live && allowed_read_paths.is_empty() {
-                0
-            } else {
-                4
-            };
-            run_persisted(
-                args,
-                run_command::StartOptions {
-                    conversation_id,
-                    prompt_id,
-                    read_path,
-                    allowed_read_paths,
-                    mode,
-                    model: model.as_deref(),
-                    max_output_tokens: *max_output_tokens,
-                    output: run_command::StartOutput::JsonLines,
-                    max_turns: 4,
-                    max_tool_calls,
-                },
-            )
-            .await
-        }
+        args::RunCommand::ExecuteIntent {
+            intent_id,
+            owner,
+            profile,
+        } => intent_run_command::execute_run(args, intent_id, owner, profile).await,
+        args::RunCommand::IntentProfile { .. }
+        | args::RunCommand::PrepareIntent { .. }
+        | args::RunCommand::IntentQueue(_) => intent_run_command::execute(args, command),
+        args::RunCommand::Start { .. } => run_started(args, command).await,
         args::RunCommand::Resume { run_id } => run_resumed(args, run_id).await,
         args::RunCommand::Restart { run_id } => run_restarted(args, run_id),
         args::RunCommand::Branch { run_id } => run_branched(args, run_id),
         _ => run_hub(args),
     }
+}
+
+async fn run_started(args: &Args, command: &args::RunCommand) -> ExitCode {
+    let args::RunCommand::Start {
+        conversation_id,
+        prompt_id,
+        read_path,
+        allowed_read_paths,
+        live,
+        model,
+        max_output_tokens,
+    } = command
+    else {
+        return ExitCode::FAILURE;
+    };
+    let mode = if *live {
+        run_command::StartMode::Live
+    } else {
+        run_command::StartMode::Deterministic
+    };
+    let max_tool_calls = if *live && allowed_read_paths.is_empty() {
+        0
+    } else {
+        4
+    };
+    run_persisted(
+        args,
+        run_command::StartOptions {
+            conversation_id,
+            prompt_id,
+            read_path,
+            allowed_read_paths,
+            mode,
+            model: model.as_deref(),
+            max_output_tokens: *max_output_tokens,
+            output: run_command::StartOutput::JsonLines,
+            max_turns: 4,
+            max_tool_calls,
+        },
+    )
+    .await
 }
 
 fn run_branched(args: &Args, parent_run_id: &str) -> ExitCode {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -32,7 +33,7 @@ type requestFixtureCase struct {
 type requestFixtureExpected struct {
 	Accepted          bool     `json:"accepted"`
 	Error             string   `json:"error"`
-	initialState      string   `json:"initial_state"`
+	InitialState      string   `json:"initial_state"`
 	RequestedEffects  []string `json:"requested_effects"`
 	ApprovalRecordIDs []string `json:"approval_record_ids"`
 }
@@ -40,7 +41,7 @@ type requestFixtureExpected struct {
 func TestAttemptRequestContractFixture(t *testing.T) {
 	path := os.Getenv("FORGE_ATTEMPT_REQUEST_FIXTURE")
 	if path == "" {
-		t.Skip("FORGE_ATTEMPT_REQUEST_FIXTURE is set by the cross-repository contract test")
+		path = filepath.Join("..", "..", "..", "docs", "contracts", "fixtures", "forge-attempt-request-v1.json")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -85,7 +86,7 @@ func verifyRequestFixtureCase(t *testing.T, testCase requestFixtureCase) {
 	if err != nil {
 		t.Fatalf("request rejected: %v", err)
 	}
-	if request.initialState() != testCase.Expected.initialState {
+	if request.initialState() != testCase.Expected.InitialState {
 		t.Fatalf("state=%q", request.initialState())
 	}
 	effects := request.RequestedEffects()

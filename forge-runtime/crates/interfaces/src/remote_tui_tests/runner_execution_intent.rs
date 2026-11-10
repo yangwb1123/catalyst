@@ -35,10 +35,10 @@ fn selected_instance_state(inventory: Value, resource: Value) -> TuiState {
 }
 
 fn runner_execution_intent_response(request: &Value) -> Value {
-    let typed_request: forge_runtime_domain::execution::runner_execution_intent::RunnerExecutionIntentRequest =
+    let typed_request: forge_runner_domain::runner_execution_intent::RunnerExecutionIntentRequest =
         serde_json::from_value(request.clone()).unwrap();
     serde_json::to_value(
-        forge_runtime_domain::execution::runner_execution_intent::observe_runner_execution_intent(
+        forge_runner_domain::runner_execution_intent::observe_runner_execution_intent(
             typed_request,
         )
         .unwrap(),

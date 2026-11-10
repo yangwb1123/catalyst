@@ -4,17 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/deviceheartbeat"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	inventorylifecyclefiles "forgeos/forge-core/internal/deviceinventory/lifecyclefiles"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
+	"forgeos/forge-core/internal/statefs"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceheartbeat"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
-	"forgeos/forge-core/internal/statefs"
 )
 
 func TestPersistedLifecycleRegistryFileSetReadSourceProjectsAllInstancesThroughCandidates(t *testing.T) {
@@ -22,7 +22,7 @@ func TestPersistedLifecycleRegistryFileSetReadSourceProjectsAllInstancesThroughC
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	first := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
 	second := lifecycleRegistrySourceState(t, owner, "device-b", "runner-b", 1)
-	path := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{second, first})
+	path := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{second, first})
 	source := newPersistedLifecycleRegistryFileSetReadSource(path, 200_000)
 
 	v1Handler := authenticator.Handler(newDeviceInventoryReadCandidateRoutes(&deviceInventoryReadCandidateConfig{
@@ -48,11 +48,11 @@ func TestPersistedLifecycleRegistryFileSetReadSourceProjectsAllInstancesThroughC
 
 func assertLifecycleRegistryV1Observation(t *testing.T, response *httptest.ResponseRecorder, owner deviceidentity.Owner) {
 	t.Helper()
-	var v1 deviceplacement.SessionDeviceObservationInventory
+	var v1 placementsession.SessionDeviceObservationInventory
 	if err := json.Unmarshal(response.Body.Bytes(), &v1); err != nil {
 		t.Fatalf("decode registry v1 observation: %v", err)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventory(v1); err != nil {
+	if err := placementsession.ValidateSessionDeviceObservationInventory(v1); err != nil {
 		t.Fatalf("validate registry v1 observation: %v", err)
 	}
 	if v1.Owner.Subject != owner.Subject || len(v1.Devices) != 2 ||
@@ -65,14 +65,14 @@ func assertLifecycleRegistryV1Observation(t *testing.T, response *httptest.Respo
 
 func assertLifecycleRegistryV2Observation(
 	t *testing.T, v2Response *httptest.ResponseRecorder, owner deviceidentity.Owner,
-	first, second deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	first, second inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 ) {
 	t.Helper()
-	var v2 deviceplacement.SessionDeviceObservationInventoryV2
+	var v2 placementinventory.SessionDeviceObservationInventoryV2
 	if err := json.Unmarshal(v2Response.Body.Bytes(), &v2); err != nil {
 		t.Fatalf("decode registry v2 observation: %v", err)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(v2); err != nil {
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(v2); err != nil {
 		t.Fatalf("validate registry v2 observation: %v", err)
 	}
 	if v2.Owner.Subject != owner.Subject || len(v2.Devices) != 2 ||
@@ -85,21 +85,21 @@ func assertLifecycleRegistryV2Observation(
 
 func TestPersistedLifecycleRegistryFileSetReadSourceBindsOwnerAndContext(t *testing.T) {
 	owner := deviceidentity.Owner{Issuer: "https://id.example", Subject: "account-42", TenantID: "tenant-slate"}
-	path := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+	path := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 		lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1),
 	})
 	source := newPersistedLifecycleRegistryFileSetReadSource(path, 200_000)
 
-	_, err := source.ReadOwnedDeviceInventoryV2(context.Background(), model.Owner{
+	_, err := source.readOwnedDeviceInventoryV2(context.Background(), sessionOwner{
 		Issuer: owner.Issuer, Subject: "account-foreign", TenantID: owner.TenantID,
 	})
-	if !errors.Is(err, deviceinventory.ErrPersistedLifecycleRegistryOwnerMismatch) {
-		t.Fatalf("foreign owner error=%v, want %v", err, deviceinventory.ErrPersistedLifecycleRegistryOwnerMismatch)
+	if !errors.Is(err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryOwnerMismatch) {
+		t.Fatalf("foreign owner error=%v, want %v", err, inventorylifecyclefiles.ErrPersistedLifecycleRegistryOwnerMismatch)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := source.ReadOwnedDeviceInventory(ctx, model.Owner{
+	if _, err := source.readOwnedDeviceInventory(ctx, sessionOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled context error=%v, want %v", err, context.Canceled)
@@ -109,7 +109,7 @@ func TestPersistedLifecycleRegistryFileSetReadSourceBindsOwnerAndContext(t *test
 func writeLifecycleRegistrySourceFile(
 	t *testing.T,
 	owner deviceidentity.Owner,
-	states []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	states []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 ) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "lifecycle-registry.json")
@@ -121,13 +121,13 @@ func writeLifecycleRegistrySourceFileAtPath(
 	t *testing.T,
 	path string,
 	owner deviceidentity.Owner,
-	states []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
+	states []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
 ) {
 	t.Helper()
 	envelope := struct {
-		SchemaVersion string                                                       `json:"schema_version"`
-		Owner         deviceidentity.Owner                                         `json:"owner"`
-		States        []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState `json:"states"`
+		SchemaVersion string                                                          `json:"schema_version"`
+		Owner         deviceidentity.Owner                                            `json:"owner"`
+		States        []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState `json:"states"`
 	}{
 		SchemaVersion: "forge.device-enrollment-heartbeat-lifecycle-file-set/v1",
 		Owner:         owner,
@@ -148,7 +148,7 @@ func lifecycleRegistrySourceState(
 	deviceID string,
 	instanceID string,
 	sequence uint64,
-) deviceinventory.PersistedEnrollmentHeartbeatLifecycleState {
+) inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState {
 	t.Helper()
 	keyID := "key-" + deviceID
 	challengeID := "challenge-" + deviceID
@@ -175,7 +175,7 @@ func lifecycleRegistrySourceState(
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := deviceinventory.EnrollmentHeartbeatLifecycleInput{
+	input := inventorylifecycle.EnrollmentHeartbeatLifecycleInput{
 		Owner: owner, Device: device, Challenge: challenge, Proof: proof,
 		Heartbeat: deviceheartbeat.Heartbeat{
 			DeviceID: deviceID, InstanceID: instanceID, Generation: 1,
@@ -185,7 +185,7 @@ func lifecycleRegistrySourceState(
 		ServerObservedAtMS: 100_000 + sequence*1_000, LeaseTTLMS: 60_000,
 		IdentityNowMS: 120_000, EvaluatedAtMS: 120_000, StaleAfterMS: 60_000,
 	}
-	state, _, err := deviceinventory.CommitPersistedEnrollmentHeartbeatLifecycle(nil, 0, input)
+	state, _, err := inventorylifecycle.CommitPersistedEnrollmentHeartbeatLifecycle(nil, 0, input)
 	if err != nil {
 		t.Fatalf("build lifecycle source state: %v", err)
 	}

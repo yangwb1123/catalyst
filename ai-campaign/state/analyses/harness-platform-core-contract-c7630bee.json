@@ -1,0 +1,64 @@
+[
+  {
+    "title": "Expose request-bound verification through a staged byte-pair checker",
+    "problem": "The CLI validates requests and receipts separately but cannot invoke validate_verification_exchange on an explicit pair. A receipt with an incorrect request digest therefore passes standalone structural checking, although paired validation rejects it. Proposed: add an explicit exchange operation preserving the documented cross-document validation order.",
+    "value": 8,
+    "risk_reduction": 8,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/platform_core_contract/check.py:_parser",
+      "harness/platform_core_contract/check.py:_run",
+      "harness/platform_core_contract/verification.py:validate_verification_exchange",
+      "harness/platform_core_contract/test_receipts.py:PlatformCoreReceiptSemanticTests.test_exchange_uses_global_stage_order",
+      "docs/contracts/platform-core-receipt-v1.md"
+    ],
+    "acceptance": [
+      "The proposed exchange CLI accepts the golden request/receipt pair and rejects incorrect request digests, mismatched inputs/scopes, and missing or extra results.",
+      "A request relation failure combined with an invalid receipt state returns pc_state_invalid, preserving global stage precedence.",
+      "Both inputs retain canonical-byte and size checks; existing standalone modes and non-authority markers remain compatible.",
+      "python3 -B -m unittest discover -s harness/platform_core_contract -p 'test_*.py' passes."
+    ]
+  },
+  {
+    "title": "Independently validate bytes emitted by durable producers",
+    "problem": "The reviewed workspace creation and Attempt admission tests validate emitted bytes with their own language binding; Harness golden tests consume fixed fixtures. Proposed: cross-check actual stored producer output with the independent Python implementation. No producer incompatibility has been verified.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 5,
+    "confidence": 9,
+    "evidence": [
+      "forge-core/internal/workspace/application/create_test.go:TestCreateSpaceEmitsExactCanonicalCommandAndEvent",
+      "forge-core/internal/controlstore/read.go:Events",
+      "forge-runtime/crates/infrastructure/src/sqlite_execution/event.rs:prepare",
+      "forge-runtime/crates/infrastructure/tests/attempt_admission.rs:admission_reopens_with_all_bindings_and_retained_pending_event",
+      "harness/platform_core_contract/test_contract.py:PlatformCoreGoldenTests.test_all_canonical_digests_and_round_trips_match"
+    ],
+    "acceptance": [
+      "Integration tests obtain workspace Command/Event bytes and admitted Attempt Event bytes through existing application/journal APIs and validate them independently in Python.",
+      "Producer and Python canonical bytes and domain-separated digests match exactly, including after store reopen and exact replay.",
+      "Noncanonical bytes and altered scope/message bindings fail independent validation.",
+      "Tests run offline against temporary stores without adding production transport or authority."
+    ]
+  },
+  {
+    "title": "Redact and structure checker diagnostics",
+    "problem": "check.main prints exceptions verbatim, while state and duplicate-key errors interpolate caller-controlled text. A malformed receipt status sentinel was reproduced in stderr. Proposed: provide bounded, value-redacted diagnostics and optional structured rejection output instead of requiring automation to parse prose.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/platform_core_contract/check.py:main",
+      "harness/platform_core_contract/codec.py:ContractError",
+      "harness/platform_core_contract/codec.py:_pairs_object",
+      "harness/platform_core_contract/verification.py:_validate_status",
+      "harness/platform_core_contract/execution_receipt.py:_validate_terminal_state"
+    ],
+    "acceptance": [
+      "Rejected status, extension-key, and duplicate-key inputs containing a sentinel never echo that sentinel to stdout or stderr.",
+      "Proposed structured errors expose stable rejection codes without raw input values; unavailable-file failures remain distinguishable from contract rejection.",
+      "Diagnostic output has a tested size ceiling, and existing success markers and exit codes remain compatible."
+    ]
+  }
+]

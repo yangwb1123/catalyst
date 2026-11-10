@@ -1,0 +1,45 @@
+[
+  {
+    "title": "Enforce canonical byte budgets before allocating serialized output",
+    "problem": "Verified: bounded_canonical_json serializes the entire object before checking its byte ceiling. A malformed shared-reference Grant reproduced MemoryError under a 64 MiB subprocess limit despite the 1 MiB Grant ceiling. Proposed: budget-aware traversal or encoding, following the existing Go remaining-byte measurement approach.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 4,
+    "confidence": 10,
+    "evidence": [
+      "harness/capability_grant_contract/canonical.py:87",
+      "harness/capability_grant_contract/grant.py:129",
+      "harness/bootstrap_grant_issuance_contract/canonical.py:18",
+      "forge-core/internal/capabilitygrantcontract/canonical_measure.go:8",
+      "skills/policy-authority/scripts/_vendor/capability_grant_contract/canonical.py:87"
+    ],
+    "acceptance": [
+      "Under a 64 MiB subprocess memory limit, shared-reference oversized inputs to bounded_canonical_json and validate_grant produce ContractError rather than MemoryError.",
+      "Existing full-document and digest-preimage boundary tests pass without changing golden canonical bytes or digests.",
+      "python3 -B -m unittest discover -s harness -p 'test_capability_grant*.py' passes.",
+      "python3 -I -B skills/policy-authority/scripts/check_package.py passes after synchronizing vendored sources and manifest."
+    ]
+  },
+  {
+    "title": "Reject mismatched IP-family tags with ContractError",
+    "problem": "Verified: host_kind='ipv6' with host='192.0.2.1' accesses IPv4Address.ipv4_mapped and raises AttributeError through decode_request. The checker catches only ContractError, so malformed input escapes its controlled diagnostic path. The vendored implementation contains the same defect. Proposed: verify address family before accessing IPv6-only attributes.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/capability_grant_contract/shape.py:206",
+      "harness/capability_grant_contract/shape.py:214",
+      "harness/capability_grant_contract_check.py:53",
+      "skills/policy-authority/scripts/_vendor/capability_grant_contract/shape.py:214",
+      "forge-core/internal/capabilitygrantcontract/validate_primitives.go:123",
+      "forge-runtime/crates/domain/src/capability_grant_contract/primitives.rs:137"
+    ],
+    "acceptance": [
+      "IPv4 literals tagged ipv6 and IPv6 literals tagged ipv4 raise ContractError through Grant validation, request decoding, and assessment evaluation.",
+      "The checker exits 1 with its controlled error diagnostic and no traceback for wrong-family input.",
+      "Valid DNS, IPv4, and IPv6 inputs retain existing behavior; mapped IPv6 and zone identifiers remain rejected.",
+      "Python contract tests, Go capabilitygrantcontract tests, Rust capability_grant_contract tests, and portable package integrity checks pass."
+    ]
+  }
+]

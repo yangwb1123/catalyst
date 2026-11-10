@@ -49,7 +49,7 @@ func serveDevicePlacementPreview(w http.ResponseWriter, r *http.Request) {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "placement preview request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return

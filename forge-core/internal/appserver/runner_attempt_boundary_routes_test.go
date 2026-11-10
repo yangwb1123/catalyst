@@ -4,18 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementattempt "forgeos/forge-core/internal/deviceplacement/attempt"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
+	"forgeos/forge-core/internal/executionattempt"
 	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionattempt"
 )
 
 func TestRunnerAttemptBoundaryPreviewRequiresAcceptedAssemblyAndAuth(t *testing.T) {
@@ -33,12 +34,12 @@ func TestRunnerAttemptBoundaryPreviewRequiresAcceptedAssemblyAndAuth(t *testing.
 	if accepted.Code != http.StatusOK {
 		t.Fatalf("accepted attempt boundary status=%d body=%q", accepted.Code, accepted.Body.String())
 	}
-	var observation deviceplacement.RunnerAttemptBoundaryObservation
+	var observation placementattempt.RunnerAttemptBoundaryObservation
 	if err := json.Unmarshal(accepted.Body.Bytes(), &observation); err != nil {
 		t.Fatal(err)
 	}
 	if err := observation.Validate(); err != nil || !observation.AttemptBoundaryReady ||
-		observation.Authority != (deviceplacement.RunnerAttemptBoundaryAuthority{}) {
+		observation.Authority != (placementattempt.RunnerAttemptBoundaryAuthority{}) {
 		t.Fatalf("attempt boundary observation=%#v err=%v", observation, err)
 	}
 	if strings.Contains(accepted.Body.String(), "fencing_token") ||
@@ -53,7 +54,7 @@ func TestRunnerAttemptBoundaryPreviewRejectsStaleLeaseAfterRenewal(t *testing.T)
 	path := fmt.Sprintf(runnerAttemptBoundaryPath, "conversation-1", "run-1")
 	staleBody := runnerAttemptBoundaryBody(t, fixture.owner, executionattempt.BeginStarting)
 
-	leaseAdapter, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
+	leaseAdapter, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
 		fixture.leasePath, fixture.owner, func() (string, error) { return "token-b", nil },
 	)
 	if err != nil {
@@ -113,7 +114,7 @@ func TestRunnerAttemptBoundaryPreviewReusesLifecycleAndAuthorityGates(t *testing
 	if invalidLifecycle.Code != http.StatusOK {
 		t.Fatalf("invalid lifecycle status=%d body=%q", invalidLifecycle.Code, invalidLifecycle.Body.String())
 	}
-	var observation deviceplacement.RunnerAttemptBoundaryObservation
+	var observation placementattempt.RunnerAttemptBoundaryObservation
 	if err := json.Unmarshal(invalidLifecycle.Body.Bytes(), &observation); err != nil {
 		t.Fatal(err)
 	}
@@ -148,11 +149,11 @@ func newRunnerAttemptBoundaryRouteFixture(t *testing.T) runnerAttemptBoundaryRou
 	t.Helper()
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 		lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1),
 	})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	leaseAdapter, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
+	leaseAdapter, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
 		leasePath, owner, func() (string, error) { return "token-a", nil },
 	)
 	if err != nil {
@@ -187,7 +188,7 @@ func newRunnerAttemptBoundaryRouteFixtureWithoutAuthority(t *testing.T) runnerAt
 	t.Helper()
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 		lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1),
 	})
 	activation := acceptedRunnerAttemptBoundaryActivation()
@@ -204,7 +205,7 @@ func newRunnerAttemptBoundaryRouteFixtureNonExecute(t *testing.T) runnerAttemptB
 	t.Helper()
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 		lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1),
 	})
 	activation := acceptedInventoryActivation()
@@ -232,12 +233,12 @@ func acceptedRunnerAttemptBoundaryActivation() devicefabricgate.Request {
 func runnerAttemptBoundaryBody(t *testing.T, owner deviceidentity.Owner, transition executionattempt.Transition) string {
 	t.Helper()
 	transport := runnerTransportAdmissionObservation(t)
-	request := deviceplacement.RunnerAttemptBoundaryPreviewRequest{
-		RunnerExecutionBoundaryPreviewRequest: deviceplacement.RunnerExecutionBoundaryPreviewRequest{
+	request := placementattempt.RunnerAttemptBoundaryPreviewRequest{
+		RunnerExecutionBoundaryPreviewRequest: placementdispatch.RunnerExecutionBoundaryPreviewRequest{
 			Owner: ownerToPlacement(owner), ConversationID: "conversation-1", RunID: "run-1",
 			AttemptID: "attempt-1", AttemptState: "accepted", Command: runnerDispatchAdmissionIntent(t),
 			Transport: transport, ExpectedPayloadSHA256: transport.PayloadSHA256,
-			Controls: deviceplacement.RunnerExecutionBoundaryControls{EffectState: "not_started"},
+			Controls: placementdispatch.RunnerExecutionBoundaryControls{EffectState: "not_started"},
 		},
 		Transition: transition,
 	}

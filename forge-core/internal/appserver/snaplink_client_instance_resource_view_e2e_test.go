@@ -8,6 +8,10 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceheartbeat"
+	inventorypersistence "forgeos/forge-core/internal/deviceinventory/persistence"
+	inventorysnapshot "forgeos/forge-core/internal/deviceinventory/snapshot"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,10 +20,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/deviceheartbeat"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceResourceViewE2EWhenConfigured(t *testing.T) {
@@ -29,7 +29,7 @@ func TestSnaplinkAuthenticatedClientInstanceResourceViewE2EWhenConfigured(t *tes
 
 	issuer, token, authenticator := newSnaplinkObservationE2EAuthenticator(t)
 
-	owner := deviceinventory.SnapshotOwner{
+	owner := inventorysnapshot.SnapshotOwner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	server := newClientInstanceResourceViewE2EServer(t, authenticator.Handler, owner)
@@ -64,7 +64,7 @@ func TestSnaplinkAuthenticatedClientInstanceResourceViewE2EWhenConfigured(t *tes
 }
 
 func newClientInstanceResourceViewE2EServer(
-	t *testing.T, authenticate func(http.Handler) http.Handler, owner deviceinventory.SnapshotOwner,
+	t *testing.T, authenticate func(http.Handler) http.Handler, owner inventorysnapshot.SnapshotOwner,
 ) *httptest.Server {
 	t.Helper()
 	first := persistedInventoryReadSourceState(t, owner)
@@ -83,14 +83,14 @@ func newClientInstanceResourceViewE2EServer(
 	second.Runner.Liveness = "offline"
 	second.Device.ApprovalState = "pending"
 	second.Device.CordonState = "cordoned"
-	instances := []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-mobile", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "offline"},
-		{InstanceID: "client-app", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
-		{InstanceID: "client-web", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-tui", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-cli", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+	instances := []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-mobile", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "offline"},
+		{InstanceID: "client-app", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
+		{InstanceID: "client-web", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-tui", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-cli", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
 	}
-	path := writePersistedInventoryFileSetForCandidate(t, owner, []deviceinventory.PersistedInventoryState{second, first})
+	path := writePersistedInventoryFileSetForCandidate(t, owner, []inventorypersistence.PersistedInventoryState{second, first})
 	source := newPersistedInventoryFileSetClientInstanceResourceViewSource(path, instances)
 	testRoutes := http.NewServeMux()
 	testRoutes.Handle(clientInstanceResourceViewCandidatePath,
@@ -117,7 +117,7 @@ func readClientInstanceResourceViewE2E(t *testing.T, server *httptest.Server, to
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("resource view candidate status=%d body=%q", response.StatusCode, readConversationClientBody(t, response))
 	}
-	var expected deviceplacement.ClientInstanceResourceViewObservation
+	var expected placementclient.ClientInstanceResourceViewObservation
 	body := readConversationClientBody(t, response)
 	if err := json.Unmarshal([]byte(body), &expected); err != nil {
 		t.Fatalf("decode resource view candidate: %v body=%q", err, body)
@@ -131,7 +131,7 @@ func readClientInstanceResourceViewE2E(t *testing.T, server *httptest.Server, to
 		expected.Devices[0].RunnerInstanceID != "runner-a" || expected.Devices[0].GPUCount != 2 ||
 		expected.Devices[0].AvailableGPUMemoryBytes != 16<<30 || expected.Devices[0].ReservationState != "reserved" ||
 		expected.Devices[1].DeviceID != "device-b" || expected.Devices[1].RunnerInstanceID != "runner-b" ||
-		expected.Devices[1].Liveness != "offline" || expected.Authority != (deviceplacement.ClientInstanceResourceViewAuthority{}) {
+		expected.Devices[1].Liveness != "offline" || expected.Authority != (placementclient.ClientInstanceResourceViewAuthority{}) {
 		t.Fatalf("resource view candidate=%#v", expected)
 	}
 	return body
@@ -144,7 +144,7 @@ func runForgeRuntimeClientInstanceResourceViewCLI(t *testing.T, executable, inpu
 	if err != nil {
 		t.Fatalf("client-instance/resource-view Rust CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var decoded deviceplacement.ClientInstanceResourceViewObservation
+	var decoded placementclient.ClientInstanceResourceViewObservation
 	if err := json.Unmarshal([]byte(output), &decoded); err != nil {
 		t.Fatalf("decode Rust CLI resource view: %v stdout=%q", err, output)
 	}
@@ -161,7 +161,7 @@ func runForgeRuntimeClientInstanceResourceViewRemoteCLI(t *testing.T, executable
 	if err != nil {
 		t.Fatalf("authenticated client-instance/resource-view Rust CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var decoded deviceplacement.ClientInstanceResourceViewObservation
+	var decoded placementclient.ClientInstanceResourceViewObservation
 	if err := json.Unmarshal([]byte(output), &decoded); err != nil {
 		t.Fatalf("decode authenticated Rust CLI resource view: %v stdout=%q", err, output)
 	}

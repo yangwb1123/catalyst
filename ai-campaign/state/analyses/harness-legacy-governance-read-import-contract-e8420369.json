@@ -1,0 +1,63 @@
+[
+  {
+    "title": "Enforce the request limit while reading stdin",
+    "problem": "Verified: the checker uses an unbounded stdin read; the 96 MiB limit is checked only after allocation. Oversized input therefore bypasses the intended ingestion memory bound. Proposed: read at most MAX_REQUEST_BYTES + 1 bytes and reject overflow before projection.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/legacy_governance_read_import_contract_check.py:16",
+      "harness/legacy_governance_read_import_contract/constants.py:26",
+      "harness/legacy_governance_read_import_contract/source.py:92"
+    ],
+    "acceptance": [
+      "A reader-spy test confirms stdin is never read without a byte limit.",
+      "Supplying MAX_REQUEST_BYTES + 1 bytes produces exit 2 and empty stdout without waiting for additional input or EOF.",
+      "The existing request fixture still produces byte-identical golden stdout.",
+      "After reviewed pin updates, core, governance and scaffold upgrade tests pass."
+    ]
+  },
+  {
+    "title": "Reject malformed Unicode escapes consistently across Python and Go",
+    "problem": "Verified by reproduction: Go Project accepts lone surrogate escapes in memory detail and substitutes U+FFFD; Python project_request rejects the same supplied request. Raw bytes remain preserved, but projected field interpretation and acceptance differ. Proposed: reject malformed surrogate escapes before Go's decoder silently replaces them.",
+    "value": 8,
+    "risk_reduction": 6,
+    "effort": 4,
+    "confidence": 10,
+    "evidence": [
+      "forge-core/internal/legacygovernanceimportcontract/json_decode.go:36",
+      "forge-core/internal/legacygovernanceimportcontract/json_decode.go:132",
+      "forge-core/internal/legacygovernanceimportcontract/memory.go:43",
+      "harness/legacy_governance_read_import_contract/canonical.py:48",
+      "harness/legacy_governance_read_import_contract/memory.py:147",
+      "docs/contracts/legacy-governance-read-import-v1.schema.json:28"
+    ],
+    "acceptance": [
+      "Both projectors reject lone high/low surrogates and malformed pairs in memory text fields.",
+      "Valid surrogate pairs and literal U+FFFD remain accepted with identical Python/Go output.",
+      "Existing golden bytes and all thirteen false attestations remain unchanged.",
+      "Python focused tests and cd forge-core && go test ./internal/legacygovernanceimportcontract pass with reviewed manifest updates."
+    ]
+  },
+  {
+    "title": "Make standalone Python view validation type-strict",
+    "problem": "Verified by reproduction: resealed views with boolean iteration or created_at_unix pass Python decode_view when the raw integer is 0 or 1, because Python equality conflates booleans and integers. Go and the Schema reject them. Request-bound validation already catches this; proposed: enforce exact field types in standalone validation.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/legacy_governance_read_import_contract/projection.py:230",
+      "harness/legacy_governance_read_import_contract/projection.py:241",
+      "forge-core/internal/legacygovernanceimportcontract/view.go:210",
+      "docs/contracts/legacy-governance-read-import-v1.schema.json:219",
+      "docs/contracts/legacy-governance-read-import-v1.schema.json:236"
+    ],
+    "acceptance": [
+      "decode_view rejects true/false substitutions for both integer fields even after candidate and view digests are recomputed.",
+      "Integer 0, 1 and signed-int64 boundary values remain accepted when consistent with raw source bytes.",
+      "Standalone Python, Go and Schema validation agree on these cases; existing request-bound and golden tests remain green."
+    ]
+  }
+]

@@ -1,0 +1,60 @@
+[
+  {
+    "title": "Bind locator capture to the original physical repository root",
+    "problem": "Reproduced: replacing the repository directory with a byte-identical copy between captures still produces a package. Endpoint comparison checks pathname, manifest and digest, while locator reads reopen the pathname independently. Proposed hardening: reuse existing snapshot-bound reads and physical-root comparison without claiming atomic snapshot guarantees.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 4,
+    "confidence": 10,
+    "evidence": [
+      "forge-core/internal/evolvelocatorobservationproducer/capture.go:143",
+      "forge-core/internal/evolvelocatorobservationproducer/evidence.go:17",
+      "forge-core/internal/gitworktreesource/types.go:44",
+      "forge-core/internal/gitworktreesource/regular_read.go:53"
+    ],
+    "acceptance": [
+      "Deterministic directory replacement after pre-capture returns an error and no production, even when replacement bytes and Git revision match.",
+      "Zero-observation captures also reject physical-root changes between endpoints.",
+      "Unchanged captures preserve existing golden bytes, digests, observation ordering and multiplicity."
+    ]
+  },
+  {
+    "title": "Reject escaping source paths consistently across Go and Python",
+    "problem": "Reproduced: a consistently rebound production containing source path '../outside' passes Go DecodeProduction but fails Python validation. The shared Go path validator checks normalization without rejecting leading parent traversal. This breaks repository-relative contract parity; no live filesystem escape was demonstrated.",
+    "value": 8,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "forge-core/internal/gitworktreesource/path.go:9",
+      "forge-core/internal/evolvelocatorobservationproducer/decode.go:22",
+      "harness/evolve_locator_observation_producer/profiles.py:285",
+      "harness/local_command_observation_producer/profiles.py:safe_repo_path"
+    ],
+    "acceptance": [
+      "Both validators reject rebound packages containing '..', '../outside' or '../../outside', including entries unrelated to report locators.",
+      "Shared Go source validation rejects these paths before any filesystem access.",
+      "Existing canonical-path fixtures and source identities remain unchanged; focused Go and Python suites pass."
+    ]
+  },
+  {
+    "title": "Reject provably impossible locator line numbers",
+    "problem": "Reproduced: after rebinding report hashes and observations, Python validate_production and Go DecodeProduction accept line 1048577 for 31/36-byte files. Live capture checks actual lines, but package validation does not relate line numbers to declared file sizes. Proposed: enforce this necessary bound and validate referenced lines against golden preimages where available.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/evolve_locator_observation_producer/profiles.py:129",
+      "harness/evolve_locator_observation_producer/profiles.py:292",
+      "harness/evolve_locator_observation_producer/fixture.py:46",
+      "forge-core/internal/evolvelocatorobservationproducer/validate.go:120",
+      "forge-core/internal/evolvelocatorobservationproducer/evidence.go:139"
+    ],
+    "acceptance": [
+      "Both validators reject positive locator lines exceeding the corresponding source entry's byte length, even after all bindings are recomputed.",
+      "Golden validation rejects nonexistent or blank referenced lines using supplied preimages without reading repository locator paths.",
+      "Line-zero semantics, valid line references and existing golden digests remain unchanged."
+    ]
+  }
+]

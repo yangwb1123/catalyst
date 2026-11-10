@@ -1,0 +1,60 @@
+[
+  {
+    "title": "Reject blocking special files at checker input boundaries",
+    "problem": "read_bounded_file uses blocking open/read without checking file type. A FIFO reproduces a hang despite the byte ceiling. Proposed: nonblocking descriptor opening followed by regular-file validation, retaining existing size limits.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/knowledge_update_proposal_contract/canonical.py:150",
+      "harness/knowledge_update_proposal_contract_check.py:_run",
+      "harness/knowledge_update_proposal_contract/contract.py:load_golden"
+    ],
+    "acceptance": [
+      "FIFO inputs without writers fail promptly with ContractError rather than hanging.",
+      "Descriptor validation rejects a path replaced with a FIFO between discovery and opening.",
+      "Golden, request and assessment regular-file inputs retain existing byte-limit behavior.",
+      "python3 -B -m unittest discover -s harness -p 'test_knowledge_update_proposal*.py' passes."
+    ]
+  },
+  {
+    "title": "Reject oversized integer tokens before numeric conversion",
+    "problem": "_integer converts the entire token to int and back to str before enforcing int64 bounds. With Python's integer-digit safeguard disabled, oversized tokens exhibit quadratic processing despite being intrinsically invalid. Proposed: reject excessive digit counts before conversion, following the existing governance codec.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 1,
+    "confidence": 10,
+    "evidence": [
+      "harness/knowledge_update_proposal_contract/canonical.py:27",
+      "harness/knowledge_update_proposal_contract/canonical.py:132",
+      "harness/governance_contract/codec.py:42"
+    ],
+    "acceptance": [
+      "Overlong integer tokens are rejected before int conversion, including with PYTHONINTMAXSTRDIGITS=0.",
+      "Signed-int64 endpoints remain accepted; overflow, negative zero, floats and exponent notation remain rejected.",
+      "All five frozen golden digests remain unchanged."
+    ]
+  },
+  {
+    "title": "Reduce repeated per-character canonicalization overhead",
+    "problem": "_measure_string invokes Python code for every character across repeated validation and digest passes. Profiling a valid near-1-MiB record set identifies this scan as the dominant cost. Proposed: use an equivalent compiled forbidden-scalar check, as sibling contracts already do, while preserving pre-encoding measurement.",
+    "value": 6,
+    "risk_reduction": 3,
+    "effort": 2,
+    "confidence": 9,
+    "evidence": [
+      "harness/knowledge_update_proposal_contract/canonical.py:54",
+      "harness/knowledge_update_proposal_contract/proposal.py:validate_proposal",
+      "harness/knowledge_update_proposal_contract/assessment.py:validate_assessment",
+      "harness/approval_record_contract/canonical.py:127",
+      "harness/test_knowledge_update_proposal_contract_check.py:test_programmatic_size_depth_and_cycle_fail_before_encoding"
+    ],
+    "acceptance": [
+      "A fixed valid near-1-MiB benchmark demonstrates lower median validation time on the same host.",
+      "Every currently forbidden scalar remains rejected, including surrogates and bidi controls.",
+      "Oversized programmatic values still fail before json.dumps is invoked.",
+      "Golden canonical bytes, digests and authority-neutral assessment fields remain unchanged."
+    ]
+  }
+]

@@ -2,13 +2,14 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
 	"net/http"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestLifecycleRegistryInventoryCandidateCompositionProjectsV1AndV2FromOneOwnerSource(t *testing.T) {
@@ -16,7 +17,7 @@ func TestLifecycleRegistryInventoryCandidateCompositionProjectsV1AndV2FromOneOwn
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	first := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
 	second := lifecycleRegistrySourceState(t, owner, "device-b", "runner-b", 1)
-	path := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{second, first})
+	path := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{second, first})
 	handler := authenticator.Handler(newAuthenticatedSessionRoutesWithLifecycleRegistryInventoryCandidates(
 		nil, nil, path, 200_000,
 	))
@@ -26,11 +27,11 @@ func TestLifecycleRegistryInventoryCandidateCompositionProjectsV1AndV2FromOneOwn
 	if v1Response.Code != http.StatusOK {
 		t.Fatalf("v1 status=%d body=%q", v1Response.Code, v1Response.Body.String())
 	}
-	var v1 deviceplacement.SessionDeviceObservationInventory
+	var v1 placementsession.SessionDeviceObservationInventory
 	if err := json.Unmarshal(v1Response.Body.Bytes(), &v1); err != nil {
 		t.Fatalf("decode v1: %v", err)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventory(v1); err != nil {
+	if err := placementsession.ValidateSessionDeviceObservationInventory(v1); err != nil {
 		t.Fatalf("validate v1: %v", err)
 	}
 	if v1.Owner.Subject != owner.Subject || len(v1.Devices) != 2 ||
@@ -45,11 +46,11 @@ func TestLifecycleRegistryInventoryCandidateCompositionProjectsV1AndV2FromOneOwn
 	if v2Response.Code != http.StatusOK {
 		t.Fatalf("v2 status=%d body=%q", v2Response.Code, v2Response.Body.String())
 	}
-	var v2 deviceplacement.SessionDeviceObservationInventoryV2
+	var v2 placementinventory.SessionDeviceObservationInventoryV2
 	if err := json.Unmarshal(v2Response.Body.Bytes(), &v2); err != nil {
 		t.Fatalf("decode v2: %v", err)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(v2); err != nil {
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(v2); err != nil {
 		t.Fatalf("validate v2: %v", err)
 	}
 	if v2.Owner.Subject != owner.Subject || len(v2.Devices) != 2 ||
@@ -79,13 +80,13 @@ func TestLifecycleRegistryClientInstanceCandidatesProjectOneOwnerSource(t *testi
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	first := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
 	second := lifecycleRegistrySourceState(t, owner, "device-b", "runner-b", 1)
-	path := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{second, first})
-	instances := []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-mobile", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-mobile"}, ObservedAtMS: 200_000, Status: "idle"},
-		{InstanceID: "client-web", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-web", "conversation-shared"}, ObservedAtMS: 200_000, Status: "active"},
-		{InstanceID: "client-cli", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-shared"}, ObservedAtMS: 200_000, Status: "active"},
-		{InstanceID: "client-app", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-app"}, ObservedAtMS: 200_000, Status: "idle"},
-		{InstanceID: "client-tui", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-shared"}, ObservedAtMS: 200_000, Status: "active"},
+	path := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{second, first})
+	instances := []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-mobile", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{"conversation-mobile"}, ObservedAtMS: 200_000, Status: "idle"},
+		{InstanceID: "client-web", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-web", "conversation-shared"}, ObservedAtMS: 200_000, Status: "active"},
+		{InstanceID: "client-cli", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-shared"}, ObservedAtMS: 200_000, Status: "active"},
+		{InstanceID: "client-app", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{"conversation-app"}, ObservedAtMS: 200_000, Status: "idle"},
+		{InstanceID: "client-tui", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-shared"}, ObservedAtMS: 200_000, Status: "active"},
 	}
 	handler := authenticator.Handler(newAuthenticatedSessionRoutesWithLifecycleRegistryClientInstanceCandidates(
 		nil, nil, path, 200_000, instances,
@@ -96,7 +97,7 @@ func TestLifecycleRegistryClientInstanceCandidatesProjectOneOwnerSource(t *testi
 	if sessionResponse.Code != http.StatusOK {
 		t.Fatalf("session view status=%d body=%q", sessionResponse.Code, sessionResponse.Body.String())
 	}
-	var sessionView deviceplacement.ClientInstanceSessionViewObservation
+	var sessionView placementclient.ClientInstanceSessionViewObservation
 	if err := json.Unmarshal(sessionResponse.Body.Bytes(), &sessionView); err != nil {
 		t.Fatalf("decode session view: %v", err)
 	}
@@ -105,7 +106,7 @@ func TestLifecycleRegistryClientInstanceCandidatesProjectOneOwnerSource(t *testi
 	}
 	if sessionView.Owner.Subject != owner.Subject || len(sessionView.Instances) != len(instances) ||
 		sessionView.Instances[0].InstanceID != "client-app" || sessionView.Instances[4].InstanceID != "client-web" ||
-		sessionView.Authority != (deviceplacement.ClientInstanceSessionViewAuthority{}) || !sessionView.ReadOnly {
+		sessionView.Authority != (placementclient.ClientInstanceSessionViewAuthority{}) || !sessionView.ReadOnly {
 		t.Fatalf("session view=%#v", sessionView)
 	}
 
@@ -119,7 +120,7 @@ func assertLifecycleClientInstanceResourceView(t *testing.T, handler http.Handle
 	if resourceResponse.Code != http.StatusOK {
 		t.Fatalf("resource view status=%d body=%q", resourceResponse.Code, resourceResponse.Body.String())
 	}
-	var resourceView deviceplacement.ClientInstanceResourceViewObservation
+	var resourceView placementclient.ClientInstanceResourceViewObservation
 	if err := json.Unmarshal(resourceResponse.Body.Bytes(), &resourceView); err != nil {
 		t.Fatalf("decode resource view: %v", err)
 	}
@@ -129,7 +130,7 @@ func assertLifecycleClientInstanceResourceView(t *testing.T, handler http.Handle
 	if resourceView.Owner.Subject != owner.Subject || len(resourceView.Instances) != instanceCount ||
 		len(resourceView.Devices) != 2 || resourceView.Devices[0].DeviceID != "device-a" ||
 		resourceView.Devices[1].DeviceID != "device-b" ||
-		resourceView.Authority != (deviceplacement.ClientInstanceResourceViewAuthority{}) || !resourceView.ReadOnly {
+		resourceView.Authority != (placementclient.ClientInstanceResourceViewAuthority{}) || !resourceView.ReadOnly {
 		t.Fatalf("resource view=%#v", resourceView)
 	}
 }
@@ -141,7 +142,7 @@ func TestLifecycleRegistryClientInstanceCandidatesRejectOwnerDriftAndDuplicateRo
 
 	t.Run("foreign registry owner", func(t *testing.T) {
 		foreign := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-foreign", TenantID: owner.TenantID}
-		path := writeLifecycleRegistrySourceFile(t, foreign, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+		path := writeLifecycleRegistrySourceFile(t, foreign, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 			lifecycleRegistrySourceState(t, foreign, "device-a", "runner-a", 1),
 		})
 		handler := authenticator.Handler(newAuthenticatedSessionRoutesWithLifecycleRegistryClientInstanceCandidates(
@@ -151,7 +152,7 @@ func TestLifecycleRegistryClientInstanceCandidatesRejectOwnerDriftAndDuplicateRo
 	})
 
 	t.Run("duplicate client instance", func(t *testing.T) {
-		path := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+		path := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 		instances := validLifecycleClientInstances()
 		instances = append(instances, instances[0])
 		handler := authenticator.Handler(newAuthenticatedSessionRoutesWithLifecycleRegistryClientInstanceCandidates(
@@ -161,7 +162,7 @@ func TestLifecycleRegistryClientInstanceCandidatesRejectOwnerDriftAndDuplicateRo
 	})
 
 	t.Run("duplicate persisted device", func(t *testing.T) {
-		path := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state, state})
+		path := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state, state})
 		handler := authenticator.Handler(newAuthenticatedSessionRoutesWithLifecycleRegistryClientInstanceCandidates(
 			nil, nil, path, 200_000, validLifecycleClientInstances(),
 		))
@@ -192,7 +193,7 @@ func TestLifecycleRegistryClientInstanceCandidatesRejectTransportShapeAndRemainC
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
-	path := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	path := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	handler := authenticator.Handler(newAuthenticatedSessionRoutesWithLifecycleRegistryClientInstanceCandidates(
 		nil, nil, path, 200_000, validLifecycleClientInstances(),
 	))
@@ -231,8 +232,8 @@ func TestLifecycleRegistryClientInstanceCandidatesRejectTransportShapeAndRemainC
 	}
 }
 
-func validLifecycleClientInstances() []deviceplacement.ClientInstanceSessionViewInstance {
-	return []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-cli", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-shared"}, ObservedAtMS: 200_000, Status: "active"},
+func validLifecycleClientInstances() []placementclient.ClientInstanceSessionViewInstance {
+	return []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-cli", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-shared"}, ObservedAtMS: 200_000, Status: "active"},
 	}
 }

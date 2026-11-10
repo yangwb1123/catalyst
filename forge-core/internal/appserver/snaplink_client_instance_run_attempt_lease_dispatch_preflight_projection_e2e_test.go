@@ -9,6 +9,12 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementdispatchplan "forgeos/forge-core/internal/deviceplacement/dispatchplan"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/runtimebridge/model"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,10 +23,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightProjectionE2EWhenConfigured(t *testing.T) {
@@ -29,7 +31,7 @@ func TestSnaplinkAuthenticatedClientInstanceRunAttemptLeaseDispatchPreflightProj
 	}
 	issuer, token, authenticator := newSnaplinkObservationE2EAuthenticator(t)
 
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	request := canonicalRunAttemptLeaseDispatchPreflightRequest(t, owner)
@@ -86,7 +88,7 @@ func newPreflightProjectionServer(
 }
 
 func runPreflightProjectionClients(
-	t *testing.T, apiURL, token string, owner deviceplacement.Owner, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	t *testing.T, apiURL, token string, owner placementowner.Owner, request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest,
 	sessionSource *fixtureClientInstanceSessionViewSource, resourceSource *fixtureClientInstanceResourceViewSource,
 	inventorySource *fixtureDeviceInventoryReadV2Source, recorder *conversationHTTPRecorder, preflightPath string,
 ) {
@@ -128,7 +130,7 @@ func runPreflightProjectionClients(
 }
 
 func assertPreflightProjectionProductionClosed(
-	t *testing.T, production http.Handler, token, preflightPath string, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	t *testing.T, production http.Handler, token, preflightPath string, request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest,
 ) {
 	t.Helper()
 	// The same authenticated production constructor remains default-off for the
@@ -156,7 +158,7 @@ func assertPreflightProjectionProductionClosed(
 	}
 }
 
-func canonicalRunAttemptLeaseDispatchPreflightRequest(t *testing.T, owner deviceplacement.Owner) deviceplacement.RunAttemptLeaseDispatchPreflightRequest {
+func canonicalRunAttemptLeaseDispatchPreflightRequest(t *testing.T, owner placementowner.Owner) placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest {
 	t.Helper()
 	path := os.Getenv("FORGE_RUN_ATTEMPT_LEASE_DISPATCH_PREFLIGHT_REQUEST_FIXTURE")
 	if path == "" {
@@ -167,7 +169,7 @@ func canonicalRunAttemptLeaseDispatchPreflightRequest(t *testing.T, owner device
 	if err != nil {
 		t.Fatalf("read canonical Run/Attempt/lease preflight request fixture: %v", err)
 	}
-	var request deviceplacement.RunAttemptLeaseDispatchPreflightRequest
+	var request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest
 	if err := json.Unmarshal(body, &request); err != nil {
 		t.Fatalf("decode canonical Run/Attempt/lease preflight request fixture: %v", err)
 	}
@@ -177,20 +179,20 @@ func canonicalRunAttemptLeaseDispatchPreflightRequest(t *testing.T, owner device
 		request.DispatchPlan.Placement.Devices[index].Owner = owner
 	}
 	request.DispatchPlan.Intent.Owner = owner
-	if _, err := deviceplacement.ObserveRunAttemptLeaseDispatchPreflight(request); err != nil {
+	if _, err := placementdispatchplan.ObserveRunAttemptLeaseDispatchPreflight(request); err != nil {
 		t.Fatalf("canonical Run/Attempt/lease preflight request after owner binding: %v", err)
 	}
 	return request
 }
 
-func preflightProjectionSessionView(t *testing.T, owner deviceplacement.Owner, conversationID string) deviceplacement.ClientInstanceSessionViewObservation {
+func preflightProjectionSessionView(t *testing.T, owner placementowner.Owner, conversationID string) placementclient.ClientInstanceSessionViewObservation {
 	t.Helper()
-	view, err := deviceplacement.ObserveClientInstanceSessionView(deviceplacement.ClientInstanceSessionViewRequest{
+	view, err := placementclient.ObserveClientInstanceSessionView(placementclient.ClientInstanceSessionViewRequest{
 		Owner: owner,
-		Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-			{InstanceID: "client-app-001", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "active"},
-			{InstanceID: "client-mobile-001", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "idle"},
-			{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "idle"},
+		Instances: []placementclient.ClientInstanceSessionViewInstance{
+			{InstanceID: "client-app-001", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "active"},
+			{InstanceID: "client-mobile-001", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "idle"},
+			{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{conversationID}, ObservedAtMS: 200_500, Status: "idle"},
 		},
 	})
 	if err != nil {
@@ -199,17 +201,17 @@ func preflightProjectionSessionView(t *testing.T, owner deviceplacement.Owner, c
 	return view
 }
 
-func preflightProjectionResourceView(t *testing.T, owner deviceplacement.Owner, instances []deviceplacement.ClientInstanceSessionViewInstance) deviceplacement.ClientInstanceResourceViewObservation {
+func preflightProjectionResourceView(t *testing.T, owner placementowner.Owner, instances []placementclient.ClientInstanceSessionViewInstance) placementclient.ClientInstanceResourceViewObservation {
 	t.Helper()
 	view := fixtureClientInstanceResourceView(owner)
-	view.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), instances...)
+	view.Instances = append([]placementclient.ClientInstanceSessionViewInstance(nil), instances...)
 	if err := view.Validate(); err != nil {
 		t.Fatalf("validate preflight projection resource view: %v", err)
 	}
 	return view
 }
 
-func preflightProjectionInventory(t *testing.T, owner deviceplacement.Owner, resource deviceplacement.ClientInstanceResourceViewObservation) deviceplacement.SessionDeviceObservationInventoryV2 {
+func preflightProjectionInventory(t *testing.T, owner placementowner.Owner, resource placementclient.ClientInstanceResourceViewObservation) placementinventory.SessionDeviceObservationInventoryV2 {
 	t.Helper()
 	inventory := fixtureDeviceInventoryReadV2Value(owner)
 	if len(inventory.Devices) != 1 || len(resource.Devices) != 1 {
@@ -234,8 +236,8 @@ func preflightProjectionInventory(t *testing.T, owner deviceplacement.Owner, res
 	device.AvailableCPUCores = resourceDevice.AvailableCPUCores
 	device.AvailableMemoryBytes = resourceDevice.AvailableMemoryBytes
 	device.AvailableStorage = resourceDevice.AvailableStorageBytes
-	device.GPUs = []deviceplacement.GPUDeclarationV2{}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(inventory); err != nil {
+	device.GPUs = []placementinventory.GPUDeclarationV2{}
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(inventory); err != nil {
 		t.Fatalf("validate preflight projection inventory: %v", err)
 	}
 	return inventory
@@ -305,20 +307,20 @@ func assertPreflightProjectionRequests(t *testing.T, requests []recordedConversa
 func runForgeConsoleClientInstanceRunAttemptLeaseDispatchPreflightProjectionE2E(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
-	request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	owner placementowner.Owner,
+	request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest,
 	clientKinds []string,
 	expectPreflight bool,
 ) {
 	t.Helper()
 	consoleRoot, flutterExecutable := preflightProjectionConsole(t)
 	inputJSON, err := json.Marshal(struct {
-		APIURL          string                                                  `json:"api_url"`
-		AccessToken     string                                                  `json:"access_token"`
-		Owner           deviceplacement.Owner                                   `json:"owner"`
-		Request         deviceplacement.RunAttemptLeaseDispatchPreflightRequest `json:"request"`
-		ClientKinds     []string                                                `json:"client_kinds"`
-		ExpectPreflight bool                                                    `json:"expect_preflight"`
+		APIURL          string                                                        `json:"api_url"`
+		AccessToken     string                                                        `json:"access_token"`
+		Owner           placementowner.Owner                                          `json:"owner"`
+		Request         placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest `json:"request"`
+		ClientKinds     []string                                                      `json:"client_kinds"`
+		ExpectPreflight bool                                                          `json:"expect_preflight"`
 	}{
 		APIURL: apiURL, AccessToken: token, Owner: owner, Request: request,
 		ClientKinds: clientKinds, ExpectPreflight: expectPreflight,
@@ -376,7 +378,7 @@ func preflightProjectionConsole(t *testing.T) (string, string) {
 	return consoleRoot, flutterExecutable
 }
 
-func mustMarshalPreflightRequest(t *testing.T, request deviceplacement.RunAttemptLeaseDispatchPreflightRequest) string {
+func mustMarshalPreflightRequest(t *testing.T, request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest) string {
 	t.Helper()
 	body, err := json.Marshal(request)
 	if err != nil {

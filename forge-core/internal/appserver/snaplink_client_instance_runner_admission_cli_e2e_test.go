@@ -8,7 +8,16 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
 	"forgeos/forge-core/internal/executionleaseregistry"
+	"forgeos/forge-core/internal/runnertransport"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,12 +26,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/runnertransport"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceRunnerAdmissionCLIConvergenceE2EWhenConfigured(t *testing.T) {
@@ -52,14 +55,14 @@ type admissionCLIFixture struct {
 	server           *httptest.Server
 	token            string
 	recorder         *conversationHTTPRecorder
-	owner            deviceplacement.Owner
+	owner            placementowner.Owner
 	entry            executionleaseregistry.RegistryEntry
 	resourceSource   *fixtureClientInstanceResourceViewSource
 	inventorySource  *fixtureDeviceInventoryReadV2Source
 	dispatchPath     string
 	transportPath    string
-	dispatchRequest  deviceplacement.RunnerDispatchAdmissionRequest
-	transportRequest deviceplacement.RunnerTransportAdmissionRequest
+	dispatchRequest  placementdispatch.RunnerDispatchAdmissionRequest
+	transportRequest placementdispatch.RunnerTransportAdmissionRequest
 }
 
 func admissionCLIExecutable(t *testing.T) string {
@@ -85,7 +88,7 @@ func admissionCLIExecutable(t *testing.T) string {
 func newAdmissionCLIFixture(t *testing.T) admissionCLIFixture {
 	t.Helper()
 	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	instances := admissionCLIInstances(t, owner)
 	resourceSource, inventorySource := admissionCLIResourceSources(t, owner, instances)
 	registryPath, entry := admissionCLILease(t, owner)
@@ -107,11 +110,11 @@ func newAdmissionCLIFixture(t *testing.T) admissionCLIFixture {
 }
 
 func admissionCLIResourceSources(
-	t *testing.T, owner deviceplacement.Owner, instances deviceplacement.ClientInstanceSessionViewObservation,
+	t *testing.T, owner placementowner.Owner, instances placementclient.ClientInstanceSessionViewObservation,
 ) (*fixtureClientInstanceResourceViewSource, *fixtureDeviceInventoryReadV2Source) {
 	t.Helper()
 	resource := fixtureClientInstanceResourceView(owner)
-	resource.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), instances.Instances...)
+	resource.Instances = append([]placementclient.ClientInstanceSessionViewInstance(nil), instances.Instances...)
 	if err := resource.Validate(); err != nil {
 		t.Fatalf("validate admission resource view: %v", err)
 	}
@@ -128,7 +131,7 @@ func admissionCLIRoutes(registryPath string, backend *fakeConversationBackend) (
 
 func admissionCLIServer(
 	authenticator *authn.Authenticator, recorder *conversationHTTPRecorder,
-	instances deviceplacement.ClientInstanceSessionViewObservation,
+	instances placementclient.ClientInstanceSessionViewObservation,
 	resource *fixtureClientInstanceResourceViewSource, inventory *fixtureDeviceInventoryReadV2Source,
 	entry executionleaseregistry.RegistryEntry, dispatch, transport http.Handler,
 ) *httptest.Server {
@@ -147,7 +150,7 @@ func admissionCLIServer(
 
 func assertAdmissionCLIProductionClosed(
 	t *testing.T, authenticator *authn.Authenticator, token, path string,
-	request deviceplacement.RunnerDispatchAdmissionRequest,
+	request placementdispatch.RunnerDispatchAdmissionRequest,
 ) {
 	t.Helper()
 	production := authenticator.Handler(newAuthenticatedSessionRoutes(nil, nil))
@@ -165,13 +168,13 @@ func assertAdmissionCLIProductionClosed(
 	}
 }
 
-func admissionCLIInstances(t *testing.T, owner deviceplacement.Owner) deviceplacement.ClientInstanceSessionViewObservation {
+func admissionCLIInstances(t *testing.T, owner placementowner.Owner) placementclient.ClientInstanceSessionViewObservation {
 	t.Helper()
-	view, err := deviceplacement.ObserveClientInstanceSessionView(deviceplacement.ClientInstanceSessionViewRequest{
+	view, err := placementclient.ObserveClientInstanceSessionView(placementclient.ClientInstanceSessionViewRequest{
 		Owner: owner,
-		Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-			{InstanceID: "client-cli-001", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
-			{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "active"},
+		Instances: []placementclient.ClientInstanceSessionViewInstance{
+			{InstanceID: "client-cli-001", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
+			{InstanceID: "client-tui-001", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-002"}, ObservedAtMS: 200_500, Status: "active"},
 		},
 	})
 	if err != nil {
@@ -180,13 +183,13 @@ func admissionCLIInstances(t *testing.T, owner deviceplacement.Owner) deviceplac
 	return view
 }
 
-func admissionCLILease(t *testing.T, owner deviceplacement.Owner) (string, executionleaseregistry.RegistryEntry) {
+func admissionCLILease(t *testing.T, owner placementowner.Owner) (string, executionleaseregistry.RegistryEntry) {
 	t.Helper()
 	lifecycleOwner := deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
 	state := lifecycleRegistrySourceState(t, lifecycleOwner, "device-a", "runner-a", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, lifecycleOwner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, lifecycleOwner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	leasePath := filepath.Join(filepath.Dir(registryPath), "leases.json")
-	adapter, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
+	adapter, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapterWithTokenSource(
 		leasePath, lifecycleOwner, func() (string, error) { return "token-a", nil },
 	)
 	if err != nil {
@@ -204,36 +207,36 @@ func admissionCLILease(t *testing.T, owner deviceplacement.Owner) (string, execu
 	return leasePath, entry
 }
 
-func admissionCLIDispatchRequest(t *testing.T, owner deviceplacement.Owner, entry executionleaseregistry.RegistryEntry) deviceplacement.RunnerDispatchAdmissionRequest {
+func admissionCLIDispatchRequest(t *testing.T, owner placementowner.Owner, entry executionleaseregistry.RegistryEntry) placementdispatch.RunnerDispatchAdmissionRequest {
 	t.Helper()
-	return deviceplacement.RunnerDispatchAdmissionRequest{
+	return placementdispatch.RunnerDispatchAdmissionRequest{
 		Owner: owner, ConversationID: entry.ConversationID, RunID: entry.RunID, AttemptID: entry.AttemptID,
 		AttemptState: "accepted", EvaluatedAtMS: 1,
-		Command: deviceplacement.RunnerExecutionCommand{
+		Command: placementrunner.RunnerExecutionCommand{
 			V: 1, CommandID: "command-admission-cli-1",
-			LeaseProof:     deviceplacement.RunnerExecutionLeaseProof{AttemptID: entry.AttemptID, TargetID: entry.Grant.TargetID, Epoch: entry.Grant.Epoch, FencingToken: entry.Grant.FencingToken},
+			LeaseProof:     placementrunner.RunnerExecutionLeaseProof{AttemptID: entry.AttemptID, TargetID: entry.Grant.TargetID, Epoch: entry.Grant.Epoch, FencingToken: entry.Grant.FencingToken},
 			IdempotencyKey: entry.RunID + ":" + entry.AttemptID + ":command-admission-cli-1", WorkspaceRef: "workspace-admission-cli", Argv: []string{"forge-task", "--prompt-ref", "prompt-001"}, TimeoutMS: 5_000, MaxOutputBytes: 65_536,
 		},
 	}
 }
 
-func admissionCLITransportRequest(t *testing.T, owner deviceplacement.Owner, entry executionleaseregistry.RegistryEntry) deviceplacement.RunnerTransportAdmissionRequest {
+func admissionCLITransportRequest(t *testing.T, owner placementowner.Owner, entry executionleaseregistry.RegistryEntry) placementdispatch.RunnerTransportAdmissionRequest {
 	t.Helper()
 	command := admissionCLIDispatchRequest(t, owner, entry).Command
 	transport := admissionCLITransportObservation(t, command, entry.Grant.TargetID)
-	return deviceplacement.RunnerTransportAdmissionRequest{
+	return placementdispatch.RunnerTransportAdmissionRequest{
 		Owner: owner, ConversationID: entry.ConversationID, RunID: entry.RunID, AttemptID: entry.AttemptID,
 		AttemptState: "accepted", Command: command,
-		Lease:     deviceplacement.RunnerDispatchAdmissionLease{TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch, IssuedAtMS: entry.Grant.IssuedAtMS, ExpiresAtMS: entry.Grant.ExpiresAtMS, Current: true, Active: true},
+		Lease:     placementdispatch.RunnerDispatchAdmissionLease{TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch, IssuedAtMS: entry.Grant.IssuedAtMS, ExpiresAtMS: entry.Grant.ExpiresAtMS, Current: true, Active: true},
 		Transport: transport, ExpectedPayloadSHA256: transport.PayloadSHA256, EvaluatedAtMS: 1,
 	}
 }
 
 func admissionCLITransportObservation(
-	t *testing.T, command deviceplacement.RunnerExecutionCommand, targetID string,
+	t *testing.T, command placementrunner.RunnerExecutionCommand, targetID string,
 ) runnertransport.Observation {
 	t.Helper()
-	path := deviceplacement.TransportPayloadBindingPath(targetID)
+	path := placementdispatch.TransportPayloadBindingPath(targetID)
 	payload, err := json.Marshal(struct {
 		AttemptID string `json:"attempt_id"`
 		CommandID string `json:"command_id"`

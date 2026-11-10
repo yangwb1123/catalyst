@@ -10,6 +10,9 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementdispatchplan "forgeos/forge-core/internal/deviceplacement/dispatchplan"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,8 +21,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceDispatchPlanProjectionE2EWhenConfigured(t *testing.T) {
@@ -27,7 +28,7 @@ func TestSnaplinkAuthenticatedClientInstanceDispatchPlanProjectionE2EWhenConfigu
 		t.Skip("set FORGE_CLIENT_INSTANCE_DISPATCH_PLAN_PROJECTION_E2E=1 for client-instance dispatch-plan projection E2E")
 	}
 	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 	}
 	server := newClientInstanceDispatchPlanProjectionServer(t, authenticator.Handler, owner)
@@ -61,7 +62,7 @@ func assertClientInstanceDispatchPlanProductionClosed(
 	t *testing.T,
 	production http.Handler,
 	identity *conversationTestIdentity,
-	preflight deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	preflight placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest,
 ) {
 	t.Helper()
 	resourceRequest := httptest.NewRequest(http.MethodGet, clientInstanceResourceViewCandidatePath, nil)
@@ -92,15 +93,15 @@ func assertClientInstanceDispatchPlanProductionClosed(
 }
 
 func newClientInstanceDispatchPlanProjectionServer(
-	t *testing.T, authenticate func(http.Handler) http.Handler, owner deviceplacement.Owner,
+	t *testing.T, authenticate func(http.Handler) http.Handler, owner placementowner.Owner,
 ) *httptest.Server {
 	t.Helper()
 	resourceView := clientInstanceDispatchPlanResourceView(owner)
 	resourceSource := &fixtureClientInstanceResourceViewSource{value: resourceView}
-	sessionView, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{
+	sessionView, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{
 			Owner:     owner,
-			Instances: append([]deviceplacement.ClientInstanceSessionViewInstance(nil), resourceView.Instances...),
+			Instances: append([]placementclient.ClientInstanceSessionViewInstance(nil), resourceView.Instances...),
 		},
 	)
 	if err != nil {
@@ -132,15 +133,15 @@ func newClientInstanceDispatchPlanProjectionServer(
 	return server
 }
 
-func clientInstanceDispatchPlanResourceView(owner deviceplacement.Owner) deviceplacement.ClientInstanceResourceViewObservation {
-	instances := []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-app-001", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-cli-001", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-mobile-001", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
+func clientInstanceDispatchPlanResourceView(owner placementowner.Owner) placementclient.ClientInstanceResourceViewObservation {
+	instances := []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-app-001", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-cli-001", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-mobile-001", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-tui-001", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-001"}, ObservedAtMS: 200_500, Status: "active"},
 	}
-	devices := []deviceplacement.ClientInstanceResourceViewDevice{
+	devices := []placementclient.ClientInstanceResourceViewDevice{
 		{
 			DeviceID: "runner-1", RunnerInstanceID: "runner-instance-1", Owner: owner,
 			Revision: 1, Generation: 1, HeartbeatSequence: 1, ObservedAtMS: 200_500,
@@ -156,7 +157,7 @@ func clientInstanceDispatchPlanResourceView(owner deviceplacement.Owner) devicep
 			MemoryBytes: 16 << 30, AvailableMemoryBytes: 16 << 30, StorageBytes: 100 << 30, AvailableStorageBytes: 100 << 30,
 		},
 	}
-	view, err := deviceplacement.ObserveClientInstanceResourceView(deviceplacement.ClientInstanceResourceViewRequest{
+	view, err := placementclient.ObserveClientInstanceResourceView(placementclient.ClientInstanceResourceViewRequest{
 		Owner: owner, Instances: instances, Devices: devices,
 	})
 	if err != nil {
@@ -216,20 +217,20 @@ func writeClientInstanceProjectionConsoleInput(t *testing.T, filename string, in
 func runForgeConsoleClientInstanceDispatchPlanProjectionE2E(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	instanceID string,
-	request deviceplacement.RunAttemptLeaseDispatchPreflightRequest,
+	request placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest,
 ) {
 	t.Helper()
 	consoleRoot, flutterExecutable := clientInstanceProjectionConsole(t, "Flutter is required for dispatch-plan projection E2E: %v")
 	inputJSON, err := json.Marshal(struct {
-		APIURL         string                                                  `json:"api_url"`
-		AccessToken    string                                                  `json:"access_token"`
-		Owner          deviceplacement.Owner                                   `json:"owner"`
-		InstanceID     string                                                  `json:"instance_id"`
-		ConversationID string                                                  `json:"conversation_id"`
-		RunID          string                                                  `json:"run_id"`
-		Request        deviceplacement.RunAttemptLeaseDispatchPreflightRequest `json:"request"`
+		APIURL         string                                                        `json:"api_url"`
+		AccessToken    string                                                        `json:"access_token"`
+		Owner          placementowner.Owner                                          `json:"owner"`
+		InstanceID     string                                                        `json:"instance_id"`
+		ConversationID string                                                        `json:"conversation_id"`
+		RunID          string                                                        `json:"run_id"`
+		Request        placementdispatchplan.RunAttemptLeaseDispatchPreflightRequest `json:"request"`
 	}{
 		APIURL: apiURL, AccessToken: token, Owner: owner, InstanceID: instanceID,
 		ConversationID: request.ConversationID, RunID: request.RunID, Request: request,

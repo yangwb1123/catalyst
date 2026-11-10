@@ -3,18 +3,18 @@ package appserver
 import (
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/authn"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementattempt "forgeos/forge-core/internal/deviceplacement/attempt"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
+	"forgeos/forge-core/internal/executionlease"
 	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // runnerAttemptBoundaryPath is an owner-bound, metadata-only lifecycle
@@ -48,7 +48,7 @@ func newRunnerAttemptBoundaryRoutes(config *runnerAttemptBoundaryConfig) http.Ha
 		activation:   config.Activation,
 		authority:    config.Authority,
 		backend:      config.Backend,
-	}.ServeHTTP), runnerTransportAdmissionScope)
+	}.serveHTTP), runnerTransportAdmissionScope)
 }
 
 func serveDisabledRunnerAttemptBoundary(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +63,7 @@ type runnerAttemptBoundaryHandler struct {
 	backend      conversationBackend
 }
 
-func (handler runnerAttemptBoundaryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler runnerAttemptBoundaryHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	conversationID, runID, ok := runnerAttemptBoundaryPathIDs(r.URL.EscapedPath())
 	if !ok {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
@@ -76,7 +76,7 @@ func (handler runnerAttemptBoundaryHandler) ServeHTTP(w http.ResponseWriter, r *
 	if !ok || !bindRunnerAttemptBoundaryRequest(w, r, request, conversationID, runID) {
 		return
 	}
-	owner := model.Owner{Issuer: request.Owner.Issuer, Subject: request.Owner.Subject, TenantID: request.Owner.TenantID}
+	owner := sessionOwner{Issuer: request.Owner.Issuer, Subject: request.Owner.Subject, TenantID: request.Owner.TenantID}
 	if err := verifyOwnedRunReference(r.Context(), handler.backend, owner, conversationID, runID); err != nil {
 		writeOwnedRunReferenceError(w, r, err)
 		return
@@ -111,30 +111,30 @@ func validateRunnerAttemptBoundaryMethod(w http.ResponseWriter, r *http.Request)
 	return true
 }
 
-func readRunnerAttemptBoundaryRequest(w http.ResponseWriter, r *http.Request) (deviceplacement.RunnerAttemptBoundaryPreviewRequest, bool) {
-	var request deviceplacement.RunnerAttemptBoundaryPreviewRequest
+func readRunnerAttemptBoundaryRequest(w http.ResponseWriter, r *http.Request) (placementattempt.RunnerAttemptBoundaryPreviewRequest, bool) {
+	var request placementattempt.RunnerAttemptBoundaryPreviewRequest
 	body, err := readStrictConversationJSON(w, r, &request)
 	if err != nil {
 		writeConversationRequestError(w, r, err)
-		return deviceplacement.RunnerAttemptBoundaryPreviewRequest{}, false
+		return placementattempt.RunnerAttemptBoundaryPreviewRequest{}, false
 	}
 	if !hasExactRequiredFields(body,
 		"owner", "conversation_id", "run_id", "attempt_id", "attempt_state",
 		"command", "transport", "expected_payload_sha256", "controls", "transition",
 	) {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner Attempt boundary request is invalid")
-		return deviceplacement.RunnerAttemptBoundaryPreviewRequest{}, false
+		return placementattempt.RunnerAttemptBoundaryPreviewRequest{}, false
 	}
 	return request, true
 }
 
-func bindRunnerAttemptBoundaryRequest(w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, conversationID, runID string) bool {
-	owner, ok := conversationOwner(r)
+func bindRunnerAttemptBoundaryRequest(w http.ResponseWriter, r *http.Request, request placementattempt.RunnerAttemptBoundaryPreviewRequest, conversationID, runID string) bool {
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return false
 	}
-	declaredOwner := model.Owner{Issuer: request.Owner.Issuer, Subject: request.Owner.Subject, TenantID: request.Owner.TenantID}
+	declaredOwner := sessionOwner{Issuer: request.Owner.Issuer, Subject: request.Owner.Subject, TenantID: request.Owner.TenantID}
 	if declaredOwner != owner {
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "Runner Attempt boundary owner must match the authenticated principal")
 		return false
@@ -146,41 +146,41 @@ func bindRunnerAttemptBoundaryRequest(w http.ResponseWriter, r *http.Request, re
 	return true
 }
 
-func (handler runnerAttemptBoundaryHandler) observe(r *http.Request, request deviceplacement.RunnerAttemptBoundaryPreviewRequest, conversationID, runID string) (deviceplacement.RunnerAttemptBoundaryObservation, error) {
+func (handler runnerAttemptBoundaryHandler) observe(r *http.Request, request placementattempt.RunnerAttemptBoundaryPreviewRequest, conversationID, runID string) (placementattempt.RunnerAttemptBoundaryObservation, error) {
 	evaluatedAtMS, err := handler.now(r.Context())
 	if err != nil {
-		return deviceplacement.RunnerAttemptBoundaryObservation{}, err
+		return placementattempt.RunnerAttemptBoundaryObservation{}, err
 	}
 	if evaluatedAtMS <= 0 || evaluatedAtMS > deviceplacement.MaxSafeIntegerMS {
-		return deviceplacement.RunnerAttemptBoundaryObservation{}, errInvalidRunnerAttemptBoundaryClock
+		return placementattempt.RunnerAttemptBoundaryObservation{}, errInvalidRunnerAttemptBoundaryClock
 	}
 	owner := request.Owner
-	registry, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetReadAdapter(
+	registry, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetReadAdapter(
 		handler.registryPath, deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 	)
 	if err != nil {
-		return deviceplacement.RunnerAttemptBoundaryObservation{}, err
+		return placementattempt.RunnerAttemptBoundaryObservation{}, err
 	}
 	entry, err := registry.Lookup(r.Context(), conversationID, runID, request.AttemptID, executionlease.LeaseProof{
 		AttemptID: request.Command.LeaseProof.AttemptID, TargetID: request.Command.LeaseProof.TargetID,
 		Epoch: request.Command.LeaseProof.Epoch, FencingToken: request.Command.LeaseProof.FencingToken,
 	})
 	if err != nil {
-		return deviceplacement.RunnerAttemptBoundaryObservation{}, err
+		return placementattempt.RunnerAttemptBoundaryObservation{}, err
 	}
-	boundary, err := deviceplacement.ObserveRunnerExecutionBoundaryPreview(request.RunnerExecutionBoundaryPreviewRequest,
-		deviceplacement.RunnerDispatchAdmissionLease{TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch,
+	boundary, err := placementdispatch.ObserveRunnerExecutionBoundaryPreview(request.RunnerExecutionBoundaryPreviewRequest,
+		placementdispatch.RunnerDispatchAdmissionLease{TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch,
 			IssuedAtMS: entry.Grant.IssuedAtMS, ExpiresAtMS: entry.Grant.ExpiresAtMS,
 			Current: true, Active: entry.IsActive(uint64(evaluatedAtMS))},
 		handler.activation, handler.authority, uint64(evaluatedAtMS))
 	if err != nil {
-		return deviceplacement.RunnerAttemptBoundaryObservation{}, errInvalidRunnerAttemptBoundaryRequest
+		return placementattempt.RunnerAttemptBoundaryObservation{}, errInvalidRunnerAttemptBoundaryRequest
 	}
-	observation, err := deviceplacement.ObserveRunnerAttemptBoundary(deviceplacement.RunnerAttemptBoundaryRequest{
+	observation, err := placementattempt.ObserveRunnerAttemptBoundary(placementattempt.RunnerAttemptBoundaryRequest{
 		Boundary: boundary, Transition: request.Transition,
 	})
 	if err != nil {
-		return deviceplacement.RunnerAttemptBoundaryObservation{}, errInvalidRunnerAttemptBoundaryRequest
+		return placementattempt.RunnerAttemptBoundaryObservation{}, errInvalidRunnerAttemptBoundaryRequest
 	}
 	return observation, nil
 }

@@ -1,0 +1,63 @@
+[
+  {
+    "title": "Bound programmatic inputs before copying",
+    "problem": "Verified: all three seal/digest API pairs deepcopy inputs before enforcing tree limits; 1,100-level inputs raise uncaught RecursionError instead of ContractError. canonical_json also completes its initial tree walk before checking aggregate size. Proposed: bounded preflight before copying or serialization, with consistent error normalization.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 4,
+    "confidence": 10,
+    "evidence": [
+      "harness/kernel_decision_contract/atoms.py:_blanked",
+      "harness/kernel_decision_contract/atoms.py:seal_cognitive_atom",
+      "harness/kernel_decision_contract/transaction.py:_blanked",
+      "harness/kernel_decision_contract/transaction.py:seal_decision_transaction",
+      "harness/kernel_decision_contract/closure.py:seal_closure",
+      "harness/kernel_decision_contract/codec.py:canonical_json",
+      "harness/decision_capsule_contract/codec.py:bounded_deepcopy"
+    ],
+    "acceptance": [
+      "All six seal/digest entry points reject excessively deep inputs with ContractError, not RecursionError.",
+      "Instrumented deterministic tests prove oversized inputs are rejected before deepcopy or JSON serialization.",
+      "Existing focused tests and governed source-pin checks pass; valid canonical bytes and golden digests remain unchanged."
+    ]
+  },
+  {
+    "title": "Fix Go/Python reference-size acceptance drift",
+    "problem": "Verified: Python seals and decodes an atom containing a 16,384-byte ADR ID, but Go rejects it because exactRawObject applies the 16-KiB string ceiling to the entire 16,482-byte reference object. Proposed: consistently enforce the documented per-string and per-atom limits across implementations.",
+    "value": 8,
+    "risk_reduction": 6,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "forge-core/internal/kerneldecisioncontract/wire.go:exactRawObject",
+      "forge-core/internal/kerneldecisioncontract/source.go:validateADRRef",
+      "harness/kernel_decision_contract/shape.py:adr_ref",
+      "forge-runtime/crates/domain/src/kernel_decision_contract/source.rs:adr_ref",
+      "docs/adr/ADR-0090-kernel-decision-reference-core-v1.md"
+    ],
+    "acceptance": [
+      "Shared deterministic cases with ADR ID lengths 16286, 16287 and 16384 bytes pass seal/decode in Python, Go and Rust.",
+      "A 16385-byte ADR ID is rejected by all three implementations.",
+      "Golden bytes remain unchanged, and reviewed implementation pins and parity tests pass."
+    ]
+  },
+  {
+    "title": "Prevent FIFO-swap hangs in explicit-file checking",
+    "problem": "Verified: the inherited reader performs lstat followed by blocking os.open before descriptor validation. A deterministic regular-file-to-FIFO swap hung until the probe timeout, despite the byte ceiling. Proposed: nonblocking descriptor acquisition followed by the existing regular-file, identity and link-count checks.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/kernel_operational_contract/codec.py:read_bounded_file",
+      "harness/kernel_decision_contract/codec.py",
+      "harness/kernel_decision_contract_check.py:_run",
+      "harness/test_kernel_decision_strict.py:test_checker_failure_is_exit_two_silent_stdout_no_traceback"
+    ],
+    "acceptance": [
+      "A deterministic FIFO swap between lstat and open terminates within two seconds with exit 2, empty stdout and no traceback.",
+      "Symlinks, hard links, oversized files and descriptor-identity changes remain rejected.",
+      "Valid explicit canonical files and --golden mode still emit the exact structural success marker."
+    ]
+  }
+]

@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"io"
 	"os"
 	"os/exec"
@@ -38,13 +39,13 @@ func runForgeRuntimeRegistryPlacementRemoteCLI(
 	if err != nil {
 		t.Fatalf("authenticated registry placement Rust CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var decoded deviceplacement.PersistedInventoryPlacementV2Evaluation
+	var decoded placementinventorypolicy.PersistedInventoryPlacementV2Evaluation
 	if err := json.Unmarshal([]byte(output), &decoded); err != nil {
 		t.Fatalf("decode authenticated registry placement Rust CLI: %v stdout=%q", err, output)
 	}
-	if !validDevicePlacementRegistryCandidateResult(decoded, owner, int64(decoded.EvaluatedAtMS)) ||
+	if !validDevicePlacementRegistryCandidateResult(decoded, sessionOwner(owner), int64(decoded.EvaluatedAtMS)) ||
 		len(decoded.Decisions) != 2 || decoded.SelectedDeviceID != nil || decoded.SelectedInstanceID != nil ||
-		decoded.Authority != (deviceplacement.PersistedInventoryPlacementBatchAuthority{}) {
+		decoded.Authority != (placementinventory.PersistedInventoryPlacementBatchAuthority{}) {
 		t.Fatalf("authenticated registry placement Rust CLI=%#v", decoded)
 	}
 }
@@ -213,7 +214,7 @@ func runForgeRuntimePersistedInventoryV2TUILiveRefreshE2EWithToken(
 	updated := lifecycleRegistrySourceStateRevision(t, owner, "device-a", "runner-a", 2)
 	second := lifecycleRegistrySourceState(t, owner, "device-b", "runner-b", 1)
 	writeLifecycleRegistrySourceFileAtPath(t, registryPath, owner,
-		[]deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{second, updated})
+		[]inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{second, updated})
 
 	process.write(t, label, "sync\nquit\n")
 	process.finish(t, label)

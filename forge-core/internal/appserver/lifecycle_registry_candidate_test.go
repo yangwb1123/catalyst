@@ -3,16 +3,15 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	inventorylifecyclefiles "forgeos/forge-core/internal/deviceinventory/lifecyclefiles"
+	"forgeos/forge-core/internal/statefs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	model "forgeos/forge-core/internal/runtimebridge/model"
-	"forgeos/forge-core/internal/statefs"
 )
 
 func TestLifecycleRegistryCandidateDefaultsClosed(t *testing.T) {
@@ -57,7 +56,7 @@ func TestLifecycleRegistryCandidatePersistsEmptyOwnerScopedImageAndSeparatesScop
 		t.Fatalf("decode PUT response: %v", err)
 	}
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	if published.SchemaVersion != deviceinventory.PersistedLifecycleRegistryFileSchemaVersion ||
+	if published.SchemaVersion != inventorylifecyclefiles.PersistedLifecycleRegistryFileSchemaVersion ||
 		published.Owner != owner || published.States == nil || len(published.States) != 0 {
 		t.Fatalf("published envelope=%#v", published)
 	}
@@ -92,7 +91,7 @@ func TestLifecycleRegistryCandidateRejectsTransportAndOwnerBoundaryViolations(t 
 	}
 	path := filepath.Join(root, "lifecycle-registry.json")
 	foreign := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-foreign", TenantID: "tenant-slate"}
-	foreignAdapter, err := deviceinventory.NewPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter(path, foreign)
+	foreignAdapter, err := inventorylifecyclefiles.NewPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter(path, foreign)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +99,7 @@ func TestLifecycleRegistryCandidateRejectsTransportAndOwnerBoundaryViolations(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := foreignAdapter.ReplaceStatesIfUnchanged(initial, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{}); err != nil {
+	if _, err := foreignAdapter.ReplaceStatesIfUnchanged(initial, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{}); err != nil {
 		t.Fatal(err)
 	}
 	handler := authenticator.Handler(newLifecycleRegistryCandidateRoutes(&lifecycleRegistryCandidateConfig{
@@ -168,20 +167,20 @@ type conflictingLifecycleRegistryCandidateStore struct {
 
 func (store *conflictingLifecycleRegistryCandidateStore) ReadSnapshot(
 	context.Context,
-	model.Owner,
-) (deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, error) {
+	sessionOwner,
+) (inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, error) {
 	store.reads++
-	return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, nil
+	return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, nil
 }
 
 func (store *conflictingLifecycleRegistryCandidateStore) ReplaceStatesIfUnchanged(
 	context.Context,
-	model.Owner,
-	deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
-	[]deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
-) (deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, error) {
+	sessionOwner,
+	inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot,
+	[]inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
+) (inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot, error) {
 	store.writes++
-	return deviceinventory.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, deviceinventory.ErrPersistedLifecycleRegistryFileCASConflict
+	return inventorylifecyclefiles.PersistedEnrollmentHeartbeatLifecycleFileSetSnapshot{}, inventorylifecyclefiles.ErrPersistedLifecycleRegistryFileCASConflict
 }
 
 var _ lifecycleRegistryCandidateStore = (*conflictingLifecycleRegistryCandidateStore)(nil)

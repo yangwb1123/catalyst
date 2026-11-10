@@ -3,12 +3,15 @@ package appserver
 import (
 	"context"
 	"fmt"
-	"time"
-
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	inventorylifecyclefiles "forgeos/forge-core/internal/deviceinventory/lifecyclefiles"
+	inventorypersistence "forgeos/forge-core/internal/deviceinventory/persistence"
+	inventorysnapshot "forgeos/forge-core/internal/deviceinventory/snapshot"
 	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
+	"time"
 )
 
 // persistedLifecycleRegistryFileSetReadSource bridges the complete
@@ -50,32 +53,32 @@ func (source activatedPersistedLifecycleRegistryFileSetReadSource) readSource() 
 	return newPersistedLifecycleRegistryFileSetReadSource(source.path, uint64(now)), nil
 }
 
-func (source activatedPersistedLifecycleRegistryFileSetReadSource) ReadOwnedDeviceInventory(
+func (source activatedPersistedLifecycleRegistryFileSetReadSource) readOwnedDeviceInventory(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventory, error) {
+	owner sessionOwner,
+) (placementsession.SessionDeviceObservationInventory, error) {
 	readSource, err := source.readSource()
 	if err != nil {
-		return deviceplacement.SessionDeviceObservationInventory{}, err
+		return placementsession.SessionDeviceObservationInventory{}, err
 	}
-	return readSource.ReadOwnedDeviceInventory(ctx, owner)
+	return readSource.readOwnedDeviceInventory(ctx, owner)
 }
 
-func (source activatedPersistedLifecycleRegistryFileSetReadSource) ReadOwnedDeviceInventoryV2(
+func (source activatedPersistedLifecycleRegistryFileSetReadSource) readOwnedDeviceInventoryV2(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventoryV2, error) {
+	owner sessionOwner,
+) (placementinventory.SessionDeviceObservationInventoryV2, error) {
 	readSource, err := source.readSource()
 	if err != nil {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, err
+		return placementinventory.SessionDeviceObservationInventoryV2{}, err
 	}
-	return readSource.ReadOwnedDeviceInventoryV2(ctx, owner)
+	return readSource.readOwnedDeviceInventoryV2(ctx, owner)
 }
 
 func (source activatedPersistedLifecycleRegistryFileSetReadSource) inventoryValues(
 	ctx context.Context,
-	owner model.Owner,
-) ([]deviceinventory.PersistedInventoryState, error) {
+	owner sessionOwner,
+) ([]inventorypersistence.PersistedInventoryState, error) {
 	// Resource views preserve the observation and lease timestamps committed by
 	// the lifecycle image. They do not evaluate freshness or invent a new
 	// resource timestamp; only the inventory projection routes need a
@@ -85,15 +88,15 @@ func (source activatedPersistedLifecycleRegistryFileSetReadSource) inventoryValu
 
 func (source persistedLifecycleRegistryFileSetReadSource) readStates(
 	ctx context.Context,
-	owner model.Owner,
-) ([]deviceinventory.PersistedEnrollmentHeartbeatLifecycleState, error) {
+	owner sessionOwner,
+) ([]inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("persisted lifecycle registry source requires a context")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	adapter, err := deviceinventory.NewPersistedEnrollmentHeartbeatLifecycleFileSetReadAdapter(
+	adapter, err := inventorylifecyclefiles.NewPersistedEnrollmentHeartbeatLifecycleFileSetReadAdapter(
 		source.path,
 		deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 	)
@@ -105,13 +108,13 @@ func (source persistedLifecycleRegistryFileSetReadSource) readStates(
 
 func (source persistedLifecycleRegistryFileSetReadSource) inventoryValues(
 	ctx context.Context,
-	owner model.Owner,
-) ([]deviceinventory.PersistedInventoryState, error) {
+	owner sessionOwner,
+) ([]inventorypersistence.PersistedInventoryState, error) {
 	states, err := source.readStates(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
-	values := make([]deviceinventory.PersistedInventoryState, len(states))
+	values := make([]inventorypersistence.PersistedInventoryState, len(states))
 	for index, state := range states {
 		// ReadStates returns an owned deep copy. The observation builders validate
 		// and clone again at their own boundary before serializing a response.
@@ -120,28 +123,28 @@ func (source persistedLifecycleRegistryFileSetReadSource) inventoryValues(
 	return values, nil
 }
 
-func (source persistedLifecycleRegistryFileSetReadSource) ReadOwnedDeviceInventory(
+func (source persistedLifecycleRegistryFileSetReadSource) readOwnedDeviceInventory(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventory, error) {
+	owner sessionOwner,
+) (placementsession.SessionDeviceObservationInventory, error) {
 	values, err := source.inventoryValues(ctx, owner)
 	if err != nil {
-		return deviceplacement.SessionDeviceObservationInventory{}, err
+		return placementsession.SessionDeviceObservationInventory{}, err
 	}
-	return deviceplacement.BuildPersistedInventoryObservation(values, deviceinventory.SnapshotOwner{
+	return placementinventory.BuildPersistedInventoryObservation(values, inventorysnapshot.SnapshotOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}, source.evaluatedAtMS)
 }
 
-func (source persistedLifecycleRegistryFileSetReadSource) ReadOwnedDeviceInventoryV2(
+func (source persistedLifecycleRegistryFileSetReadSource) readOwnedDeviceInventoryV2(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventoryV2, error) {
+	owner sessionOwner,
+) (placementinventory.SessionDeviceObservationInventoryV2, error) {
 	values, err := source.inventoryValues(ctx, owner)
 	if err != nil {
-		return deviceplacement.SessionDeviceObservationInventoryV2{}, err
+		return placementinventory.SessionDeviceObservationInventoryV2{}, err
 	}
-	return deviceplacement.BuildPersistedInventoryObservationV2(values, deviceinventory.SnapshotOwner{
+	return placementinventory.BuildPersistedInventoryObservationV2(values, inventorysnapshot.SnapshotOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}, source.evaluatedAtMS)
 }

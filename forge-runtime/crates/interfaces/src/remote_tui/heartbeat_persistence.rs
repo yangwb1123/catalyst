@@ -18,10 +18,12 @@ pub(super) fn preview<W: Write>(argument: &str, writer: &mut W) -> Result<(), Re
     let command = crate::args::DeviceCommand::HeartbeatPersistencePreview {
         input: input.to_owned(),
     };
-    match crate::device_heartbeat_persistence_command::execute(&command) {
+    match crate::device::device_heartbeat_persistence_command::execute(&command) {
         Ok(output) => {
-            crate::device_heartbeat_persistence_command::write_output(&output, false, writer)
-                .map_err(io_error)?;
+            crate::device::device_heartbeat_persistence_command::write_output(
+                &output, false, writer,
+            )
+            .map_err(io_error)?;
         }
         Err(error) => {
             writeln!(writer, "Heartbeat persistence preview failed: {error}").map_err(io_error)?;

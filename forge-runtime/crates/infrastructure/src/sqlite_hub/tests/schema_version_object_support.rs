@@ -1,4 +1,7 @@
-pub(super) const DROP_V29_CONTROLLER_SQL: &str = "DROP TABLE IF EXISTS pending_run_intent_events;
+pub(super) const DROP_V29_CONTROLLER_SQL: &str = "DROP TABLE IF EXISTS local_intent_cancellations;
+     DROP INDEX IF EXISTS pending_run_intents_owner_project_page;
+     DROP TABLE IF EXISTS intent_run_bindings;
+     DROP TABLE IF EXISTS pending_run_intent_events;
      DROP TABLE IF EXISTS pending_run_intents;
      DROP INDEX IF EXISTS project_execution_consent_active_lookup;
      DROP TABLE IF EXISTS project_execution_consent_events;
@@ -32,7 +35,10 @@ pub(super) const DROP_V33_PROJECT_CONSENT_OBJECTS_SQL: &str =
      DROP TABLE IF EXISTS project_execution_consent_events;
      DROP TABLE IF EXISTS project_execution_consent_grants;";
 pub(super) const DROP_V34_PENDING_RUN_INTENT_OBJECTS_SQL: &str =
-    "DROP TABLE IF EXISTS pending_run_intent_events;
+    "DROP TABLE IF EXISTS local_intent_cancellations;
+     DROP INDEX IF EXISTS pending_run_intents_owner_project_page;
+     DROP TABLE IF EXISTS intent_run_bindings;
+     DROP TABLE IF EXISTS pending_run_intent_events;
      DROP TABLE IF EXISTS pending_run_intents;
      DROP INDEX IF EXISTS pending_run_intents_owner_conversation_page;";
 pub(super) const V29_CONTROLLER_OBJECTS: &[&str] = &[
@@ -62,7 +68,16 @@ pub(super) const V33_PROJECT_CONSENT_OBJECTS: &[&str] = &[
     "project_execution_consent_events",
 ];
 pub(super) const V34_PENDING_RUN_INTENT_OBJECTS: &[&str] = &[
+    "intent_run_bindings",
     "pending_run_intents",
     "pending_run_intent_events",
     "pending_run_intents_owner_conversation_page",
+];
+
+pub(super) const DROP_V36_LOCAL_INTENT_CANCELLATION_OBJECTS_SQL: &str =
+    "DROP TABLE IF EXISTS local_intent_cancellations;
+     DROP INDEX IF EXISTS pending_run_intents_owner_project_page;";
+pub(super) const V36_LOCAL_INTENT_CANCELLATION_OBJECTS: &[&str] = &[
+    "local_intent_cancellations",
+    "pending_run_intents_owner_project_page",
 ];

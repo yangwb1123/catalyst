@@ -4,15 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/authn"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
+	"forgeos/forge-core/internal/runtimebridge"
+	"forgeos/forge-core/internal/runtimebridge/model"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 // runnerExecutionIntentPreviewScope is deliberately the existing conversation
@@ -32,7 +31,7 @@ func newRunnerExecutionIntentPreviewRoutes() http.Handler {
 // Run, lease, or Runner effect.
 func newRunnerExecutionIntentPreviewRoutesWithBackend(backend conversationBackend) http.Handler {
 	return authn.RequireScopes(
-		http.HandlerFunc(runnerExecutionIntentPreviewHandler{backend: backend}.ServeHTTP),
+		http.HandlerFunc(runnerExecutionIntentPreviewHandler{backend: backend}.serveHTTP),
 		runnerExecutionIntentPreviewScope,
 	)
 }
@@ -41,7 +40,7 @@ type runnerExecutionIntentPreviewHandler struct {
 	backend conversationBackend
 }
 
-func (handler runnerExecutionIntentPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler runnerExecutionIntentPreviewHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	serveRunnerExecutionIntentPreviewWithBackend(w, r, handler.backend)
 }
 
@@ -64,7 +63,7 @@ func serveRunnerExecutionIntentPreviewWithBackend(w http.ResponseWriter, r *http
 		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	var request deviceplacement.RunnerExecutionIntentRequest
+	var request placementrunner.RunnerExecutionIntentRequest
 	body, err := readStrictConversationJSON(w, r, &request)
 	if err != nil {
 		writeConversationRequestError(w, r, err)
@@ -74,12 +73,12 @@ func serveRunnerExecutionIntentPreviewWithBackend(w http.ResponseWriter, r *http
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner execution-intent preview request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
 	}
-	if !sameRunnerExecutionIntentOwner(request.Owner, owner) {
+	if !owner.matchesPlacement(request.Owner) {
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "Runner execution-intent preview owner must match the authenticated principal")
 		return
 	}
@@ -97,10 +96,10 @@ func serveRunnerExecutionIntentPreviewWithBackend(w http.ResponseWriter, r *http
 }
 
 func writeRunnerExecutionIntentPreviewObservation(
-	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerExecutionIntentRequest,
-	owner model.Owner, conversationID, runID string,
+	w http.ResponseWriter, r *http.Request, request placementrunner.RunnerExecutionIntentRequest,
+	owner sessionOwner, conversationID, runID string,
 ) {
-	observation, err := deviceplacement.ObserveRunnerExecutionIntent(request)
+	observation, err := placementrunner.ObserveRunnerExecutionIntent(request)
 	if err != nil {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner execution-intent preview request is invalid")
 		return
@@ -130,8 +129,8 @@ const (
 func verifyRunnerExecutionIntentReferences(
 	ctx context.Context,
 	backend conversationBackend,
-	owner model.Owner,
-	request deviceplacement.RunnerExecutionIntentRequest,
+	owner sessionOwner,
+	request placementrunner.RunnerExecutionIntentRequest,
 ) error {
 	if backend == nil {
 		return nil
@@ -156,12 +155,12 @@ func verifyRunnerExecutionIntentReferences(
 func runnerExecutionIntentPromptExists(
 	ctx context.Context,
 	backend conversationBackend,
-	owner model.Owner,
-	request deviceplacement.RunnerExecutionIntentRequest,
+	owner sessionOwner,
+	request placementrunner.RunnerExecutionIntentRequest,
 ) (bool, error) {
 	var before *model.PromptPageCursor
 	for pageIndex := 0; pageIndex < runnerExecutionIntentReferenceMaxPages; pageIndex++ {
-		page, err := backend.OwnedConversationPrompts(ctx, owner, request.ConversationID, before, runnerExecutionIntentPromptPageLimit)
+		page, err := backend.OwnedConversationPrompts(ctx, owner.bridgeOwner(), request.ConversationID, before, runnerExecutionIntentPromptPageLimit)
 		if err != nil {
 			return false, err
 		}
@@ -188,12 +187,12 @@ func runnerExecutionIntentPromptExists(
 func runnerExecutionIntentRunExists(
 	ctx context.Context,
 	backend conversationBackend,
-	owner model.Owner,
-	request deviceplacement.RunnerExecutionIntentRequest,
+	owner sessionOwner,
+	request placementrunner.RunnerExecutionIntentRequest,
 ) (bool, error) {
 	var before *runmodel.OwnedRunPageCursor
 	for pageIndex := 0; pageIndex < runnerExecutionIntentReferenceMaxPages; pageIndex++ {
-		page, err := backend.OwnedConversationRuns(ctx, owner, request.ConversationID, before, runnerExecutionIntentRunPageLimit)
+		page, err := backend.OwnedConversationRuns(ctx, owner.bridgeOwner(), request.ConversationID, before, runnerExecutionIntentRunPageLimit)
 		if err != nil {
 			return false, err
 		}
@@ -227,22 +226,18 @@ func writeRunnerExecutionIntentReferenceError(w http.ResponseWriter, r *http.Req
 }
 
 func validRunnerExecutionIntentObservation(
-	value deviceplacement.RunnerExecutionIntentObservation,
-	owner model.Owner,
+	value placementrunner.RunnerExecutionIntentObservation,
+	owner sessionOwner,
 	conversationID string,
 	runID string,
 ) bool {
-	return sameRunnerExecutionIntentOwner(value.Owner, owner) &&
-		value.SchemaVersion == deviceplacement.RunnerExecutionIntentSchemaVersion &&
-		value.EvaluationMode == deviceplacement.RunnerExecutionIntentEvaluationMode &&
+	return owner.matchesPlacement(value.Owner) &&
+		value.SchemaVersion == placementrunner.RunnerExecutionIntentSchemaVersion &&
+		value.EvaluationMode == placementrunner.RunnerExecutionIntentEvaluationMode &&
 		value.ConversationID == conversationID && value.RunID == runID &&
 		value.PromptRunBindingValid && value.RunnerCommandBindingValid && value.PreviewOnly &&
 		value.SelectedTargetID == nil &&
-		value.Authority == (deviceplacement.RunnerExecutionIntentAuthority{})
-}
-
-func sameRunnerExecutionIntentOwner(value deviceplacement.Owner, owner model.Owner) bool {
-	return value.Issuer == owner.Issuer && value.Subject == owner.Subject && value.TenantID == owner.TenantID
+		value.Authority == (placementrunner.RunnerExecutionIntentAuthority{})
 }
 
 func runnerExecutionIntentPreviewPathIDs(path string) (string, string, bool) {

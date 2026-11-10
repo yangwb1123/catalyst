@@ -5,6 +5,8 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceidentity"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"io"
 	"net/http"
 	"os"
@@ -13,9 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func postSchedulerSelectionLeaseRenewal(
@@ -76,7 +75,7 @@ func runForgeConsoleSchedulerSelectionLeaseRenewalE2EWithToken(
 	input := struct {
 		APIURL           string                                `json:"api_url"`
 		AccessToken      string                                `json:"access_token"`
-		Owner            deviceplacement.Owner                 `json:"owner"`
+		Owner            placementowner.Owner                  `json:"owner"`
 		ClientKinds      []string                              `json:"client_kinds"`
 		IdempotencyKey   string                                `json:"idempotency_key"`
 		RenewalRequest   schedulerSelectionLeaseRenewalRequest `json:"renewal_request"`
@@ -85,7 +84,7 @@ func runForgeConsoleSchedulerSelectionLeaseRenewalE2EWithToken(
 		ExpectedEpoch    uint64                                `json:"expected_epoch"`
 	}{
 		APIURL: apiURL, AccessToken: token,
-		Owner:          deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		Owner:          placementowner.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		ClientKinds:    []string{"web", "app", "mobile"},
 		IdempotencyKey: idempotencyKey, RenewalRequest: request,
 		ExpectedDevice: expected.DeviceID, ExpectedInstance: expected.InstanceID,

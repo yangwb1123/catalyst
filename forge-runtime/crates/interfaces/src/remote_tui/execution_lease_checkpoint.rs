@@ -17,11 +17,11 @@ pub(super) fn preview<W: Write>(argument: &str, writer: &mut W) -> Result<(), Re
     let command = DeviceCommand::ExecutionLeaseCheckpointPreview {
         input: input.to_owned(),
     };
-    match crate::device_execution_lease_checkpoint_command::execute(&command) {
-        Ok(output) => {
-            crate::device_execution_lease_checkpoint_command::write_output(&output, false, writer)
-                .map_err(|error| io_error(&error))
-        }
+    match crate::device::device_execution_lease_checkpoint_command::execute(&command) {
+        Ok(output) => crate::device::device_execution_lease_checkpoint_command::write_output(
+            &output, false, writer,
+        )
+        .map_err(|error| io_error(&error)),
         Err(error) => Err(RemoteError(format!(
             "Execution lease checkpoint preview failed: {error}"
         ))),

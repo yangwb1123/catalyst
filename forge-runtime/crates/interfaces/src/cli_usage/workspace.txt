@@ -139,6 +139,15 @@
   forge-runtime [OPTIONS] run show RUN_ID
   forge-runtime [OPTIONS] run explain RUN_ID
   forge-runtime [OPTIONS] -C PATH run resume RUN_ID
+  forge-runtime [OPTIONS] run intent-profile PROFILE_FILE
+  forge-runtime [OPTIONS] -C PATH run list-intents --owner OWNER_FILE
+    [--limit 1..25] [--before TIMESTAMP_MS:INTENT_ID]
+  forge-runtime [OPTIONS] -C PATH run show-intent INTENT_ID --owner OWNER_FILE
+  forge-runtime [OPTIONS] -C PATH run cancel-intent INTENT_ID --owner OWNER_FILE
+  forge-runtime [OPTIONS] -C PATH run prepare-intent INTENT_ID
+    --owner OWNER_FILE --profile PROFILE_FILE
+  forge-runtime [OPTIONS] -C PATH run execute-intent INTENT_ID
+    --owner OWNER_FILE --profile PROFILE_FILE
   forge-runtime [OPTIONS] --idempotency-key KEY -C PATH run restart RUN_ID
   forge-runtime [OPTIONS] --idempotency-key KEY -C PATH run branch SOURCE_RUN_ID
   forge-runtime [OPTIONS] run lineage RUN_ID

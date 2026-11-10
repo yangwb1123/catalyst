@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"forgeos/forge-core/internal/deviceidentity"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 	"forgeos/forge-core/internal/statefs"
 )
 
@@ -100,7 +99,7 @@ func lifecycleChallengeCandidateStoredStates(t *testing.T, issued *httptest.Resp
 		response.Authority != (lifecycleChallengeCandidateResponse{}).Authority {
 		t.Fatalf("unexpected challenge response=%#v", response)
 	}
-	stored, err := newPersistedLifecycleRegistryCandidateStore(path).ReadSnapshot(context.Background(), model.Owner{
+	stored, err := newPersistedLifecycleRegistryCandidateStore(path).ReadSnapshot(context.Background(), sessionOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	})
 	if err != nil {

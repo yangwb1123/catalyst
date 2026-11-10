@@ -7,6 +7,9 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementdispatchplan "forgeos/forge-core/internal/deviceplacement/dispatchplan"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,9 +19,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedRunnerDispatchPlanPreviewWhenConfigured(t *testing.T) {
@@ -28,7 +28,7 @@ func TestSnaplinkAuthenticatedRunnerDispatchPlanPreviewWhenConfigured(t *testing
 	issuer, ssoClient, _, token, closeSnaplink := startSnaplinkForgeTestIssuer(t)
 	t.Cleanup(closeSnaplink)
 	authenticator := newSnaplinkE2EAuthenticator(t, issuer, ssoClient)
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	preflight := runAttemptLeaseDispatchPreflightRequest(owner, "conversation-001", "run-001")
@@ -76,7 +76,7 @@ func snaplinkDispatchPlanPreviewRoutes() http.Handler {
 	})
 }
 
-func assertSnaplinkDispatchPlanPreviewResponse(t *testing.T, server *httptest.Server, token, path string, body []byte, request deviceplacement.RunnerDispatchPlanPreviewRequest) {
+func assertSnaplinkDispatchPlanPreviewResponse(t *testing.T, server *httptest.Server, token, path string, body []byte, request placementdispatchplan.RunnerDispatchPlanPreviewRequest) {
 	t.Helper()
 	response := snaplinkConversationRequest(t, server.Client(), server.URL, token,
 		http.MethodPost, path, "", string(body))
@@ -85,16 +85,16 @@ func assertSnaplinkDispatchPlanPreviewResponse(t *testing.T, server *httptest.Se
 			readConversationClientBody(t, response))
 	}
 	responseBody := readConversationClientBody(t, response)
-	var observation deviceplacement.RunnerDispatchPlanPreviewObservation
+	var observation placementdispatchplan.RunnerDispatchPlanPreviewObservation
 	if err := json.Unmarshal([]byte(responseBody), &observation); err != nil {
 		t.Fatalf("decode Snaplink Runner dispatch-plan preview: %v body=%q", err, responseBody)
 	}
-	expected, err := deviceplacement.ObserveRunnerDispatchPlanPreview(request)
+	expected, err := placementdispatchplan.ObserveRunnerDispatchPlanPreview(request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := observation.Validate(); err != nil || !reflect.DeepEqual(observation, expected) ||
-		observation.SelectedTargetID != nil || observation.Authority != (deviceplacement.RunnerDispatchPlanPreviewAuthority{}) {
+		observation.SelectedTargetID != nil || observation.Authority != (placementdispatchplan.RunnerDispatchPlanPreviewAuthority{}) {
 		t.Fatalf("Snaplink Runner dispatch-plan preview=%#v expected=%#v err=%v", observation, expected, err)
 	}
 	if strings.Contains(responseBody, request.Lease.FencingToken) {
@@ -118,7 +118,7 @@ func assertSnaplinkDispatchPlanProductionClosed(t *testing.T, authenticator *aut
 
 func runForgeRuntimeRunnerDispatchPlanPreviewRemoteCLI(
 	t *testing.T, executable, apiURL, accessToken, inputPath string,
-	request deviceplacement.RunnerDispatchPlanPreviewRequest,
+	request placementdispatchplan.RunnerDispatchPlanPreviewRequest,
 ) {
 	t.Helper()
 	output, stderr, err := runForgeRuntimeCLI(t, executable, apiURL, accessToken, t.TempDir(),
@@ -126,22 +126,22 @@ func runForgeRuntimeRunnerDispatchPlanPreviewRemoteCLI(
 	if err != nil {
 		t.Fatalf("authenticated Rust Runner dispatch-plan preview CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var observation deviceplacement.RunnerDispatchPlanPreviewObservation
+	var observation placementdispatchplan.RunnerDispatchPlanPreviewObservation
 	if err := json.Unmarshal([]byte(output), &observation); err != nil {
 		t.Fatalf("decode authenticated Rust Runner dispatch-plan preview CLI: %v stdout=%q", err, output)
 	}
-	expected, err := deviceplacement.ObserveRunnerDispatchPlanPreview(request)
+	expected, err := placementdispatchplan.ObserveRunnerDispatchPlanPreview(request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := observation.Validate(); err != nil || !reflect.DeepEqual(observation, expected) || observation.SelectedTargetID != nil ||
-		observation.Authority != (deviceplacement.RunnerDispatchPlanPreviewAuthority{}) {
+		observation.Authority != (placementdispatchplan.RunnerDispatchPlanPreviewAuthority{}) {
 		t.Fatalf("authenticated Rust Runner dispatch-plan preview CLI=%#v expected=%#v err=%v", observation, expected, err)
 	}
 }
 
 func runForgeRuntimeRunnerDispatchPlanPreviewRemoteTUI(
-	t *testing.T, executable, apiURL, accessToken, inputPath string, owner deviceplacement.Owner,
+	t *testing.T, executable, apiURL, accessToken, inputPath string, owner placementowner.Owner,
 ) {
 	t.Helper()
 	ptyScript, err := exec.LookPath("script")

@@ -1,0 +1,48 @@
+package command
+
+import (
+	"encoding/json"
+	placementbase "forgeos/forge-core/internal/deviceplacement"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"testing"
+)
+
+// Existing fixture builders retained locally after the capability split.
+
+func validRequest() placementbase.Request {
+	return placementbase.Request{
+		SchemaVersion: placementbase.RequestSchemaVersion, EvaluatedAtMS: 1800000000000,
+		Owner: validOwnerTuple(), MaxSnapshotAgeMS: 60000,
+		Requirements: placementbase.Requirements{
+			OS: "linux", Architecture: "amd64", MinCPUCores: 4,
+			MinMemoryBytes: 8 << 30, MinStorageBytes: 20 << 30, Runtime: "oci",
+			GPU: placementbase.GPURequirement{}, DataResidencyZones: []string{"us-west"},
+			MinimumTrustZone: "standard", SandboxFloor: "container", ConcurrencySlots: 1,
+		},
+		Devices: []placementbase.Device{validDevice("device-1")},
+	}
+}
+
+func validDevice(id string) placementbase.Device {
+	return placementbase.Device{
+		DeviceID: id, Owner: validOwnerTuple(), ApprovalState: "approved", CordonState: "clear",
+		Liveness: "online", SnapshotObservedAtMS: 1799999999000, LeaseExpiresAtMS: 1800000060000,
+		OS: "linux", Architecture: "amd64", AvailableCPUCores: 8,
+		AvailableMemoryBytes: 16 << 30, AvailableStorage: 100 << 30, Runtimes: []string{"oci"},
+		GPU: placementbase.GPUDeclaration{}, DataResidencyZones: []string{"us-west"}, TrustZone: "standard",
+		SandboxLevels: []string{"container", "microvm"}, ConcurrencyLimit: 4, ActiveConcurrency: 1,
+	}
+}
+
+func validOwnerTuple() placementowner.Owner {
+	return placementowner.Owner{Issuer: "https://id.example", Subject: "user-1", TenantID: "tenant-1"}
+}
+
+func marshalRequest(t *testing.T, value placementbase.Request) []byte {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}

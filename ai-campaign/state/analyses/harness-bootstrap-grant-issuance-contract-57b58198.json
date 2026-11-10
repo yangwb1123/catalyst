@@ -1,0 +1,47 @@
+[
+  {
+    "title": "Bind every ledger entry to the declared trust root",
+    "problem": "Verified: a digest-consistent two-entry document passes Python validation when its nonselected denied entry references a foreign root or epoch. Root binding is checked only for top-level artifacts, unlike Go's per-entry validation. The execution checker also reuses this incomplete ledger validator; this is a structural-validation gap, not a verified authorization bypass.",
+    "value": 8,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/bootstrap_grant_issuance_contract/contract.py:62",
+      "harness/bootstrap_grant_issuance_contract/ledger.py:86",
+      "harness/bootstrap_grant_issuance_contract/ledger.py:104",
+      "harness/bootstrap_repo_read_execution_contract/ledger.py:173",
+      "forge-core/internal/bootstrapgrantauthority/documents.go:229",
+      "forge-core/internal/bootstrapgrantauthority/ledger.go:136"
+    ],
+    "acceptance": [
+      "Every embedded Policy, Request, and Receipt must match the supplied root digest and epoch.",
+      "Digest-consistent foreign-root and foreign-epoch entries are rejected through both validate_document and direct validate_ledger, including nonselected denied entries.",
+      "Valid mixed issued/denied ledgers retain stored and exact_replay behavior.",
+      "Python remains dependency-free and explicitly reports that Ed25519 is not authenticated."
+    ]
+  },
+  {
+    "title": "Reject booleans in numeric budgets and ledger sequences",
+    "problem": "Verified: Python accepts true as the first ledger sequence and accepts true/false in fixed numeric Policy budget fields after digest recomputation. Equality comparisons conflate booleans with integers, violating the schema and Go's integer checks.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/bootstrap_grant_issuance_contract/shape.py:45",
+      "harness/bootstrap_grant_issuance_contract/shape.py:111",
+      "harness/bootstrap_grant_issuance_contract/ledger.py:64",
+      "docs/contracts/bootstrap-grant-issuance-v1.schema.json#/$defs/budget",
+      "docs/contracts/bootstrap-grant-issuance-v1.schema.json#/$defs/ledger_entry",
+      "forge-core/internal/bootstrapgrantauthority/shapes.go:96",
+      "forge-core/internal/bootstrapgrantauthority/ledger.go:113"
+    ],
+    "acceptance": [
+      "Use explicit integer validation for all fixed budget fields and entry.sequence before equality checks.",
+      "Deterministic, digest-recomputed cases reject boolean budget values in both Policy and Request, including denied issuances.",
+      "Both typed and canonical-byte validation reject sequence=true while accepting sequence=1.",
+      "python3 -B -m unittest discover -s harness -p 'test_bootstrap_grant_issuance*contract.py' passes with the new regressions."
+    ]
+  }
+]

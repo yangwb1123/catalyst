@@ -3,17 +3,16 @@ package appserver
 import (
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/authn"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementdispatch "forgeos/forge-core/internal/deviceplacement/dispatch"
+	"forgeos/forge-core/internal/executionlease"
 	"forgeos/forge-core/internal/executionleaseregistry"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // runnerDispatchAdmissionPath is an explicitly mounted, read-only recheck
@@ -38,7 +37,7 @@ func newRunnerDispatchAdmissionRoutes(config *runnerDispatchAdmissionConfig) htt
 		registryPath: config.RegistryPath,
 		now:          config.Now,
 		backend:      config.Backend,
-	}.ServeHTTP), runnerDispatchAdmissionScope)
+	}.serveHTTP), runnerDispatchAdmissionScope)
 }
 
 func serveDisabledRunnerDispatchAdmission(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +50,7 @@ type runnerDispatchAdmissionHandler struct {
 	backend      conversationBackend
 }
 
-func (handler runnerDispatchAdmissionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler runnerDispatchAdmissionHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	conversationID, runID, ok := runnerDispatchAdmissionPathIDs(r.URL.EscapedPath())
 	if !ok {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
@@ -66,7 +65,7 @@ func (handler runnerDispatchAdmissionHandler) ServeHTTP(w http.ResponseWriter, r
 		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	var request deviceplacement.RunnerDispatchAdmissionRequest
+	var request placementdispatch.RunnerDispatchAdmissionRequest
 	body, err := readStrictConversationJSON(w, r, &request)
 	if err != nil {
 		writeConversationRequestError(w, r, err)
@@ -76,12 +75,12 @@ func (handler runnerDispatchAdmissionHandler) ServeHTTP(w http.ResponseWriter, r
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "Runner dispatch admission request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
 	}
-	declaredOwner := model.Owner{Issuer: request.Owner.Issuer, Subject: request.Owner.Subject, TenantID: request.Owner.TenantID}
+	declaredOwner := sessionOwner{Issuer: request.Owner.Issuer, Subject: request.Owner.Subject, TenantID: request.Owner.TenantID}
 	if !validRunnerDispatchAdmissionOwner(declaredOwner, owner) {
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "Runner dispatch admission owner must match the authenticated principal")
 		return
@@ -95,7 +94,7 @@ func (handler runnerDispatchAdmissionHandler) ServeHTTP(w http.ResponseWriter, r
 }
 
 func (handler runnerDispatchAdmissionHandler) serveLeaseAdmission(
-	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerDispatchAdmissionRequest, owner model.Owner,
+	w http.ResponseWriter, r *http.Request, request placementdispatch.RunnerDispatchAdmissionRequest, owner sessionOwner,
 ) {
 	if err := verifyOwnedRunReference(r.Context(), handler.backend, owner, request.ConversationID, request.RunID); err != nil {
 		writeOwnedRunReferenceError(w, r, err)
@@ -113,7 +112,7 @@ func (handler runnerDispatchAdmissionHandler) serveLeaseAdmission(
 	// The caller cannot choose the evaluation time. This keeps the response
 	// tied to the same Coordinator clock that checks the durable lease.
 	request.EvaluatedAtMS = uint64(evaluatedAtMS)
-	registry, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetReadAdapter(
+	registry, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetReadAdapter(
 		handler.registryPath,
 		deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 	)
@@ -135,9 +134,9 @@ func (handler runnerDispatchAdmissionHandler) serveLeaseAdmission(
 }
 
 func writeRunnerDispatchAdmissionObservation(
-	w http.ResponseWriter, r *http.Request, request deviceplacement.RunnerDispatchAdmissionRequest, entry executionleaseregistry.RegistryEntry,
+	w http.ResponseWriter, r *http.Request, request placementdispatch.RunnerDispatchAdmissionRequest, entry executionleaseregistry.RegistryEntry,
 ) {
-	observation, err := deviceplacement.ObserveRunnerDispatchAdmission(request, deviceplacement.RunnerDispatchAdmissionLease{
+	observation, err := placementdispatch.ObserveRunnerDispatchAdmission(request, placementdispatch.RunnerDispatchAdmissionLease{
 		TargetID: entry.InstanceID, Epoch: entry.Grant.Epoch,
 		IssuedAtMS: entry.Grant.IssuedAtMS, ExpiresAtMS: entry.Grant.ExpiresAtMS,
 		Current: true, Active: entry.IsActive(request.EvaluatedAtMS),
@@ -171,7 +170,7 @@ func runnerDispatchAdmissionPathIDs(path string) (string, string, bool) {
 	return conversationID, runID, true
 }
 
-func validRunnerDispatchAdmissionOwner(value model.Owner, owner model.Owner) bool {
+func validRunnerDispatchAdmissionOwner(value sessionOwner, owner sessionOwner) bool {
 	return value == owner
 }
 

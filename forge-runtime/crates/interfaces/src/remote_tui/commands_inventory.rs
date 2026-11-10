@@ -142,12 +142,15 @@ async fn show_converged_inventory_resource_view<W: Write>(
     )
     .map_err(io_error)?;
     write_remote_inventory_v2(inventory, writer)?;
-    crate::device_client_instance_resource_view_command::write_remote_output(resource_view, writer)
-        .map_err(|error| {
-            RemoteError(format!(
-                "client-instance/resource-view response could not be rendered: {error}"
-            ))
-        })?;
+    crate::device::device_client_instance_resource_view_command::write_remote_output(
+        resource_view,
+        writer,
+    )
+    .map_err(|error| {
+        RemoteError(format!(
+            "client-instance/resource-view response could not be rendered: {error}"
+        ))
+    })?;
     writeln!(
         writer,
         "Inventory/resource observations converged; both snapshots committed."

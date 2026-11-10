@@ -3,10 +3,11 @@ package appserver
 import (
 	"bytes"
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
 	"net/http"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSessionDeviceObservationPreviewAggregatesNineInstances(t *testing.T) {
@@ -44,15 +45,15 @@ func TestSessionDeviceObservationPreviewAggregatesNineInstances(t *testing.T) {
 func assertNineInstanceDeviceObservation(t *testing.T, body []byte, issuer, conversationID, runID string) {
 	t.Helper()
 	wantMatches := []bool{true, false, false, false, false, false, false, false, true}
-	var value deviceplacement.SessionDeviceObservation
+	var value placementsession.SessionDeviceObservation
 	if err := json.Unmarshal(body, &value); err != nil {
 		t.Fatalf("decode device observation: %v body=%q", err, string(body))
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservation(value); err != nil {
+	if err := placementsession.ValidateSessionDeviceObservation(value); err != nil {
 		t.Fatalf("validate device observation: %v body=%q", err, string(body))
 	}
-	wantOwner := deviceplacement.Owner{Issuer: issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	if value.SchemaVersion != deviceplacement.SessionDeviceObservationSchemaVersion ||
+	wantOwner := placementowner.Owner{Issuer: issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	if value.SchemaVersion != placementsession.SessionDeviceObservationSchemaVersion ||
 		value.EvaluationMode != deviceplacement.EvaluationMode || value.Owner != wantOwner ||
 		value.ConversationID != conversationID || value.RunID != runID || value.EvaluatedAtMS != 200000 ||
 		!value.OwnerDeclarationUnverified || len(value.Inventory.Devices) != 9 ||
@@ -61,7 +62,7 @@ func assertNineInstanceDeviceObservation(t *testing.T, body []byte, issuer, conv
 		value.ResourceSummary.AvailableStorageBytes != 67584 || value.ResourceSummary.AvailableGPUCount != 0 ||
 		value.ResourceSummary.AvailableGPUMemoryBytes != 0 || value.ResourceSummary.EligibleDeviceCount != 2 ||
 		value.ResourceSummary.EligibleInstanceCount != 2 || value.SelectedDeviceID != nil ||
-		value.SelectedInstanceID != nil || value.Authority != (deviceplacement.SessionPlacementAuthority{}) {
+		value.SelectedInstanceID != nil || value.Authority != (placementsession.SessionPlacementAuthority{}) {
 		t.Fatalf("unexpected nine-instance observation: %#v", value)
 	}
 	if len(value.PlacementObservation.Decisions) != len(wantMatches) {
@@ -82,8 +83,8 @@ func assertNineInstanceDeviceObservation(t *testing.T, body []byte, issuer, conv
 		}
 	}
 	if value.Inventory.ExecutionAuthorized || value.Inventory.ReservationCreated || value.Inventory.DispatchPerformed ||
-		value.PlacementObservation.Authority != (deviceplacement.SessionPlacementAuthority{}) ||
-		value.ResourceSummary.Authority != (deviceplacement.SessionPlacementAuthority{}) {
+		value.PlacementObservation.Authority != (placementsession.SessionPlacementAuthority{}) ||
+		value.ResourceSummary.Authority != (placementsession.SessionPlacementAuthority{}) {
 		t.Fatalf("nine-instance observation exposed authority: %#v", value)
 	}
 }
@@ -104,12 +105,12 @@ func TestSessionDeviceObservationPreviewBindsOwnerAndRun(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("device observation status=%d body=%q", response.Code, response.Body.String())
 	}
-	var value deviceplacement.SessionDeviceObservation
+	var value placementsession.SessionDeviceObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &value); err != nil {
 		t.Fatalf("decode device observation: %v body=%q", err, response.Body.String())
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservation(value); err != nil ||
-		value.SchemaVersion != deviceplacement.SessionDeviceObservationSchemaVersion ||
+	if err := placementsession.ValidateSessionDeviceObservation(value); err != nil ||
+		value.SchemaVersion != placementsession.SessionDeviceObservationSchemaVersion ||
 		value.ConversationID != "conversation-1" || value.RunID != "run-1" ||
 		len(value.Inventory.Devices) != 1 || value.ResourceSummary.DeviceCount != 1 ||
 		value.Authority.ExecutionAuthorized {

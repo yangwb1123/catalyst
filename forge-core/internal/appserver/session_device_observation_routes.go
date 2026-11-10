@@ -3,14 +3,15 @@ package appserver
 import (
 	"bytes"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
 	"net/http"
 	"net/url"
 	"reflect"
 	"sort"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 const sessionDeviceObservationPreviewScope = "forge:conversations:read"
@@ -37,7 +38,7 @@ func serveSessionDeviceObservationPreview(w http.ResponseWriter, r *http.Request
 		writeConversationRequestError(w, r, err)
 		return
 	}
-	request, err := deviceplacement.DecodeSessionPlacementObservationRequest(bytes.NewReader(body))
+	request, err := placementsession.DecodeSessionPlacementObservationRequest(bytes.NewReader(body))
 	if err != nil {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "device observation request is invalid")
 		return
@@ -47,7 +48,7 @@ func serveSessionDeviceObservationPreview(w http.ResponseWriter, r *http.Request
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_binding", "request Conversation and Run must match the path")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -56,25 +57,25 @@ func serveSessionDeviceObservationPreview(w http.ResponseWriter, r *http.Request
 		writeConversationError(w, r, http.StatusForbidden, "owner_mismatch", "device observation owner must match the authenticated principal")
 		return
 	}
-	declaredOwner := deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
+	declaredOwner := owner.placementOwner()
 	writeSessionDeviceObservationPreview(w, r, request, declaredOwner, conversationID, runID)
 }
 
-func writeSessionDeviceObservationPreview(w http.ResponseWriter, r *http.Request, request deviceplacement.SessionPlacementObservationRequest, declaredOwner deviceplacement.Owner, conversationID, runID string) {
+func writeSessionDeviceObservationPreview(w http.ResponseWriter, r *http.Request, request placementsession.SessionPlacementObservationRequest, declaredOwner placementowner.Owner, conversationID, runID string) {
 	if !sameSessionPlacementDevices(request) {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_binding", "placement devices must match the candidate declarations")
 		return
 	}
-	placement, err := deviceplacement.ObserveSessionPlacement(request)
+	placement, err := placementsession.ObserveSessionPlacement(request)
 	if err != nil {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "device observation request is invalid")
 		return
 	}
-	inventory := append([]deviceplacement.SessionPlacementCandidate(nil), request.Candidates...)
+	inventory := append([]placementsession.SessionPlacementCandidate(nil), request.Candidates...)
 	sort.Slice(inventory, func(left, right int) bool {
 		return inventory[left].Device.DeviceID < inventory[right].Device.DeviceID
 	})
-	summary, err := deviceplacement.ObserveDeviceResourceSummary(deviceplacement.DeviceResourceSummaryRequest{
+	summary, err := placementsession.ObserveDeviceResourceSummary(placementsession.DeviceResourceSummaryRequest{
 		Owner:     declaredOwner,
 		Inventory: inventory,
 		Placement: placement,
@@ -83,33 +84,33 @@ func writeSessionDeviceObservationPreview(w http.ResponseWriter, r *http.Request
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "device observation declarations are inconsistent")
 		return
 	}
-	envelope := deviceplacement.SessionDeviceObservation{
-		SchemaVersion:              deviceplacement.SessionDeviceObservationSchemaVersion,
+	envelope := placementsession.SessionDeviceObservation{
+		SchemaVersion:              placementsession.SessionDeviceObservationSchemaVersion,
 		EvaluationMode:             deviceplacement.EvaluationMode,
 		Owner:                      declaredOwner,
 		ConversationID:             conversationID,
 		RunID:                      runID,
 		EvaluatedAtMS:              placement.EvaluatedAtMS,
 		OwnerDeclarationUnverified: true,
-		Inventory: deviceplacement.SessionDeviceObservationInventory{
+		Inventory: placementsession.SessionDeviceObservationInventory{
 			SchemaVersion:              "forge.device-inventory-observation/v1",
 			EvaluationMode:             deviceplacement.EvaluationMode,
 			EvaluatedAtMS:              placement.EvaluatedAtMS,
 			Owner:                      declaredOwner,
 			OwnerDeclarationUnverified: true,
 			InventoryUnverified:        true,
-			Notice:                     deviceplacement.SessionDeviceObservationInventoryNotice,
+			Notice:                     placementsession.SessionDeviceObservationInventoryNotice,
 			Devices:                    inventory,
 		},
 		PlacementObservation: placement,
 		ResourceSummary:      summary,
-		Authority:            deviceplacement.SessionPlacementAuthority{},
+		Authority:            placementsession.SessionPlacementAuthority{},
 	}
 	writeSessionDeviceObservationEnvelope(w, r, envelope)
 }
 
-func writeSessionDeviceObservationEnvelope(w http.ResponseWriter, r *http.Request, envelope deviceplacement.SessionDeviceObservation) {
-	if err := deviceplacement.ValidateSessionDeviceObservation(envelope); err != nil {
+func writeSessionDeviceObservationEnvelope(w http.ResponseWriter, r *http.Request, envelope placementsession.SessionDeviceObservation) {
+	if err := placementsession.ValidateSessionDeviceObservation(envelope); err != nil {
 		writeConversationError(w, r, http.StatusInternalServerError, "internal_error", "device observation could not be validated")
 		return
 	}
@@ -137,7 +138,7 @@ func sessionDeviceObservationPathIDs(path string) (string, string, bool) {
 	return conversationID, runID, true
 }
 
-func sameSessionPlacementDevices(request deviceplacement.SessionPlacementObservationRequest) bool {
+func sameSessionPlacementDevices(request placementsession.SessionPlacementObservationRequest) bool {
 	if len(request.Placement.Devices) != len(request.Candidates) {
 		return false
 	}

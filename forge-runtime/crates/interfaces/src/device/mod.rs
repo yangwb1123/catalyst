@@ -1,0 +1,35 @@
+//! Offline device command parsing, validation, and metadata presentation.
+
+pub(crate) mod device_attempt_request_command;
+pub(crate) mod device_client_instance_resource_view_command;
+pub(crate) mod device_client_instance_scheduler_selection_preview_command;
+pub(crate) mod device_client_session_view_command;
+pub(crate) mod device_command;
+pub(crate) mod device_credential_candidate_command;
+pub(crate) mod device_dispatch;
+pub(crate) mod device_execution_lease_checkpoint_command;
+pub(crate) mod device_heartbeat_persistence_command;
+pub(crate) mod device_identity_proof_command;
+pub(crate) mod device_inventory_command;
+pub(crate) mod device_inventory_observation_v2_command;
+pub(crate) mod device_inventory_persisted_observation_command;
+pub(crate) mod device_inventory_persistence_command;
+pub(crate) mod device_inventory_placement_batch_evaluation_command;
+pub(crate) mod device_inventory_placement_evaluation_command;
+pub(crate) mod device_inventory_placement_evaluation_v2_command;
+pub(crate) mod device_inventory_snapshot_command;
+pub(crate) mod device_inventory_status_command;
+pub(crate) mod device_json_unique;
+pub(crate) mod device_pending_run_intent_command;
+pub(crate) mod device_resource_summary_command;
+pub(crate) mod device_run_attempt_lease_dispatch_preflight_command;
+pub(crate) mod device_run_execution_evidence_command;
+pub(crate) mod device_run_intent_command;
+pub(crate) mod device_run_observed_command;
+pub(crate) mod device_runner_attempt_boundary_command;
+pub(crate) mod device_runner_dispatch_plan_command;
+pub(crate) mod device_runner_execution_intent_command;
+pub(crate) mod device_runner_lease_fencing_command;
+pub(crate) mod device_runner_receipt_command;
+pub(crate) mod device_session_runner_receipt_command;
+pub(crate) mod device_session_runner_receipt_history_command;

@@ -8,6 +8,11 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	"forgeos/forge-core/internal/deviceheartbeat"
+	inventorypersistence "forgeos/forge-core/internal/deviceinventory/persistence"
+	inventorysnapshot "forgeos/forge-core/internal/deviceinventory/snapshot"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,11 +20,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceheartbeat"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedPersistedInventoryFileRustCLIE2EWhenConfigured(t *testing.T) {
@@ -34,7 +34,7 @@ func TestSnaplinkAuthenticatedPersistedInventoryFileRustCLIE2EWhenConfigured(t *
 	t.Cleanup(closeSnaplink)
 	authenticator := newSnaplinkE2EAuthenticator(t, issuer, ssoClient)
 
-	owner := deviceinventory.SnapshotOwner{
+	owner := inventorysnapshot.SnapshotOwner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	first, second := snaplinkPersistedInventoryPair(t, owner)
@@ -52,7 +52,7 @@ func TestSnaplinkAuthenticatedPersistedInventoryFileRustCLIE2EWhenConfigured(t *
 	assertSnaplinkPersistedInventoryProductionClosed(t, authenticator, server.URL, token)
 }
 
-func snaplinkPersistedInventoryPair(t *testing.T, owner deviceinventory.SnapshotOwner) (deviceinventory.PersistedInventoryState, deviceinventory.PersistedInventoryState) {
+func snaplinkPersistedInventoryPair(t *testing.T, owner inventorysnapshot.SnapshotOwner) (inventorypersistence.PersistedInventoryState, inventorypersistence.PersistedInventoryState) {
 	t.Helper()
 	first := persistedInventoryReadSourceState(t, owner)
 	first.Device.ReservationState = "reserved"
@@ -76,9 +76,9 @@ func snaplinkPersistedInventoryPair(t *testing.T, owner deviceinventory.Snapshot
 	return first, second
 }
 
-func snaplinkPersistedInventoryRoutes(t *testing.T, owner deviceinventory.SnapshotOwner, first, second deviceinventory.PersistedInventoryState) http.Handler {
+func snaplinkPersistedInventoryRoutes(t *testing.T, owner inventorysnapshot.SnapshotOwner, first, second inventorypersistence.PersistedInventoryState) http.Handler {
 	t.Helper()
-	path := writePersistedInventoryFileSetForCandidate(t, owner, []deviceinventory.PersistedInventoryState{second, first})
+	path := writePersistedInventoryFileSetForCandidate(t, owner, []inventorypersistence.PersistedInventoryState{second, first})
 	source := newPersistedInventoryFileSetReadSource(path, 200_000)
 	testRoutes := http.NewServeMux()
 	testRoutes.Handle(deviceInventoryReadCandidateV2Path,
@@ -96,20 +96,20 @@ func snaplinkPersistedInventoryRoutes(t *testing.T, owner deviceinventory.Snapsh
 	return testRoutes
 }
 
-func assertSnaplinkPersistedInventoryResponse(t *testing.T, server *httptest.Server, token string, first, second deviceinventory.PersistedInventoryState) deviceplacement.SessionDeviceObservationInventoryV2 {
+func assertSnaplinkPersistedInventoryResponse(t *testing.T, server *httptest.Server, token string, first, second inventorypersistence.PersistedInventoryState) placementinventory.SessionDeviceObservationInventoryV2 {
 	t.Helper()
 	response := snaplinkConversationRequest(t, server.Client(), server.URL, token,
 		http.MethodGet, deviceInventoryReadCandidateV2Path, "", "")
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("file-backed JWT v2 candidate status=%d body=%q", response.StatusCode, readConversationClientBody(t, response))
 	}
-	var expected deviceplacement.SessionDeviceObservationInventoryV2
+	var expected placementinventory.SessionDeviceObservationInventoryV2
 	if err := json.NewDecoder(response.Body).Decode(&expected); err != nil {
 		_ = response.Body.Close()
 		t.Fatalf("decode file-backed JWT v2 candidate: %v", err)
 	}
 	_ = response.Body.Close()
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(expected); err != nil {
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(expected); err != nil {
 		t.Fatalf("validate file-backed JWT v2 candidate: %v", err)
 	}
 	if expected.Owner.Subject != snaplinkForgeTestUser || len(expected.Devices) != 2 ||

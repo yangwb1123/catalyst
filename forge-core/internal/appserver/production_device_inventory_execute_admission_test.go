@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"forgeos/forge-core/internal/devicefabricgate"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -95,15 +97,15 @@ func acceptedExecuteAdmissionSources(
 	}
 	clientInstancePath := filepath.Join(root, "client-instance-session-view-scheduler-preview.json")
 	writeClientInstanceSessionViewSourceFileAtPath(t, clientInstancePath, owner,
-		[]deviceplacement.ClientInstanceSessionViewInstance{
-			{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{schedulerConversationID}, ObservedAtMS: 200500, Status: "active"},
-			{InstanceID: "client-app-001", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{schedulerConversationID}, ObservedAtMS: 200500, Status: "active"},
-			{InstanceID: "client-mobile-001", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{schedulerConversationID}, ObservedAtMS: 200500, Status: "active"},
+		[]placementclient.ClientInstanceSessionViewInstance{
+			{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{schedulerConversationID}, ObservedAtMS: 200500, Status: "active"},
+			{InstanceID: "client-app-001", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{schedulerConversationID}, ObservedAtMS: 200500, Status: "active"},
+			{InstanceID: "client-mobile-001", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{schedulerConversationID}, ObservedAtMS: 200500, Status: "active"},
 		})
 	now := time.Now().UnixMilli()
 	state := schedulerLeaseFreshLifecycleState(t, owner, "device-a", "runner-a", 1, now)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
-	policyPath := writePlacementPolicySourceFile(t, owner, []deviceplacement.PlacementPolicy{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
+	policyPath := writePlacementPolicySourceFile(t, owner, []placementpolicy.PlacementPolicy{
 		schedulerLeasePolicy(state),
 	})
 	return schedulerConversationID, schedulerRunID, clientInstancePath, registryPath, policyPath
@@ -143,7 +145,7 @@ func assertAcceptedExecuteSchedulerSelection(
 	if status != http.StatusOK {
 		t.Fatalf("accepted execute scheduler selection status=%d body=%q", status, body)
 	}
-	var selection deviceplacement.SchedulerSelectionPreviewObservation
+	var selection placementinventorypolicy.SchedulerSelectionPreviewObservation
 	if err := json.Unmarshal(body, &selection); err != nil {
 		t.Fatalf("decode accepted execute scheduler selection: %v", err)
 	}
@@ -151,7 +153,7 @@ func assertAcceptedExecuteSchedulerSelection(
 		selection.SelectedDeviceID == nil || *selection.SelectedDeviceID != "device-a" ||
 		selection.SelectedInstanceID == nil || *selection.SelectedInstanceID != "runner-a" ||
 		selection.SelectionReason != "first_sorted_eligible_candidate" ||
-		selection.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
+		selection.Authority != (placementinventorypolicy.SchedulerSelectionPreviewAuthority{}) {
 		t.Fatalf("accepted execute scheduler selection=%#v err=%v", selection, err)
 	}
 	return placementRequest, schedulerPreviewRequest

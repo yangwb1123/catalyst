@@ -10,6 +10,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/runtimebridge"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,10 +25,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceResourceProjectionE2EWhenConfigured(t *testing.T) {
@@ -32,7 +33,7 @@ func TestSnaplinkAuthenticatedClientInstanceResourceProjectionE2EWhenConfigured(
 	}
 	executable, bridge := newResourceProjectionRuntime(t)
 	identity, authenticator := newMultiPrincipalConversationTestIdentity(t)
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 	}
 	resourceSource := &fixtureClientInstanceResourceViewSource{}
@@ -57,7 +58,7 @@ func TestSnaplinkAuthenticatedClientInstanceResourceProjectionE2EWhenConfigured(
 
 	assertResourceProjectionRequestsHaveNoSessionOrExecutionEffects(t, recorder.snapshot())
 	t.Logf("resource projection prompt bodies=%v", *promptBodies)
-	if inventorySource.calls == 0 || inventorySource.owner != (model.Owner{
+	if inventorySource.calls == 0 || inventorySource.owner != (sessionOwner{
 		Issuer: identity.issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}) {
 		t.Fatalf("inventory/resource convergence source=%#v; expected an owner-bound inventory read", inventorySource)
@@ -99,7 +100,7 @@ func newResourceProjectionRuntime(t *testing.T) (string, *runtimebridge.Client) 
 
 func newResourceProjectionServer(
 	t *testing.T, bridge *runtimebridge.Client, authenticate func(http.Handler) http.Handler,
-	owner deviceplacement.Owner, resourceSource *fixtureClientInstanceResourceViewSource,
+	owner placementowner.Owner, resourceSource *fixtureClientInstanceResourceViewSource,
 ) (*httptest.Server, *fixtureDeviceInventoryReadV2Source, *conversationHTTPRecorder, *[]string) {
 	t.Helper()
 	// Keep the inventory/resource write boundary honest: the resource-only
@@ -110,7 +111,7 @@ func newResourceProjectionServer(
 		value: fixtureDeviceInventoryReadV2Value(owner),
 	}
 	inventorySource.value.Devices[0].Device.ReservationState = "none"
-	inventorySource.value.Devices[0].Device.GPUs = []deviceplacement.GPUDeclarationV2{}
+	inventorySource.value.Devices[0].Device.GPUs = []placementinventory.GPUDeclarationV2{}
 	sessions := newAuthenticatedSessionRoutesWithObservationCandidates(bridge, nil)
 	var promptBodies []string
 	testRoutes := http.NewServeMux()
@@ -140,20 +141,20 @@ func newResourceProjectionServer(
 	return server, inventorySource, recorder, &promptBodies
 }
 
-func resourceProjectionSessionInstances(t *testing.T, owner deviceplacement.Owner) deviceplacement.ClientInstanceSessionViewObservation {
+func resourceProjectionSessionInstances(t *testing.T, owner placementowner.Owner) placementclient.ClientInstanceSessionViewObservation {
 	t.Helper()
 	// The resource candidate carries the same five client declarations as the
 	// session candidate, plus one bounded display-only device row. No row is
 	// inferred from the bearer or from the Conversation list.
-	instances, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{
+	instances, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{
 			Owner: owner,
-			Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-				{InstanceID: "client-mobile-001", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-app-001", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
-				{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-cli-001", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+			Instances: []placementclient.ClientInstanceSessionViewInstance{
+				{InstanceID: "client-mobile-001", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-app-001", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
+				{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-tui-001", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-cli-001", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
 			},
 		},
 	)
@@ -164,8 +165,8 @@ func resourceProjectionSessionInstances(t *testing.T, owner deviceplacement.Owne
 }
 
 func bindResourceProjectionConversations(
-	t *testing.T, httpClient *http.Client, apiURL, ownerToken string, owner deviceplacement.Owner,
-	resourceSource *fixtureClientInstanceResourceViewSource, instances deviceplacement.ClientInstanceSessionViewObservation,
+	t *testing.T, httpClient *http.Client, apiURL, ownerToken string, owner placementowner.Owner,
+	resourceSource *fixtureClientInstanceResourceViewSource, instances placementclient.ClientInstanceSessionViewObservation,
 ) (model.Conversation, model.Conversation) {
 	t.Helper()
 	first := createSharedConversationAsClientA(t, httpClient, apiURL, ownerToken)
@@ -182,7 +183,7 @@ func bindResourceProjectionConversations(
 		sort.Strings(instances.Instances[index].SessionIDs)
 	}
 	resourceView := fixtureClientInstanceResourceView(owner)
-	resourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), instances.Instances...)
+	resourceView.Instances = append([]placementclient.ClientInstanceSessionViewInstance(nil), instances.Instances...)
 	if err := resourceView.Validate(); err != nil {
 		t.Fatalf("validate resource projection source: %v", err)
 	}
@@ -199,7 +200,7 @@ func assertServedResourceProjection(t *testing.T, httpClient *http.Client, apiUR
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("resource view candidate status=%d body=%q", response.StatusCode, readConversationClientBody(t, response))
 	}
-	var served deviceplacement.ClientInstanceResourceViewObservation
+	var served placementclient.ClientInstanceResourceViewObservation
 	if err := json.NewDecoder(response.Body).Decode(&served); err != nil {
 		_ = response.Body.Close()
 		t.Fatalf("decode resource view candidate: %v", err)
@@ -207,7 +208,7 @@ func assertServedResourceProjection(t *testing.T, httpClient *http.Client, apiUR
 	_ = response.Body.Close()
 	if err := served.Validate(); err != nil || len(served.Instances) != 5 || len(served.Devices) != 1 ||
 		served.Instances[0].InstanceID != "client-app-001" || served.Instances[4].InstanceID != "client-web-001" ||
-		served.Devices[0].DeviceID != "device-a" || served.Authority != (deviceplacement.ClientInstanceResourceViewAuthority{}) {
+		served.Devices[0].DeviceID != "device-a" || served.Authority != (placementclient.ClientInstanceResourceViewAuthority{}) {
 		t.Fatalf("served resource projection=%#v err=%v", served, err)
 	}
 
@@ -277,7 +278,7 @@ func resourceProjectionConsoleClients(identity *conversationTestIdentity, scopes
 }
 
 func runResourceProjectionConsoleClients(
-	t *testing.T, apiURL string, owner deviceplacement.Owner, identity *conversationTestIdentity,
+	t *testing.T, apiURL string, owner placementowner.Owner, identity *conversationTestIdentity,
 	scopes string, first, second model.Conversation, recorder *conversationHTTPRecorder,
 ) {
 	t.Helper()
@@ -387,7 +388,7 @@ func assertResourceProjectionTUIRefreshesInventoryResourceBeforePrompt(
 func runForgeConsoleClientInstanceResourceProjectionE2EWithToken(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	instanceID string,
 	visible, hidden model.Conversation,
 	prompt string,
@@ -396,15 +397,15 @@ func runForgeConsoleClientInstanceResourceProjectionE2EWithToken(
 	t.Helper()
 	consoleRoot, flutterExecutable := clientInstanceProjectionConsole(t, "Flutter is required for resource-view projection E2E: %v")
 	inputPath, flutterHome := marshalClientInstanceProjectionConsoleInput(t, "client-instance-resource-projection-input.json", struct {
-		APIURL              string                `json:"api_url"`
-		AccessToken         string                `json:"access_token"`
-		Owner               deviceplacement.Owner `json:"owner"`
-		InstanceID          string                `json:"instance_id"`
-		VisibleConversation string                `json:"visible_conversation_id"`
-		HiddenConversation  string                `json:"hidden_conversation_id"`
-		VisibleTitle        string                `json:"visible_title"`
-		HiddenTitle         string                `json:"hidden_title"`
-		Prompt              string                `json:"prompt"`
+		APIURL              string               `json:"api_url"`
+		AccessToken         string               `json:"access_token"`
+		Owner               placementowner.Owner `json:"owner"`
+		InstanceID          string               `json:"instance_id"`
+		VisibleConversation string               `json:"visible_conversation_id"`
+		HiddenConversation  string               `json:"hidden_conversation_id"`
+		VisibleTitle        string               `json:"visible_title"`
+		HiddenTitle         string               `json:"hidden_title"`
+		Prompt              string               `json:"prompt"`
 	}{
 		APIURL: apiURL, AccessToken: token, Owner: owner,
 		InstanceID: instanceID, VisibleConversation: visible.ID,

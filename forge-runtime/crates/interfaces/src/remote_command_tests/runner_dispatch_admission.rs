@@ -1,4 +1,4 @@
-use forge_runtime_domain::execution::runner_command::RunnerCommand;
+use forge_runner_domain::runner_command::RunnerCommand;
 use serde_json::{Value, json};
 
 use super::*;

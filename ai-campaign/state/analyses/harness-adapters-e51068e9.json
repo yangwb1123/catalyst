@@ -1,0 +1,66 @@
+[
+  {
+    "title": "Require evidence of executed, non-skipped tests",
+    "problem": "Verified: Go test evidence comes from separate enumeration that counts Benchmark names, while Node counts include skipped tests. A benchmark-only Go module and an entirely skipped Node suite can therefore PASS without executing a test. Proposed: derive positive execution counts from completed results of the tested invocation.",
+    "value": 10,
+    "risk_reduction": 9,
+    "effort": 5,
+    "confidence": 10,
+    "evidence": [
+      "harness/adapters/project.mjs:435-437",
+      "harness/adapters/project-execution.mjs:36-66",
+      "harness/adapters/project-execution.mjs:69-107",
+      "harness/acceptance.mjs:139-153",
+      "harness/test_acceptance_project.mjs:282"
+    ],
+    "acceptance": [
+      "A real benchmark-only Go fixture cannot PASS project_test or app_test_pass.",
+      "Entirely skipped Node and entirely ignored Rust suites cannot PASS; fixtures executing successful tests can PASS.",
+      "Successful test discovery alone cannot satisfy execution evidence.",
+      "node --test harness/test_acceptance_project.mjs harness/test_polyglot_adapters.mjs passes with regression cases."
+    ]
+  },
+  {
+    "title": "Apply quality checks to every discovered project",
+    "problem": "Verified: recursive test discovery covers five ecosystems, but recursive build/typecheck planning covers only Rust and Java. Native build/typecheck returns after selecting forge-core or another preferred target, hiding additional Go/TypeScript targets. Coverage commands run from the repository root, missing runnable nested Go modules. Proposed: share manifest-aware project inventory across quality operations.",
+    "value": 9,
+    "risk_reduction": 9,
+    "effort": 6,
+    "confidence": 10,
+    "evidence": [
+      "harness/adapters/project.mjs:21-24",
+      "harness/adapters/project.mjs:415-451",
+      "harness/adapters/project.mjs:481-493",
+      "harness/acceptance-project.mjs:140-207",
+      "harness/acceptance-quality.mjs:422-459"
+    ],
+    "acceptance": [
+      "A green forge-core module cannot mask a failing root or nested TypeScript build/typecheck target.",
+      "Independent nested Go modules each receive build, vet, and coverage commands from their own module roots.",
+      "Nested Go coverage produces measured results without requiring a repository-root go.mod.",
+      "Failures and missing tools remain visible per target, and coverage artifacts are restored in every checked project."
+    ]
+  },
+  {
+    "title": "Keep diagnostic text out of applicability decisions",
+    "problem": "Verified: lint diagnostics containing the bare phrase 'configuration file' are classified as unconfigured regardless of failure exit code. Separately, probeLint discards explicit no_tool categories; a discovery path containing 'no source languages' can then become inapplicable and escape production's critical-N/A rejection. Proposed: preserve structural categories and use narrowly defined runner-specific failure classification.",
+    "value": 8,
+    "risk_reduction": 8,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/acceptance-quality.mjs:84-102",
+      "harness/acceptance-quality.mjs:122-134",
+      "harness/adapters/project-execution.mjs:119-124",
+      "harness/acceptance-kernel.mjs:97-121",
+      "harness/acceptance-project.mjs:225-244",
+      "forge-core/internal/gate/resolve.go:69-80"
+    ],
+    "acceptance": [
+      "An ESLint exit-1 violation mentioning 'configuration file.ts' remains FAIL.",
+      "Discovery failures remain N-A/no_tool after aggregation even when paths contain 'no source languages' or 'no build step'.",
+      "Production and unknown lifecycles reject those no_tool results; genuinely source-free trees remain inapplicable.",
+      "Direct acceptance and the Go gate bridge consume identical explicit categories."
+    ]
+  }
+]

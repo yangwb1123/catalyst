@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
-	runtimebridgemodel "forgeos/forge-core/internal/runtimebridge/model"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,7 +47,7 @@ func assertSchedulerLeaseProjectionReadOnlyPair(t *testing.T, got []string) {
 func runForgeConsoleClientInstanceSchedulerLeaseProjectionE2EWithToken(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	request schedulerSelectionLeaseRequest,
 	idempotencyKey, expectedDeviceID, expectedInstanceID, hiddenConversationID string,
 ) {
@@ -95,7 +95,7 @@ func schedulerLeaseFlutterEnvironment(t *testing.T, label string) (string, strin
 func schedulerLeaseProjectionFlutterInput(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	request schedulerSelectionLeaseRequest,
 	idempotencyKey, expectedDeviceID, expectedInstanceID, hiddenConversationID string,
 ) []byte {
@@ -103,7 +103,7 @@ func schedulerLeaseProjectionFlutterInput(
 	inputJSON, err := json.Marshal(struct {
 		APIURL               string                         `json:"api_url"`
 		AccessToken          string                         `json:"access_token"`
-		Owner                deviceplacement.Owner          `json:"owner"`
+		Owner                placementowner.Owner           `json:"owner"`
 		Request              schedulerSelectionLeaseRequest `json:"request"`
 		IdempotencyKey       string                         `json:"idempotency_key"`
 		ExpectedDeviceID     string                         `json:"expected_device_id"`
@@ -197,7 +197,7 @@ func (projection *schedulerLeaseProjectionE2E) assertConsoleReplay(t *testing.T,
 	// before the CLI/TUI hidden-instance assertions below.
 	consoleSessionView := schedulerLeaseProjectionConsoleSessionView(t, projection.owner)
 	consoleResourceView := projection.resourceSource.value
-	consoleResourceView.Instances = append([]deviceplacement.ClientInstanceSessionViewInstance(nil), consoleSessionView.Instances...)
+	consoleResourceView.Instances = append([]placementclient.ClientInstanceSessionViewInstance(nil), consoleSessionView.Instances...)
 	if err := consoleResourceView.Validate(); err != nil {
 		t.Fatalf("validate Console scheduler lease resource view: %v", err)
 	}
@@ -223,17 +223,17 @@ func (projection *schedulerLeaseProjectionE2E) assertConsoleReplay(t *testing.T,
 	projection.resourceSource.value = originalResourceView
 }
 
-func schedulerLeaseProjectionConsoleSessionView(t *testing.T, owner deviceplacement.Owner) deviceplacement.ClientInstanceSessionViewObservation {
+func schedulerLeaseProjectionConsoleSessionView(t *testing.T, owner placementowner.Owner) placementclient.ClientInstanceSessionViewObservation {
 	t.Helper()
-	consoleSessionView, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{
+	consoleSessionView, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{
 			Owner: owner,
-			Instances: []deviceplacement.ClientInstanceSessionViewInstance{
-				{InstanceID: "client-cli-001", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "idle"},
-				{InstanceID: "client-app-001", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
-				{InstanceID: "client-mobile-001", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "idle"},
+			Instances: []placementclient.ClientInstanceSessionViewInstance{
+				{InstanceID: "client-cli-001", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-tui-001", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "idle"},
+				{InstanceID: "client-app-001", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "active"},
+				{InstanceID: "client-mobile-001", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{"conversation-lease-instance-a"}, ObservedAtMS: 200_500, Status: "idle"},
 			},
 		},
 	)
@@ -299,8 +299,8 @@ func (projection *schedulerLeaseProjectionE2E) assertDependencyConvergence(t *te
 		countSchedulerLeaseProjectionRunCollectionReads(requestOrder)
 	if sessionSource.calls != expectedSessionReads || resourceSource.calls != expectedResourceReads || backend.runCalls != expectedRunReads ||
 		sessionSource.calls < 12 || resourceSource.calls < 15 || backend.runCalls < 6 ||
-		sessionSource.owner != (runtimebridgemodel.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
-		resourceSource.owner != (runtimebridgemodel.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) {
+		sessionSource.owner != (sessionOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
+		resourceSource.owner != (sessionOwner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) {
 		t.Fatalf("instance-aware lease dependency convergence session=%d resource=%d backend_runs=%d session_source=%#v resource_source=%#v",
 			sessionSource.calls, resourceSource.calls, backend.runCalls, sessionSource, resourceSource)
 	}

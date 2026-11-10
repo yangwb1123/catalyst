@@ -10,13 +10,11 @@ fn request() -> Value {
 }
 
 fn response() -> Value {
-    let request: forge_runtime_domain::execution::runner_execution_intent::RunnerExecutionIntentRequest =
+    let request: forge_runner_domain::runner_execution_intent::RunnerExecutionIntentRequest =
         serde_json::from_value(request()).unwrap();
     serde_json::to_value(
-        forge_runtime_domain::execution::runner_execution_intent::observe_runner_execution_intent(
-            request,
-        )
-        .unwrap(),
+        forge_runner_domain::runner_execution_intent::observe_runner_execution_intent(request)
+            .unwrap(),
     )
     .unwrap()
 }
@@ -135,15 +133,13 @@ fn runner_execution_intent_preview_rejects_authority_or_binding_drift() {
     let mut foreign_run = request;
     foreign_run["run_reference"]["run_id"] = Value::String("run-foreign".into());
     let decoded = serde_json::from_value::<
-        forge_runtime_domain::execution::runner_execution_intent::RunnerExecutionIntentRequest,
+        forge_runner_domain::runner_execution_intent::RunnerExecutionIntentRequest,
     >(foreign_run)
     .map_err(|_| ())
     .and_then(|request| {
-        forge_runtime_domain::execution::runner_execution_intent::observe_runner_execution_intent(
-            request,
-        )
-        .map(|_| ())
-        .map_err(|_| ())
+        forge_runner_domain::runner_execution_intent::observe_runner_execution_intent(request)
+            .map(|_| ())
+            .map_err(|_| ())
     });
     assert!(decoded.is_err());
 }

@@ -1,13 +1,16 @@
 package deviceplacement
 
-import "sort"
+import (
+	placementerror "forgeos/forge-core/internal/deviceplacement/validationerror"
+	"sort"
+)
 
 const resultNotice = "All owner, approval, liveness, resource, residency, trust, and sandbox attributes are unverified caller declarations. This offline comparison selects no target and grants no execution authority."
 
 // Evaluate compares each declaration independently at the fixed request time.
 func Evaluate(request Request) (Result, error) {
 	if validateRequest(request) != nil {
-		return Result{}, errInvalidRequest
+		return Result{}, placementerror.ErrInvalidRequest
 	}
 	results := make([]DeviceResult, 0, len(request.Devices))
 	for _, device := range request.Devices {

@@ -5,6 +5,13 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
+	"forgeos/forge-core/internal/runtimebridge"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"io"
 	"net/http"
 	"os"
@@ -13,13 +20,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // TestRunAcceptedExecuteRunnerExecutionIntentAcrossClients crosses the
@@ -45,7 +45,7 @@ func TestRunAcceptedExecuteRunnerExecutionIntentAcrossClients(t *testing.T) {
 	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
 	conversationID, promptID, runID := seedRunnerExecutionIntentRun(t, root, runtimeStateDir, runtimeExecutable, owner)
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-execution-intent-e2e", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	config := runnerExecutionIntentServerConfig(t, issuer, ssoClient, stateDir, runtimeStateDir, runtimeExecutable, registryPath)
 	ready := startRunnerExecutionIntentServer(t, config)
 
@@ -198,12 +198,12 @@ func newRunnerExecutionIntentPost(t *testing.T, client *http.Client, token, list
 	}
 }
 
-func assertRunnerExecutionIntentResponse(t *testing.T, status int, responseBody []byte, request deviceplacement.RunnerExecutionIntentRequest, owner deviceidentity.Owner) {
+func assertRunnerExecutionIntentResponse(t *testing.T, status int, responseBody []byte, request placementrunner.RunnerExecutionIntentRequest, owner deviceidentity.Owner) {
 	t.Helper()
 	if status != http.StatusOK {
 		t.Fatalf("Runner execution-intent status=%d body=%q", status, responseBody)
 	}
-	var observation deviceplacement.RunnerExecutionIntentObservation
+	var observation placementrunner.RunnerExecutionIntentObservation
 	if err := json.Unmarshal(responseBody, &observation); err != nil {
 		t.Fatalf("decode Runner execution-intent: %v body=%q", err, responseBody)
 	}
@@ -217,7 +217,7 @@ func assertRunnerExecutionIntentResponse(t *testing.T, status int, responseBody 
 
 func runRunnerExecutionIntentClients(
 	t *testing.T, configuredRuntime, runtimeExecutable, listen, token string, body []byte,
-	request deviceplacement.RunnerExecutionIntentRequest, owner deviceidentity.Owner,
+	request placementrunner.RunnerExecutionIntentRequest, owner deviceidentity.Owner,
 ) {
 	t.Helper()
 	if configuredRuntime != "" {
@@ -236,21 +236,21 @@ func runnerExecutionIntentPreviewPathURL(conversationID, runID string) string {
 	return "/api/v1/conversations/" + conversationID + "/runs/" + runID + "/runner-execution-intent/preview"
 }
 
-func acceptedRunnerExecutionIntentRequest(owner deviceidentity.Owner, conversationID, promptID, runID string) deviceplacement.RunnerExecutionIntentRequest {
+func acceptedRunnerExecutionIntentRequest(owner deviceidentity.Owner, conversationID, promptID, runID string) placementrunner.RunnerExecutionIntentRequest {
 	attemptID := "attempt-runner-execution-intent-e2e"
 	commandID := "command-runner-execution-intent-e2e"
 	targetID := "runner-execution-intent-e2e"
 	idempotencyKey := runID + ":" + attemptID + ":" + commandID
-	command := deviceplacement.RunnerExecutionCommand{
+	command := placementrunner.RunnerExecutionCommand{
 		V: 1, CommandID: commandID,
 		// secret-scan:ignore — deterministic lease-proof fixture, never used for execution.
-		LeaseProof:     deviceplacement.RunnerExecutionLeaseProof{AttemptID: attemptID, TargetID: targetID, Epoch: 1, FencingToken: "fence-runner-execution-intent-e2e"},
+		LeaseProof:     placementrunner.RunnerExecutionLeaseProof{AttemptID: attemptID, TargetID: targetID, Epoch: 1, FencingToken: "fence-runner-execution-intent-e2e"},
 		IdempotencyKey: idempotencyKey, WorkspaceRef: "workspace-runner-execution-intent-e2e",
 		Argv: []string{"forge-task", "--prompt-ref", promptID}, TimeoutMS: 5_000, MaxOutputBytes: 65_536,
 	}
-	digest, err := (deviceplacement.RunnerTerminalCommand{
+	digest, err := (placementrunner.RunnerTerminalCommand{
 		V: command.V, CommandID: command.CommandID,
-		LeaseProof: deviceplacement.RunnerTerminalLeaseProof{
+		LeaseProof: placementrunner.RunnerTerminalLeaseProof{
 			AttemptID: command.LeaseProof.AttemptID, TargetID: command.LeaseProof.TargetID,
 			Epoch: command.LeaseProof.Epoch, FencingToken: command.LeaseProof.FencingToken,
 		}, IdempotencyKey: command.IdempotencyKey, WorkspaceRef: command.WorkspaceRef,
@@ -259,17 +259,17 @@ func acceptedRunnerExecutionIntentRequest(owner deviceidentity.Owner, conversati
 	if err != nil {
 		panic("Runner execution-intent E2E command digest: " + err.Error())
 	}
-	return deviceplacement.RunnerExecutionIntentRequest{
+	return placementrunner.RunnerExecutionIntentRequest{
 		Owner: ownerToPlacement(owner), ConversationID: conversationID,
-		Prompt: deviceplacement.RunIntentPromptReceipt{
+		Prompt: placementsession.RunIntentPromptReceipt{
 			PromptID: promptID, ConversationID: conversationID, Role: "user", AcceptedAtMS: 200,
 			IntentID: "intent-runner-execution-intent-e2e", InitialEventID: "event-runner-execution-intent-e2e", InitialEventSequence: 1, InitialEventType: "submitted",
 		},
-		Run: deviceplacement.RunIntentRunReference{
+		Run: placementsession.RunIntentRunReference{
 			RunID: runID, ConversationID: conversationID, PromptID: promptID, CreatedAtMS: 200,
 			LatestSequence: 5, Status: "completed",
 		},
-		Binding: deviceplacement.RunnerExecutionIntentBinding{
+		Binding: placementrunner.RunnerExecutionIntentBinding{
 			ConversationID: conversationID, PromptID: promptID, RunID: runID, AttemptID: attemptID,
 			CommandID: commandID, TargetID: targetID, CommandSHA256: digest, IdempotencyKey: idempotencyKey,
 		},
@@ -277,15 +277,15 @@ func acceptedRunnerExecutionIntentRequest(owner deviceidentity.Owner, conversati
 	}
 }
 
-func assertAcceptedRunnerExecutionIntentE2E(t *testing.T, observation deviceplacement.RunnerExecutionIntentObservation, request deviceplacement.RunnerExecutionIntentRequest, owner deviceidentity.Owner) {
+func assertAcceptedRunnerExecutionIntentE2E(t *testing.T, observation placementrunner.RunnerExecutionIntentObservation, request placementrunner.RunnerExecutionIntentRequest, owner deviceidentity.Owner) {
 	t.Helper()
-	expected, err := deviceplacement.ObserveRunnerExecutionIntent(request)
+	expected, err := placementrunner.ObserveRunnerExecutionIntent(request)
 	if err != nil || observation != expected || observation.Owner != ownerToPlacement(owner) {
 		t.Fatalf("unexpected Runner execution-intent observation=%#v expected=%#v err=%v", observation, expected, err)
 	}
 }
 
-func runForgeRuntimeRunnerExecutionIntentRemoteCLI(t *testing.T, executable, apiURL, accessToken string, body []byte, request deviceplacement.RunnerExecutionIntentRequest, owner deviceidentity.Owner) {
+func runForgeRuntimeRunnerExecutionIntentRemoteCLI(t *testing.T, executable, apiURL, accessToken string, body []byte, request placementrunner.RunnerExecutionIntentRequest, owner deviceidentity.Owner) {
 	t.Helper()
 	inputPath := filepath.Join(t.TempDir(), "runner-execution-intent-request.json")
 	if err := os.WriteFile(inputPath, body, 0o600); err != nil {
@@ -295,14 +295,14 @@ func runForgeRuntimeRunnerExecutionIntentRemoteCLI(t *testing.T, executable, api
 	if err != nil {
 		t.Fatalf("authenticated Runner execution-intent Runtime CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var observation deviceplacement.RunnerExecutionIntentObservation
+	var observation placementrunner.RunnerExecutionIntentObservation
 	if err := json.Unmarshal([]byte(output), &observation); err != nil {
 		t.Fatalf("decode Runner execution-intent Runtime CLI: %v stdout=%q", err, output)
 	}
 	assertAcceptedRunnerExecutionIntentE2E(t, observation, request, owner)
 }
 
-func runForgeRuntimeRunnerExecutionIntentRemoteTUI(t *testing.T, executable, apiURL, accessToken string, body []byte, request deviceplacement.RunnerExecutionIntentRequest) {
+func runForgeRuntimeRunnerExecutionIntentRemoteTUI(t *testing.T, executable, apiURL, accessToken string, body []byte, request placementrunner.RunnerExecutionIntentRequest) {
 	t.Helper()
 	ptyScript, err := exec.LookPath("script")
 	if err != nil {
@@ -339,7 +339,7 @@ func runForgeRuntimeRunnerExecutionIntentRemoteTUI(t *testing.T, executable, api
 	}
 }
 
-func runForgeConsoleRunnerExecutionIntentE2EWithToken(t *testing.T, apiURL, token string, body []byte, request deviceplacement.RunnerExecutionIntentRequest) {
+func runForgeConsoleRunnerExecutionIntentE2EWithToken(t *testing.T, apiURL, token string, body []byte, request placementrunner.RunnerExecutionIntentRequest) {
 	t.Helper()
 	consoleRoot := forgeConsoleE2ERoot(t)
 	flutterExecutable := forgeConsoleFlutterExecutable(t, "Runner execution-intent E2E")
@@ -353,7 +353,7 @@ func runForgeConsoleRunnerExecutionIntentE2EWithToken(t *testing.T, apiURL, toke
 		"test/forge_runner_execution_intent_api_e2e_test.dart")
 }
 
-func runForgeConsoleRunnerExecutionIntentGateE2EWithToken(t *testing.T, apiURL, token string, request deviceplacement.RunnerExecutionIntentRequest) {
+func runForgeConsoleRunnerExecutionIntentGateE2EWithToken(t *testing.T, apiURL, token string, request placementrunner.RunnerExecutionIntentRequest) {
 	t.Helper()
 	consoleRoot := forgeConsoleE2ERoot(t)
 	flutterExecutable := forgeConsoleFlutterExecutable(t, "Runner execution-intent Gate E2E")

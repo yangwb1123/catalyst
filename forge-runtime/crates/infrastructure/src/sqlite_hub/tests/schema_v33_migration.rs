@@ -18,7 +18,7 @@ use super::{
 fn v32_migrates_through_consent_and_pending_intent_contracts() {
     let (_root, database, project_id) = v32_fixture();
     let migrated = open_database(&database).expect("migrate exact v32 Hub to current");
-    assert_eq!(schema_version(&migrated), 34);
+    assert_eq!(schema_version(&migrated), super::SCHEMA_VERSION);
     assert_eq!(
         migrated
             .query_row(
@@ -43,7 +43,7 @@ fn v32_to_current_final_validation_failure_rolls_back_atomically() {
     let connection = Connection::open(&database).expect("open exact v32 rollback fixture");
     let before: Vec<SchemaRow> = schema_snapshot(&connection);
     let error = migrate_with_before_final_fault_for_test(&connection, |migrated| {
-        assert_eq!(schema_version(migrated), 34);
+        assert_eq!(schema_version(migrated), super::SCHEMA_VERSION);
         for object in V33_PROJECT_CONSENT_OBJECTS
             .iter()
             .chain(V34_PENDING_RUN_INTENT_OBJECTS)

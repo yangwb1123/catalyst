@@ -1,0 +1,60 @@
+[
+  {
+    "title": "Enforce JSON limits before allocation and recursive serialization",
+    "problem": "The inherited Python decoder constructs the entire JSON tree before checking collection limits. Rust serializes recursively before enforcing depth; a 100,000-level serialization probe aborted with stack overflow. Proposed: enforce structural budgets during decoding and the existing single-pass serialization capture.",
+    "value": 8,
+    "risk_reduction": 8,
+    "effort": 6,
+    "confidence": 10,
+    "evidence": [
+      "harness/decision_capsule_contract/codec.py:8",
+      "harness/kernel_operational_contract/codec.py:156",
+      "forge-runtime/crates/domain/src/decision_capsule_contract/wire.rs:376",
+      "forge-runtime/crates/domain/src/decision_capsule_contract/tests/strict.rs:339"
+    ],
+    "acceptance": [
+      "A deeply nested Rust serialization returns DecisionCapsuleContractError without process abort.",
+      "Oversized wire collections reject before full materialization, demonstrated under a documented memory limit.",
+      "Existing boundary tests, golden bytes, and single-capture stateful-serializer behavior remain unchanged."
+    ]
+  },
+  {
+    "title": "Prevent blocking opens when explicit input files are replaced",
+    "problem": "The checker’s shared reader checks the path with lstat, then opens with blocking O_RDONLY before validating the descriptor. Replacing the regular file with a FIFO between those operations blocks before fstat; a deterministic swap probe required an external alarm. Proposed: make special-file replacement fail without waiting.",
+    "value": 7,
+    "risk_reduction": 7,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/decision_capsule_contract_check.py:26",
+      "harness/kernel_operational_contract/codec.py:19",
+      "harness/kernel_operational_contract/codec.py:28",
+      "harness/test_decision_capsule_strict.py:452"
+    ],
+    "acceptance": [
+      "A deterministic regular-file-to-FIFO swap rejects promptly without a writer.",
+      "Checker failure returns exit 2, empty stdout, and no traceback.",
+      "Existing inode, single-link, no-follow, size, and stable-read checks remain enforced."
+    ]
+  },
+  {
+    "title": "Reduce repeated whole-tree validation and copying",
+    "problem": "Blanking validates the tree, bounded_deepcopy validates it again, and canonical encoding performs further walks. Capsule and outer validation repeat this over large embedded closures. Existing call-count tests measure public dependency calls rather than total traversal work. Proposed: reuse operation-local validated intermediates and canonical bytes, without persistent caching.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 5,
+    "confidence": 9,
+    "evidence": [
+      "harness/decision_capsule_contract/codec.py:34",
+      "harness/decision_capsule_contract/codec.py:136",
+      "harness/decision_capsule_contract/capsule.py:82",
+      "harness/decision_capsule_contract/closure.py:62",
+      "harness/test_decision_capsule_replay_graph.py:336"
+    ],
+    "acceptance": [
+      "Instrumented traversal and copy counts decrease on the existing worst_escaped_decision_closure fixture against a recorded baseline.",
+      "Blank and sealed byte ceilings, nested seals, and all four golden identities remain unchanged.",
+      "Repeated calls detect caller mutations, and sealed outputs remain detached from caller-owned containers."
+    ]
+  }
+]

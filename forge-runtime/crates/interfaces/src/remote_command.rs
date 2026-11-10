@@ -5,78 +5,78 @@ use serde_json::{Value, json};
 use crate::args::RemoteConversationScope;
 use crate::runtime_domain::ConversationImportPrompt;
 
-#[path = "remote_changes.rs"]
+#[path = "remote_command/remote_changes.rs"]
 mod changes;
-#[path = "remote_command_client.rs"]
+#[path = "remote_command_client/mod.rs"]
 mod client;
-#[path = "remote_client_auth.rs"]
+#[path = "remote_command/remote_client_auth.rs"]
 mod client_auth;
-#[path = "remote_client_checkpoint.rs"]
+#[path = "remote_command/remote_client_checkpoint.rs"]
 mod client_checkpoint;
-#[path = "remote_client_instance_convergence.rs"]
+#[path = "remote_command/remote_client_instance_convergence.rs"]
 mod client_instance_convergence;
-#[path = "remote_command_client_client_instance_convergence.rs"]
+#[path = "remote_command/remote_command_client_client_instance_convergence.rs"]
 mod client_instance_convergence_client;
-#[path = "remote_client_run_timeline.rs"]
+#[path = "remote_command/remote_client_run_timeline.rs"]
 mod client_run_timeline;
 #[cfg(test)]
 #[path = "remote_client_run_timeline_tests.rs"]
 mod client_run_timeline_tests;
-#[path = "remote_credentials.rs"]
+#[path = "remote_credentials/mod.rs"]
 mod credentials;
-#[path = "remote_command_dispatch.rs"]
+#[path = "remote_command_dispatch/mod.rs"]
 mod dispatch;
-#[path = "remote_execution_consent_preview.rs"]
+#[path = "remote_command/remote_execution_consent_preview.rs"]
 mod execution_consent_preview;
-#[path = "remote_execution_reconciliation_preview.rs"]
+#[path = "remote_command/remote_execution_reconciliation_preview.rs"]
 mod execution_reconciliation;
-#[path = "remote_command_import.rs"]
+#[path = "remote_command/remote_command_import.rs"]
 mod import;
-#[path = "remote_inventory_convergence.rs"]
+#[path = "remote_command/remote_inventory_convergence.rs"]
 mod inventory_convergence;
-#[path = "remote_local_runner_preview.rs"]
+#[path = "remote_local_runner_preview/mod.rs"]
 mod local_runner_preview;
-#[path = "remote_login.rs"]
+#[path = "remote_command/remote_login.rs"]
 mod login;
-#[path = "remote_placement.rs"]
+#[path = "remote_command/remote_placement.rs"]
 mod placement;
-#[path = "remote_placement_registry.rs"]
+#[path = "remote_command/remote_placement_registry.rs"]
 mod placement_registry;
-#[path = "remote_prompt_page.rs"]
+#[path = "remote_command/remote_prompt_page.rs"]
 mod prompt_page;
-#[path = "remote_run_attempt_lease_dispatch_preflight.rs"]
+#[path = "remote_run_attempt_lease_dispatch_preflight/mod.rs"]
 mod run_attempt_lease_dispatch_preflight;
-#[path = "remote_run_execution_evidence.rs"]
+#[path = "remote_command/remote_run_execution_evidence.rs"]
 mod run_execution_evidence;
-#[path = "remote_runner_attempt_boundary.rs"]
+#[path = "remote_command/remote_runner_attempt_boundary.rs"]
 mod runner_attempt_boundary;
-#[path = "remote_runner_dispatch_admission.rs"]
+#[path = "remote_runner_dispatch_admission/mod.rs"]
 mod runner_dispatch_admission;
-#[path = "remote_runner_dispatch_plan_preview.rs"]
+#[path = "remote_command/remote_runner_dispatch_plan_preview.rs"]
 mod runner_dispatch_plan_preview;
-#[path = "remote_runner_execution_boundary.rs"]
+#[path = "remote_runner_execution_boundary/mod.rs"]
 mod runner_execution_boundary;
-#[path = "remote_runner_execution_intent.rs"]
+#[path = "remote_command/remote_runner_execution_intent.rs"]
 mod runner_execution_intent;
-#[path = "remote_runner_transport_admission.rs"]
+#[path = "remote_runner_transport_admission/mod.rs"]
 mod runner_transport_admission;
-#[path = "remote_scheduler_lease.rs"]
+#[path = "remote_command/remote_scheduler_lease.rs"]
 mod scheduler_lease;
-#[path = "remote_scheduler_lease_release.rs"]
+#[path = "remote_command/remote_scheduler_lease_release.rs"]
 mod scheduler_lease_release;
-#[path = "remote_scheduler_lease_renew.rs"]
+#[path = "remote_command/remote_scheduler_lease_renew.rs"]
 mod scheduler_lease_renew;
-#[path = "remote_scheduler_selection.rs"]
+#[path = "remote_command/remote_scheduler_selection.rs"]
 mod scheduler_selection;
-#[path = "remote_session_observation.rs"]
+#[path = "remote_session_observation/mod.rs"]
 mod session_observation;
-#[path = "remote_session_runner_receipt.rs"]
+#[path = "remote_command/remote_session_runner_receipt.rs"]
 mod session_runner_receipt;
-#[path = "remote_session_runner_receipt_history.rs"]
+#[path = "remote_command/remote_session_runner_receipt_history.rs"]
 mod session_runner_receipt_history;
-#[path = "remote_session_runner_reconciliation.rs"]
+#[path = "remote_command/remote_session_runner_reconciliation.rs"]
 mod session_runner_reconciliation;
-#[path = "remote_command_validation.rs"]
+#[path = "remote_command/remote_command_validation.rs"]
 mod validation;
 
 #[cfg(test)]
@@ -196,7 +196,7 @@ fn import_payload(title: &str, prompts: &[ConversationImportPrompt]) -> Value {
     json!({"title": title, "prompts": prompts})
 }
 
-#[path = "remote_tui.rs"]
+#[path = "remote_tui/mod.rs"]
 mod tui;
 
 /// Runs the interactive shared-session terminal interface.

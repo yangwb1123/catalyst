@@ -1,0 +1,62 @@
+[
+  {
+    "title": "Close the base-context exclusion gap",
+    "problem": "Verified: wiring_issues checks route includes but ignores selection.base_required. Adding the WorkIntent schema there as trusted_context passes both this guard and generic selection validation, contrary to ADR-0078's context-routing exclusion. Proposed: inspect every context selection source; no live runtime escalation was verified.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/governance_engineering/work_intent_candidate.py:wiring_issues",
+      "harness/engineering_routing_check.py:_base_required_issues",
+      "harness/governance_engineering/test_work_intent_candidate.py:test_scope_route_authority_and_pin_drift_fail_closed",
+      "docs/adr/ADR-0078-work-intent-v1-proposed-candidate-governance-and-source-distribution.md:19"
+    ],
+    "acceptance": [
+      "Each WorkIntent canonical reference added to selection.base_required produces a WorkIntent exclusion issue.",
+      "Existing route-include rejection and unmodified-policy success remain covered.",
+      "WorkIntent remains absent from runtime scope arrays and context selection sources."
+    ]
+  },
+  {
+    "title": "Reject non-regular inputs without blocking",
+    "problem": "Verified: read_bounded_file documents regular-file input but only checks size after blocking open. The checker hangs on a FIFO without a writer, and the reader accepts /dev/null. Proposed: open nonblocking where supported, verify the opened descriptor is regular, then retain the N+1 byte bound.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/work_intent_contract/codec.py:read_bounded_file",
+      "harness/work_intent_contract_check.py:_run",
+      "harness/work_intent_contract/fixture.py:load_golden",
+      "harness/test_work_intent_contract_check.py:WorkIntentCliTests"
+    ],
+    "acceptance": [
+      "On supported Unix hosts, --file targeting a FIFO without a writer exits 1 within one second with empty stdout.",
+      "Character devices and directories are rejected before reading content.",
+      "Exact-limit regular instances remain accepted; oversized inputs remain rejected.",
+      "Golden and file modes retain their exact success marker and framing."
+    ]
+  },
+  {
+    "title": "Contain WorkIntent errors inside governance aggregation",
+    "problem": "Verified: schema_and_fixture_issues catches governance_contract.ContractError, while load_golden raises the distinct work_intent_contract.ContractError. A corrupted golden therefore escapes and aborts remaining governance checks. The outer checker still fails closed, but loses normal issue aggregation. Proposed: explicitly handle the WorkIntent exception.",
+    "value": 6,
+    "risk_reduction": 4,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/governance_engineering/work_intent_candidate.py:schema_and_fixture_issues",
+      "harness/work_intent_contract/codec.py:ContractError",
+      "harness/work_intent_contract/fixture.py:load_golden",
+      "harness/governance_engineering_check.py:CANDIDATE_INTEGRATION_CHECKS",
+      "harness/check.py:run_checks"
+    ],
+    "acceptance": [
+      "Corrupted and oversized golden files return path-specific issue strings without raising.",
+      "A corrupted golden combined with detector drift reports both failures.",
+      "The top-level checker exits 1 without a generic crashed diagnostic for these inputs.",
+      "Focused Python and fresh/legacy scaffold tests pass with reviewed source-pin updates and unchanged golden/schema bytes."
+    ]
+  }
+]

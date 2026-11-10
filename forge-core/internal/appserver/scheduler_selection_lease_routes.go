@@ -6,15 +6,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"forgeos/forge-core/internal/executionleaseregistry"
-	"net/http"
-
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
+	inventoryleasefiles "forgeos/forge-core/internal/deviceinventory/leasefiles"
 	"forgeos/forge-core/internal/deviceplacement"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
 	"forgeos/forge-core/internal/executionlease"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	"forgeos/forge-core/internal/executionleaseregistry"
+	"net/http"
 )
 
 // schedulerSelectionLeasePath is mounted only by the explicitly configured
@@ -38,7 +40,7 @@ type schedulerSelectionLeaseConfig struct {
 }
 
 type devicePlacementPolicyReadSource interface {
-	ReadOwnedDevicePlacementPolicy(context.Context, model.Owner) (deviceplacement.PlacementPolicyRegistry, error)
+	readOwnedDevicePlacementPolicy(context.Context, sessionOwner) (placementpolicy.PlacementPolicyRegistry, error)
 }
 
 type schedulerSelectionLeaseRequest struct {
@@ -80,7 +82,7 @@ type schedulerSelectionLeaseAuthority struct {
 type schedulerSelectionLeaseResponse struct {
 	SchemaVersion     string                           `json:"schema_version"`
 	EvaluationMode    string                           `json:"evaluation_mode"`
-	Owner             deviceplacement.Owner            `json:"owner"`
+	Owner             placementowner.Owner             `json:"owner"`
 	ConversationID    string                           `json:"conversation_id"`
 	RunID             string                           `json:"run_id"`
 	AttemptID         string                           `json:"attempt_id"`
@@ -97,7 +99,7 @@ type schedulerSelectionLeaseResponse struct {
 type schedulerSelectionLeaseReleaseResponse struct {
 	SchemaVersion  string                           `json:"schema_version"`
 	EvaluationMode string                           `json:"evaluation_mode"`
-	Owner          deviceplacement.Owner            `json:"owner"`
+	Owner          placementowner.Owner             `json:"owner"`
 	ConversationID string                           `json:"conversation_id"`
 	RunID          string                           `json:"run_id"`
 	AttemptID      string                           `json:"attempt_id"`
@@ -116,7 +118,7 @@ func newSchedulerSelectionLeaseRoutes(config *schedulerSelectionLeaseConfig) htt
 	return authn.RequireScopes(http.HandlerFunc(schedulerSelectionLeaseHandler{
 		source: config.Source, policySource: config.PolicySource, now: config.Now, registryPath: config.RegistryPath,
 		backend: config.Backend,
-	}.ServeHTTP), schedulerSelectionLeaseScope)
+	}.serveHTTP), schedulerSelectionLeaseScope)
 }
 
 func newSchedulerSelectionLeaseRenewalRoutes(config *schedulerSelectionLeaseConfig) http.Handler {
@@ -125,7 +127,7 @@ func newSchedulerSelectionLeaseRenewalRoutes(config *schedulerSelectionLeaseConf
 	}
 	return authn.RequireScopes(http.HandlerFunc(schedulerSelectionLeaseRenewalHandler{
 		now: config.Now, registryPath: config.RegistryPath, backend: config.Backend,
-	}.ServeHTTP), schedulerSelectionLeaseScope)
+	}.serveHTTP), schedulerSelectionLeaseScope)
 }
 
 func newSchedulerSelectionLeaseReleaseRoutes(config *schedulerSelectionLeaseConfig) http.Handler {
@@ -134,7 +136,7 @@ func newSchedulerSelectionLeaseReleaseRoutes(config *schedulerSelectionLeaseConf
 	}
 	return authn.RequireScopes(http.HandlerFunc(schedulerSelectionLeaseReleaseHandler{
 		now: config.Now, registryPath: config.RegistryPath,
-	}.ServeHTTP), schedulerSelectionLeaseScope)
+	}.serveHTTP), schedulerSelectionLeaseScope)
 }
 
 func serveDisabledSchedulerSelectionLease(w http.ResponseWriter, r *http.Request) {
@@ -168,7 +170,7 @@ type schedulerSelectionLeaseReleaseHandler struct {
 	registryPath string
 }
 
-func (handler schedulerSelectionLeaseHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler schedulerSelectionLeaseHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if !validSchedulerSelectionLeaseEndpoint(w, r, schedulerSelectionLeasePath, "scheduler lease") {
 		return
 	}
@@ -187,7 +189,7 @@ func (handler schedulerSelectionLeaseHandler) ServeHTTP(w http.ResponseWriter, r
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "scheduler lease request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -204,9 +206,9 @@ func (handler schedulerSelectionLeaseHandler) ServeHTTP(w http.ResponseWriter, r
 }
 
 func (handler schedulerSelectionLeaseHandler) evaluatePlacement(
-	w http.ResponseWriter, r *http.Request, owner model.Owner, requirements deviceplacement.Requirements,
-) (deviceplacement.PersistedInventoryPlacementV2Evaluation, int64, bool) {
-	var empty deviceplacement.PersistedInventoryPlacementV2Evaluation
+	w http.ResponseWriter, r *http.Request, owner sessionOwner, requirements deviceplacement.Requirements,
+) (placementinventorypolicy.PersistedInventoryPlacementV2Evaluation, int64, bool) {
+	var empty placementinventorypolicy.PersistedInventoryPlacementV2Evaluation
 	evaluatedAtMS, err := handler.now(r.Context())
 	if err != nil {
 		writeConversationBackendError(w, r, err)
@@ -216,7 +218,7 @@ func (handler schedulerSelectionLeaseHandler) evaluatePlacement(
 		writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "scheduler lease clock response is invalid")
 		return empty, 0, false
 	}
-	observation, err := handler.source.ReadOwnedDeviceInventoryV2(r.Context(), owner)
+	observation, err := handler.source.readOwnedDeviceInventoryV2(r.Context(), owner)
 	if err != nil {
 		writeConversationBackendError(w, r, err)
 		return empty, 0, false
@@ -230,28 +232,28 @@ func (handler schedulerSelectionLeaseHandler) evaluatePlacement(
 }
 
 func (handler schedulerSelectionLeaseHandler) evaluateInventoryPlacement(
-	w http.ResponseWriter, r *http.Request, owner model.Owner,
-	observation deviceplacement.SessionDeviceObservationInventoryV2, requirements deviceplacement.Requirements, evaluatedAtMS int64,
-) (deviceplacement.PersistedInventoryPlacementV2Evaluation, bool) {
-	evaluationOwner := deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
-	var placement deviceplacement.PersistedInventoryPlacementV2Evaluation
+	w http.ResponseWriter, r *http.Request, owner sessionOwner,
+	observation placementinventory.SessionDeviceObservationInventoryV2, requirements deviceplacement.Requirements, evaluatedAtMS int64,
+) (placementinventorypolicy.PersistedInventoryPlacementV2Evaluation, bool) {
+	evaluationOwner := owner.placementOwner()
+	var placement placementinventorypolicy.PersistedInventoryPlacementV2Evaluation
 	var err error
 	if handler.policySource == nil {
-		placement, err = deviceplacement.EvaluatePersistedInventoryObservationV2(
+		placement, err = placementinventorypolicy.EvaluatePersistedInventoryObservationV2(
 			observation, evaluationOwner, requirements, evaluatedAtMS,
 		)
 	} else {
-		policy, policyErr := handler.policySource.ReadOwnedDevicePlacementPolicy(r.Context(), owner)
+		policy, policyErr := handler.policySource.readOwnedDevicePlacementPolicy(r.Context(), owner)
 		if policyErr != nil {
 			writeConversationBackendError(w, r, policyErr)
 			return placement, false
 		}
-		placement, err = deviceplacement.EvaluatePolicyCompleteInventoryObservationV2(
+		placement, err = placementinventorypolicy.EvaluatePolicyCompleteInventoryObservationV2(
 			observation, policy, evaluationOwner, requirements, evaluatedAtMS,
 		)
 	}
 	if err != nil {
-		if errors.Is(err, deviceplacement.ErrPlacementPolicyRegistryBinding) {
+		if errors.Is(err, placementpolicy.ErrPlacementPolicyRegistryBinding) {
 			writeConversationError(w, r, http.StatusBadGateway, "device_placement_invalid", "scheduler policy source does not match the inventory observation")
 			return placement, false
 		}
@@ -261,7 +263,7 @@ func (handler schedulerSelectionLeaseHandler) evaluateInventoryPlacement(
 	return placement, true
 }
 
-func schedulerSelectionLeaseCandidates(placement deviceplacement.PersistedInventoryPlacementV2Evaluation) []executionleaseregistry.ClaimCandidate {
+func schedulerSelectionLeaseCandidates(placement placementinventorypolicy.PersistedInventoryPlacementV2Evaluation) []executionleaseregistry.ClaimCandidate {
 	candidates := make([]executionleaseregistry.ClaimCandidate, 0, placement.EligibleCandidateCount)
 	for _, decision := range placement.Decisions {
 		if !decision.MatchesRequirements {
@@ -277,11 +279,11 @@ func schedulerSelectionLeaseCandidates(placement deviceplacement.PersistedInvent
 }
 
 func (handler schedulerSelectionLeaseHandler) claimLease(
-	w http.ResponseWriter, r *http.Request, owner model.Owner, request schedulerSelectionLeaseRequest,
-	idempotencyKey string, placement deviceplacement.PersistedInventoryPlacementV2Evaluation, evaluatedAtMS int64,
+	w http.ResponseWriter, r *http.Request, owner sessionOwner, request schedulerSelectionLeaseRequest,
+	idempotencyKey string, placement placementinventorypolicy.PersistedInventoryPlacementV2Evaluation, evaluatedAtMS int64,
 ) {
 	candidates := schedulerSelectionLeaseCandidates(placement)
-	registry, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapter(
+	registry, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapter(
 		handler.registryPath,
 		deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 	)
@@ -314,7 +316,7 @@ func (handler schedulerSelectionLeaseHandler) claimLease(
 	writeSchedulerSelectionLeaseResponse(w, r, owner, claim, replayed, "scheduler lease response is invalid")
 }
 
-func (handler schedulerSelectionLeaseRenewalHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler schedulerSelectionLeaseRenewalHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if !validSchedulerSelectionLeaseEndpoint(w, r, schedulerSelectionLeaseRenewalPath, "scheduler lease renewal") {
 		return
 	}
@@ -336,7 +338,7 @@ func (handler schedulerSelectionLeaseRenewalHandler) ServeHTTP(w http.ResponseWr
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "scheduler lease renewal request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -354,7 +356,7 @@ func (handler schedulerSelectionLeaseRenewalHandler) ServeHTTP(w http.ResponseWr
 }
 
 func (handler schedulerSelectionLeaseRenewalHandler) renewLease(
-	w http.ResponseWriter, r *http.Request, owner model.Owner, request schedulerSelectionLeaseRenewalRequest, idempotencyKey string,
+	w http.ResponseWriter, r *http.Request, owner sessionOwner, request schedulerSelectionLeaseRenewalRequest, idempotencyKey string,
 ) {
 	evaluatedAtMS, err := handler.now(r.Context())
 	if err != nil {
@@ -371,7 +373,7 @@ func (handler schedulerSelectionLeaseRenewalHandler) renewLease(
 		return
 	}
 	digest := sha256.Sum256(canonicalRequest)
-	registry, err := deviceinventory.NewPersistedExecutionLeaseRegistryFileSetWriteAdapter(
+	registry, err := inventoryleasefiles.NewPersistedExecutionLeaseRegistryFileSetWriteAdapter(
 		handler.registryPath,
 		deviceidentity.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 	)
@@ -396,11 +398,11 @@ func (handler schedulerSelectionLeaseRenewalHandler) renewLease(
 }
 
 func writeSchedulerSelectionLeaseResponse(
-	w http.ResponseWriter, r *http.Request, owner model.Owner, entry executionleaseregistry.RegistryEntry, replayed bool, invalidMessage string,
+	w http.ResponseWriter, r *http.Request, owner sessionOwner, entry executionleaseregistry.RegistryEntry, replayed bool, invalidMessage string,
 ) {
 	response := schedulerSelectionLeaseResponse{
 		SchemaVersion: executionleaseregistry.RegistrySchemaVersion, EvaluationMode: executionleaseregistry.RegistryEvaluationMode,
-		Owner:          deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		Owner:          owner.placementOwner(),
 		ConversationID: entry.ConversationID, RunID: entry.RunID, AttemptID: entry.AttemptID,
 		DeviceID: entry.DeviceID, InstanceID: entry.InstanceID,
 		InventoryRevision: entry.Revision, Generation: entry.Generation,

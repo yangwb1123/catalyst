@@ -5,6 +5,11 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
 	"io"
 	"net/http"
 	"os"
@@ -14,11 +19,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 // TestRunAcceptedExecuteSessionRunnerReconciliationE2E proves the smallest
@@ -34,10 +34,10 @@ func TestRunAcceptedExecuteSessionRunnerReconciliationE2E(t *testing.T) {
 	config := acceptedSessionRunnerReconciliationRuntime(t)
 
 	owner := deviceidentity.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
-	historyBody := acceptedSessionRunnerReconciliationHistoryBody(t, deviceplacement.Owner{
+	historyBody := acceptedSessionRunnerReconciliationHistoryBody(t, placementowner.Owner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	})
-	var suppliedHistory deviceplacement.SessionRunnerReceiptHistoryObservation
+	var suppliedHistory placementreceipts.SessionRunnerReceiptHistoryObservation
 	if err := json.Unmarshal(historyBody, &suppliedHistory); err != nil {
 		t.Fatalf("decode session Runner receipt history fixture: %v", err)
 	}
@@ -91,7 +91,7 @@ func acceptedSessionRunnerReconciliationConfig(
 ) Config {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, "device-a", "runner-session-reconciliation-e2e", 1)
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{state})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{state})
 	activation := acceptedInventoryActivation()
 	activation.Mode = devicefabricgate.ModeExecute
 	activation.P4 = devicefabricgate.Decision{
@@ -168,15 +168,15 @@ func acceptedReconciliationPost(t *testing.T, client *http.Client, apiURL, token
 
 func assertAcceptedSessionRunnerCanonicalHistory(
 	t *testing.T, post func(string, []byte) (int, []byte), historyBody []byte,
-	suppliedHistory deviceplacement.SessionRunnerReceiptHistoryObservation,
-) ([]byte, deviceplacement.SessionRunnerReceiptHistoryObservation) {
+	suppliedHistory placementreceipts.SessionRunnerReceiptHistoryObservation,
+) ([]byte, placementreceipts.SessionRunnerReceiptHistoryObservation) {
 	t.Helper()
 	historyPath := sessionRunnerReceiptHistoryPathURL(suppliedHistory.ConversationID, suppliedHistory.RunID)
 	status, canonicalHistoryBody := post(historyPath, historyBody)
 	if status != http.StatusOK {
 		t.Fatalf("session Runner receipt history status=%d body=%q", status, canonicalHistoryBody)
 	}
-	var canonicalHistory deviceplacement.SessionRunnerReceiptHistoryObservation
+	var canonicalHistory placementreceipts.SessionRunnerReceiptHistoryObservation
 	if err := json.Unmarshal(canonicalHistoryBody, &canonicalHistory); err != nil {
 		t.Fatalf("decode canonical session Runner receipt history: %v body=%q", err, canonicalHistoryBody)
 	}
@@ -188,7 +188,7 @@ func assertAcceptedSessionRunnerCanonicalHistory(
 
 func assertAcceptedSessionRunnerReconciliationResponse(
 	t *testing.T, post func(string, []byte) (int, []byte), canonicalHistoryBody []byte,
-	canonicalHistory deviceplacement.SessionRunnerReceiptHistoryObservation,
+	canonicalHistory placementreceipts.SessionRunnerReceiptHistoryObservation,
 ) {
 	t.Helper()
 	reconciliationPath := sessionRunnerReconciliationProjectionPathURL(canonicalHistory.ConversationID, canonicalHistory.RunID)
@@ -196,11 +196,11 @@ func assertAcceptedSessionRunnerReconciliationResponse(
 	if status != http.StatusOK {
 		t.Fatalf("session Runner reconciliation status=%d body=%q", status, projectionBody)
 	}
-	var projection deviceplacement.SessionRunnerReconciliationProjection
+	var projection placementreceipts.SessionRunnerReconciliationProjection
 	if err := json.Unmarshal(projectionBody, &projection); err != nil {
 		t.Fatalf("decode session Runner reconciliation: %v body=%q", err, projectionBody)
 	}
-	want, err := deviceplacement.ProjectSessionRunnerReconciliation(canonicalHistory)
+	want, err := placementreceipts.ProjectSessionRunnerReconciliation(canonicalHistory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func assertAcceptedSessionRunnerReconciliationResponse(
 		t.Fatalf("session Runner reconciliation projection=%#v want=%#v err=%v", projection, want, err)
 	}
 	if projection.SelectedTargetID != nil || projection.AutomaticRetry || !projection.ManualReviewRequired ||
-		!projection.ReconciliationRequired || projection.Authority != (deviceplacement.SessionRunnerReceiptHistoryAuthority{}) {
+		!projection.ReconciliationRequired || projection.Authority != (placementreceipts.SessionRunnerReceiptHistoryAuthority{}) {
 		t.Fatalf("unsafe session Runner reconciliation projection=%#v", projection)
 	}
 	for _, forbidden := range []string{"fencing_token", "receipt_sha256", "argv", "workspace"} {
@@ -220,7 +220,7 @@ func assertAcceptedSessionRunnerReconciliationResponse(
 
 func runForgeRuntimeSessionRunnerReconciliationRemoteCLI(
 	t *testing.T, executable, apiURL, accessToken string, historyBody []byte,
-	owner deviceplacement.Owner, conversationID, promptID, runID string,
+	owner placementowner.Owner, conversationID, promptID, runID string,
 ) {
 	t.Helper()
 	inputPath := filepath.Join(t.TempDir(), "session-runner-reconciliation-history.json")
@@ -234,7 +234,7 @@ func runForgeRuntimeSessionRunnerReconciliationRemoteCLI(
 	if err != nil {
 		t.Fatalf("authenticated session Runner reconciliation Runtime CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var projection deviceplacement.SessionRunnerReconciliationProjection
+	var projection placementreceipts.SessionRunnerReconciliationProjection
 	if err := json.Unmarshal([]byte(output), &projection); err != nil {
 		t.Fatalf("decode session Runner reconciliation Runtime CLI: %v stdout=%q", err, output)
 	}
@@ -295,8 +295,8 @@ func runForgeRuntimeSessionRunnerReconciliationRemoteTUI(
 }
 
 func assertAcceptedSessionRunnerReconciliationProjectionE2E(
-	t *testing.T, projection deviceplacement.SessionRunnerReconciliationProjection,
-	owner deviceplacement.Owner, conversationID, promptID, runID string,
+	t *testing.T, projection placementreceipts.SessionRunnerReconciliationProjection,
+	owner placementowner.Owner, conversationID, promptID, runID string,
 ) {
 	t.Helper()
 	if err := projection.Validate(); err != nil || projection.Owner != owner ||
@@ -307,12 +307,12 @@ func assertAcceptedSessionRunnerReconciliationProjectionE2E(
 		!projection.ReconciliationRequired || !projection.ManualReviewRequired ||
 		projection.AutomaticRetry || projection.FollowUp != "reconciliation_manual" ||
 		projection.SelectedTargetID != nil || !projection.PreviewOnly ||
-		projection.Authority != (deviceplacement.SessionRunnerReceiptHistoryAuthority{}) {
+		projection.Authority != (placementreceipts.SessionRunnerReceiptHistoryAuthority{}) {
 		t.Fatalf("accepted session Runner reconciliation projection=%#v err=%v", projection, err)
 	}
 }
 
-func acceptedSessionRunnerReconciliationHistoryBody(t *testing.T, owner deviceplacement.Owner) []byte {
+func acceptedSessionRunnerReconciliationHistoryBody(t *testing.T, owner placementowner.Owner) []byte {
 	return acceptedSessionRunnerReconciliationHistoryBodyForRun(
 		t, owner, "conversation-001", "prompt-001", "run-001",
 	)
@@ -324,7 +324,7 @@ func acceptedSessionRunnerReconciliationHistoryBody(t *testing.T, owner devicepl
 // boundary preserves the strict reducer and gives Console API/Gate tests the
 // same canonical history that Core accepted.
 func acceptedSessionRunnerReconciliationHistoryBodyForRun(
-	t *testing.T, owner deviceplacement.Owner, conversationID, promptID, runID string,
+	t *testing.T, owner placementowner.Owner, conversationID, promptID, runID string,
 ) []byte {
 	t.Helper()
 	path := os.Getenv("FORGE_SESSION_RUNNER_RECEIPT_HISTORY_FIXTURE")
@@ -335,7 +335,7 @@ func acceptedSessionRunnerReconciliationHistoryBodyForRun(
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fixture deviceplacement.SessionRunnerReceiptHistoryObservation
+	var fixture placementreceipts.SessionRunnerReceiptHistoryObservation
 	if err := json.Unmarshal(encoded, &fixture); err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func acceptedSessionRunnerReconciliationHistoryBodyForRun(
 		fixture.Receipts[index].PromptID = promptID
 		fixture.Receipts[index].RunID = runID
 	}
-	derived, err := deviceplacement.ObserveSessionRunnerReceiptHistory(deviceplacement.SessionRunnerReceiptHistoryRequest{
+	derived, err := placementreceipts.ObserveSessionRunnerReceiptHistory(placementreceipts.SessionRunnerReceiptHistoryRequest{
 		Owner: owner, ConversationID: fixture.ConversationID, PromptID: fixture.PromptID,
 		RunID: fixture.RunID, Receipts: fixture.Receipts,
 	})
@@ -377,7 +377,7 @@ func runForgeConsoleSessionRunnerReconciliationProjectionE2EWithToken(
 	t.Helper()
 	consoleRoot := forgeConsoleE2ERoot(t)
 	flutterExecutable := forgeConsoleFlutterExecutable(t, "session Runner reconciliation API E2E")
-	var history deviceplacement.SessionRunnerReceiptHistoryObservation
+	var history placementreceipts.SessionRunnerReceiptHistoryObservation
 	if err := json.Unmarshal(historyBody, &history); err != nil {
 		t.Fatalf("decode Flutter session Runner reconciliation input: %v", err)
 	}
@@ -417,7 +417,7 @@ func runForgeConsoleSessionRunnerReconciliationProjectionGateE2EWithToken(
 	t.Helper()
 	consoleRoot := forgeConsoleE2ERoot(t)
 	flutterExecutable := forgeConsoleFlutterExecutable(t, "session Runner reconciliation Gate E2E")
-	var history deviceplacement.SessionRunnerReceiptHistoryObservation
+	var history placementreceipts.SessionRunnerReceiptHistoryObservation
 	if err := json.Unmarshal(historyBody, &history); err != nil {
 		t.Fatalf("decode Flutter session Runner reconciliation Gate input: %v", err)
 	}
@@ -453,10 +453,10 @@ func runForgeConsoleSessionRunnerReconciliationProjectionGateE2EWithToken(
 }
 
 type forgeConsoleSessionRunnerReconciliationInput struct {
-	APIURL       string                                                 `json:"api_url"`
-	AccessToken  string                                                 `json:"access_token"`
-	History      deviceplacement.SessionRunnerReceiptHistoryObservation `json:"history"`
-	Conversation string                                                 `json:"conversation_id"`
-	Prompt       string                                                 `json:"prompt_id"`
-	Run          string                                                 `json:"run_id"`
+	APIURL       string                                                   `json:"api_url"`
+	AccessToken  string                                                   `json:"access_token"`
+	History      placementreceipts.SessionRunnerReceiptHistoryObservation `json:"history"`
+	Conversation string                                                   `json:"conversation_id"`
+	Prompt       string                                                   `json:"prompt_id"`
+	Run          string                                                   `json:"run_id"`
 }

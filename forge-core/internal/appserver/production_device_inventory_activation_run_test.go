@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"io"
 	"net/http"
 	"os"
@@ -65,7 +69,7 @@ func acceptedInventoryRouteConfig(t *testing.T, issuer string, ssoClient *http.C
 	first := lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1)
 	second := lifecycleRegistrySourceState(t, owner, "device-b", "runner-b", 1)
 	second.Inventory.Runner.Liveness = "offline"
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{second, first})
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{second, first})
 	clientInstancePath := writeClientInstanceSessionViewSourceFile(t, owner)
 	config := Config{
 		ListenAddress:                        "127.0.0.1:0",
@@ -124,14 +128,14 @@ func (clients acceptedInventoryClients) assertInventory(t *testing.T, response *
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("activated production inventory status=%d body=%q", response.StatusCode, body)
 	}
-	var inventory deviceplacement.SessionDeviceObservationInventory
+	var inventory placementsession.SessionDeviceObservationInventory
 	if err := json.Unmarshal(body, &inventory); err != nil {
 		t.Fatalf("decode activated production inventory: %v body=%q", err, body)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventory(inventory); err != nil {
+	if err := placementsession.ValidateSessionDeviceObservationInventory(inventory); err != nil {
 		t.Fatalf("validate activated production inventory: %v", err)
 	}
-	if inventory.Owner != (deviceplacement.Owner{Issuer: clients.owner.Issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}) ||
+	if inventory.Owner != (placementowner.Owner{Issuer: clients.owner.Issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}) ||
 		len(inventory.Devices) != 2 || inventory.ExecutionAuthorized || inventory.ReservationCreated || inventory.DispatchPerformed {
 		t.Fatalf("activated production inventory=%#v", inventory)
 	}
@@ -153,9 +157,9 @@ func (clients acceptedInventoryClients) assertLifecycle(t *testing.T) {
 	}
 }
 
-func (clients acceptedInventoryClients) assertInventoryV2(t *testing.T) deviceplacement.SessionDeviceObservationInventoryV2 {
+func (clients acceptedInventoryClients) assertInventoryV2(t *testing.T) placementinventory.SessionDeviceObservationInventoryV2 {
 	t.Helper()
-	var inventoryV2 deviceplacement.SessionDeviceObservationInventoryV2
+	var inventoryV2 placementinventory.SessionDeviceObservationInventoryV2
 	status, body := clients.read(t, http.MethodGet, deviceInventoryReadCandidateV2Path, nil, "")
 	if status != http.StatusOK {
 		t.Fatalf("activated production inventory v2 status=%d body=%q", status, body)
@@ -163,7 +167,7 @@ func (clients acceptedInventoryClients) assertInventoryV2(t *testing.T) devicepl
 	if err := json.Unmarshal(body, &inventoryV2); err != nil {
 		t.Fatalf("decode activated production inventory v2: %v body=%q", err, body)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(inventoryV2); err != nil {
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(inventoryV2); err != nil {
 		t.Fatalf("validate activated production inventory v2: %v", err)
 	}
 	if inventoryV2.Owner.Subject != snaplinkForgeTestUser || len(inventoryV2.Devices) != 2 ||
@@ -180,16 +184,16 @@ func (clients acceptedInventoryClients) assertPlacement(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("activated production registry placement status=%d body=%q", status, body)
 	}
-	var placement deviceplacement.PersistedInventoryPlacementV2Evaluation
+	var placement placementinventorypolicy.PersistedInventoryPlacementV2Evaluation
 	if err := json.Unmarshal(body, &placement); err != nil {
 		t.Fatalf("decode activated production registry placement: %v body=%q", err, body)
 	}
 	if !validDevicePlacementRegistryCandidateResult(
 		placement,
-		model.Owner{Issuer: clients.owner.Issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant},
+		sessionOwner{Issuer: clients.owner.Issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant},
 		placement.EvaluatedAtMS,
 	) || len(placement.Decisions) != 2 || placement.SelectedDeviceID != nil || placement.SelectedInstanceID != nil ||
-		placement.Authority != (deviceplacement.PersistedInventoryPlacementBatchAuthority{}) {
+		placement.Authority != (placementinventory.PersistedInventoryPlacementBatchAuthority{}) {
 		t.Fatalf("activated production registry placement=%#v", placement)
 	}
 }
@@ -202,7 +206,7 @@ func (clients acceptedInventoryClients) assertClientViews(t *testing.T) {
 			t.Fatalf("activated production client-instance path=%s status=%d body=%q", path, status, body)
 		}
 		if path == clientInstanceSessionViewCandidatePath {
-			var view deviceplacement.ClientInstanceSessionViewObservation
+			var view placementclient.ClientInstanceSessionViewObservation
 			if err := json.Unmarshal(body, &view); err != nil {
 				t.Fatalf("decode activated production session view: %v", err)
 			}
@@ -211,7 +215,7 @@ func (clients acceptedInventoryClients) assertClientViews(t *testing.T) {
 			}
 			continue
 		}
-		var view deviceplacement.ClientInstanceResourceViewObservation
+		var view placementclient.ClientInstanceResourceViewObservation
 		if err := json.Unmarshal(body, &view); err != nil {
 			t.Fatalf("decode activated production resource view: %v", err)
 		}
@@ -221,7 +225,7 @@ func (clients acceptedInventoryClients) assertClientViews(t *testing.T) {
 	}
 }
 
-func (clients acceptedInventoryClients) runRuntimeViews(t *testing.T, inventoryV2 deviceplacement.SessionDeviceObservationInventoryV2) {
+func (clients acceptedInventoryClients) runRuntimeViews(t *testing.T, inventoryV2 placementinventory.SessionDeviceObservationInventoryV2) {
 	t.Helper()
 	if executable := os.Getenv("FORGE_RUNTIME_BIN"); executable != "" {
 		activatedInventoryV2 := inventoryV2
@@ -274,18 +278,18 @@ func (clients acceptedInventoryClients) runPromptProjections(t *testing.T, execu
 
 func (clients acceptedInventoryClients) writePromptInstances(t *testing.T, firstID, secondID, mobileStatus string) {
 	t.Helper()
-	writeClientInstanceSessionViewSourceFileAtPath(t, clients.clientInstancePath, clients.owner, []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-cli-001", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{firstID, secondID}, ObservedAtMS: 200500, Status: "active"},
-		{InstanceID: "client-tui-001", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{secondID}, ObservedAtMS: 200500, Status: "active"},
-		{InstanceID: "client-web-001", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{firstID}, ObservedAtMS: 200500, Status: "active"},
-		{InstanceID: "client-app-001", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{firstID}, ObservedAtMS: 200500, Status: "active"},
-		{InstanceID: "client-mobile-001", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{secondID}, ObservedAtMS: 200500, Status: mobileStatus},
+	writeClientInstanceSessionViewSourceFileAtPath(t, clients.clientInstancePath, clients.owner, []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-cli-001", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{firstID, secondID}, ObservedAtMS: 200500, Status: "active"},
+		{InstanceID: "client-tui-001", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{secondID}, ObservedAtMS: 200500, Status: "active"},
+		{InstanceID: "client-web-001", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{firstID}, ObservedAtMS: 200500, Status: "active"},
+		{InstanceID: "client-app-001", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{firstID}, ObservedAtMS: 200500, Status: "active"},
+		{InstanceID: "client-mobile-001", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{secondID}, ObservedAtMS: 200500, Status: mobileStatus},
 	})
 }
 
 func (clients acceptedInventoryClients) assertConsolePromptProjections(t *testing.T, first, second model.Conversation) {
 	t.Helper()
-	productionOwner := deviceplacement.Owner{Issuer: clients.owner.Issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+	productionOwner := placementowner.Owner{Issuer: clients.owner.Issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
 	for _, projection := range []struct {
 		name, instanceID string
 		visible, hidden  model.Conversation

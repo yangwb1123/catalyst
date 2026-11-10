@@ -3,15 +3,15 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	"forgeos/forge-core/internal/statefs"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/statefs"
 )
 
 // TestLifecycleHeartbeatCandidateFeedsAcceptedInventoryAndResourceViews keeps
@@ -70,7 +70,7 @@ func assertHeartbeatJourneyCandidatePublished(
 	}
 	if published.Owner != owner || published.DeviceID != "device-a" || published.Revision != 1 ||
 		published.Heartbeat.Instance.HeartbeatSequence != 1 || !published.PreviewOnly || !published.CandidatePublished ||
-		published.Authority != (deviceinventory.LifecycleAuthority{}) {
+		published.Authority != (inventorylifecycle.LifecycleAuthority{}) {
 		t.Fatalf("unexpected published candidate=%#v", published)
 	}
 }
@@ -84,11 +84,11 @@ func assertHeartbeatJourneyInventory(
 	if response.Code != http.StatusOK {
 		t.Fatalf("accepted inventory v2 status=%d body=%q", response.Code, response.Body.String())
 	}
-	var inventory deviceplacement.SessionDeviceObservationInventoryV2
+	var inventory placementinventory.SessionDeviceObservationInventoryV2
 	if err := json.Unmarshal(response.Body.Bytes(), &inventory); err != nil {
 		t.Fatalf("decode accepted inventory v2: %v", err)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(inventory); err != nil {
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(inventory); err != nil {
 		t.Fatalf("validate accepted inventory v2: %v", err)
 	}
 	if inventory.Owner.Subject != owner.Subject || len(inventory.Devices) != 1 ||
@@ -107,7 +107,7 @@ func assertHeartbeatJourneyClientViews(
 	if response.Code != http.StatusOK {
 		t.Fatalf("accepted client-instance session view status=%d body=%q", response.Code, response.Body.String())
 	}
-	var sessionView deviceplacement.ClientInstanceSessionViewObservation
+	var sessionView placementclient.ClientInstanceSessionViewObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &sessionView); err != nil {
 		t.Fatalf("decode accepted client-instance session view: %v", err)
 	}
@@ -120,7 +120,7 @@ func assertHeartbeatJourneyClientViews(
 	if response.Code != http.StatusOK {
 		t.Fatalf("accepted client-instance resource view status=%d body=%q", response.Code, response.Body.String())
 	}
-	var resourceView deviceplacement.ClientInstanceResourceViewObservation
+	var resourceView placementclient.ClientInstanceResourceViewObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &resourceView); err != nil {
 		t.Fatalf("decode accepted client-instance resource view: %v", err)
 	}

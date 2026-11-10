@@ -3,13 +3,11 @@ package appserver
 import (
 	"context"
 	"fmt"
-	"net/http"
-
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
+	inventorypersistence "forgeos/forge-core/internal/deviceinventory/persistence"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
 	"forgeos/forge-core/internal/executionprofile"
 	"forgeos/forge-core/internal/runtimebridge"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	"net/http"
 )
 
 // newAuthenticatedSessionRoutesWithLifecycleRegistryInventoryCandidates
@@ -72,7 +70,7 @@ func newAuthenticatedSessionRoutesWithLifecycleRegistryClientInstanceCandidates(
 	profiles *executionprofile.Catalog,
 	path string,
 	evaluatedAtMS uint64,
-	instances []deviceplacement.ClientInstanceSessionViewInstance,
+	instances []placementclient.ClientInstanceSessionViewInstance,
 ) http.Handler {
 	sessions := newAuthenticatedSessionRoutesWithLifecycleRegistryInventoryCandidates(
 		client, profiles, path, evaluatedAtMS,
@@ -114,13 +112,13 @@ type persistedLifecycleRegistryInventoryStateReader struct {
 }
 
 type lifecycleRegistryInventoryStateSource interface {
-	inventoryValues(context.Context, model.Owner) ([]deviceinventory.PersistedInventoryState, error)
+	inventoryValues(context.Context, sessionOwner) ([]inventorypersistence.PersistedInventoryState, error)
 }
 
 func (reader persistedLifecycleRegistryInventoryStateReader) readStates(
 	ctx context.Context,
-	owner model.Owner,
-) ([]deviceinventory.PersistedInventoryState, error) {
+	owner sessionOwner,
+) ([]inventorypersistence.PersistedInventoryState, error) {
 	return reader.source.inventoryValues(ctx, owner)
 }
 
@@ -131,37 +129,35 @@ func (reader persistedLifecycleRegistryInventoryStateReader) readStates(
 // display-only composition is reading the configured owner image.
 type persistedLifecycleRegistryClientInstanceSessionViewSource struct {
 	reader    clientInstanceResourceViewStateReader
-	instances []deviceplacement.ClientInstanceSessionViewInstance
+	instances []placementclient.ClientInstanceSessionViewInstance
 }
 
-func (source persistedLifecycleRegistryClientInstanceSessionViewSource) ReadOwnedClientInstanceSessionView(
+func (source persistedLifecycleRegistryClientInstanceSessionViewSource) readOwnedClientInstanceSessionView(
 	ctx context.Context,
-	owner model.Owner,
-) (deviceplacement.ClientInstanceSessionViewObservation, error) {
+	owner sessionOwner,
+) (placementclient.ClientInstanceSessionViewObservation, error) {
 	if ctx == nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, fmt.Errorf("lifecycle registry client-instance session source requires a context")
+		return placementclient.ClientInstanceSessionViewObservation{}, fmt.Errorf("lifecycle registry client-instance session source requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, err
+		return placementclient.ClientInstanceSessionViewObservation{}, err
 	}
 	if source.reader == nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, fmt.Errorf("lifecycle registry client-instance session source is unavailable")
+		return placementclient.ClientInstanceSessionViewObservation{}, fmt.Errorf("lifecycle registry client-instance session source is unavailable")
 	}
 	if _, err := source.reader.readStates(ctx, owner); err != nil {
-		return deviceplacement.ClientInstanceSessionViewObservation{}, err
+		return placementclient.ClientInstanceSessionViewObservation{}, err
 	}
-	return deviceplacement.ObserveClientInstanceSessionView(deviceplacement.ClientInstanceSessionViewRequest{
-		Owner: deviceplacement.Owner{
-			Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
-		},
+	return placementclient.ObserveClientInstanceSessionView(placementclient.ClientInstanceSessionViewRequest{
+		Owner:     owner.placementOwner(),
 		Instances: cloneClientInstanceSessionViewInstances(source.instances),
 	})
 }
 
 func cloneClientInstanceSessionViewInstances(
-	instances []deviceplacement.ClientInstanceSessionViewInstance,
-) []deviceplacement.ClientInstanceSessionViewInstance {
-	copyInstances := make([]deviceplacement.ClientInstanceSessionViewInstance, len(instances))
+	instances []placementclient.ClientInstanceSessionViewInstance,
+) []placementclient.ClientInstanceSessionViewInstance {
+	copyInstances := make([]placementclient.ClientInstanceSessionViewInstance, len(instances))
 	for index, instance := range instances {
 		copyInstances[index] = instance
 		copyInstances[index].SessionIDs = append([]string(nil), instance.SessionIDs...)

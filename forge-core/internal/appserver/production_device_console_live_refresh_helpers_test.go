@@ -2,13 +2,12 @@ package appserver
 
 import (
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	"forgeos/forge-core/internal/runtimebridge/model"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 func runAcceptedInventoryConsoleGateRefresh(
@@ -21,7 +20,7 @@ func runAcceptedInventoryConsoleGateRefresh(
 	second := lifecycleRegistrySourceState(t, owner, "device-b", "runner-b", 1)
 	updatedPath := filepath.Join(t.TempDir(), "accepted-inventory-gate-refresh.json")
 	writeLifecycleRegistrySourceFileAtPath(t, updatedPath, owner,
-		[]deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{second, updated})
+		[]inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{second, updated})
 	updatedJSON, err := os.ReadFile(updatedPath)
 	if err != nil {
 		t.Fatalf("read accepted inventory Gate refresh image: %v", err)

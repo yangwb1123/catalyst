@@ -3,10 +3,11 @@ package appserver
 import (
 	"bytes"
 	"encoding/json"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
 	"net/http"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSessionRunnerReceiptObservationPreviewBindsOwnerAndRun(t *testing.T) {
@@ -38,17 +39,17 @@ func TestSessionRunnerReceiptObservationPreviewBindsOwnerAndRun(t *testing.T) {
 	if repeat.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), repeat.Body.Bytes()) {
 		t.Fatalf("repeated preview was not deterministic: first=%q second=%q", response.Body.String(), repeat.Body.String())
 	}
-	var observation deviceplacement.SessionRunnerReceiptObservation
+	var observation placementreceipts.SessionRunnerReceiptObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatalf("decode Runner receipt observation: %v body=%q", err, response.Body.String())
 	}
 	if err := observation.Validate(); err != nil {
 		t.Fatalf("validate Runner receipt observation: %v", err)
 	}
-	if observation.SchemaVersion != deviceplacement.SessionRunnerReceiptObservationSchemaVersion ||
+	if observation.SchemaVersion != placementreceipts.SessionRunnerReceiptObservationSchemaVersion ||
 		observation.ConversationID != conversationID || observation.PromptID != "prompt-001" ||
 		observation.RunID != runID || observation.SelectedTargetID != nil ||
-		observation.Authority != (deviceplacement.SessionRunnerReceiptAuthority{}) {
+		observation.Authority != (placementreceipts.SessionRunnerReceiptAuthority{}) {
 		t.Fatalf("unexpected Runner receipt observation: %#v", observation)
 	}
 
@@ -177,17 +178,17 @@ func sessionRunnerReceiptObservationPreviewBody(
 	issuer, subject, tenant, conversationID, promptID, runID string,
 ) string {
 	t.Helper()
-	owner := deviceplacement.Owner{Issuer: issuer, Subject: subject, TenantID: tenant}
-	observation := deviceplacement.SessionRunnerReceiptObservation{
-		SchemaVersion:  deviceplacement.SessionRunnerReceiptObservationSchemaVersion,
-		EvaluationMode: deviceplacement.SessionRunnerReceiptObservationEvaluationMode,
+	owner := placementowner.Owner{Issuer: issuer, Subject: subject, TenantID: tenant}
+	observation := placementreceipts.SessionRunnerReceiptObservation{
+		SchemaVersion:  placementreceipts.SessionRunnerReceiptObservationSchemaVersion,
+		EvaluationMode: placementreceipts.SessionRunnerReceiptObservationEvaluationMode,
 		Owner:          owner,
 		ConversationID: conversationID,
 		PromptID:       promptID,
 		RunID:          runID,
-		ReceiptObservation: deviceplacement.RunnerTerminalReceiptObservation{
-			SchemaVersion:          deviceplacement.RunnerTerminalReceiptSchemaVersion,
-			EvaluationMode:         deviceplacement.RunnerTerminalReceiptEvaluationMode,
+		ReceiptObservation: placementrunner.RunnerTerminalReceiptObservation{
+			SchemaVersion:          placementrunner.RunnerTerminalReceiptSchemaVersion,
+			EvaluationMode:         placementrunner.RunnerTerminalReceiptEvaluationMode,
 			CommandID:              "command-001",
 			CommandSHA256:          "42ed02a535113450e6f2cc757fb9b4e2cce6143724274191bbae159e9ea8de7a",
 			AttemptID:              "attempt-001",
@@ -201,13 +202,13 @@ func sessionRunnerReceiptObservationPreviewBody(
 			ManualReviewRequired:   false,
 			AutomaticRetry:         false,
 			FollowUp:               "none",
-			Authority:              deviceplacement.RunnerTerminalReceiptAuthority{},
+			Authority:              placementrunner.RunnerTerminalReceiptAuthority{},
 		},
 		PromptRunBindingValid: true,
 		ReceiptBindingValid:   true,
 		PreviewOnly:           true,
 		SelectedTargetID:      nil,
-		Authority:             deviceplacement.SessionRunnerReceiptAuthority{},
+		Authority:             placementreceipts.SessionRunnerReceiptAuthority{},
 	}
 	encoded, err := json.Marshal(observation)
 	if err != nil {

@@ -1,0 +1,67 @@
+[
+  {
+    "title": "Reject derived-field overflow consistently across Go and Python",
+    "problem": "Verified: an upstream-valid 4,096-character compile import produces a 4,104-character parallel_discriminator. Both Go CLI profiles emit successful envelopes, but both Python projectors and validators reject them. Go serialization checks total bytes without enforcing the decoder's per-field text bounds.",
+    "value": 8,
+    "risk_reduction": 8,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/graph_snapshot_contract/codec.py:81",
+      "harness/graph_snapshot_contract/unresolved.py:134",
+      "harness/graph_snapshot_contract/topology.py:163",
+      "forge-core/internal/graphsnapshot/unresolved_edges.go:61",
+      "forge-core/internal/graphsnapshot/canonical.go:97",
+      "forge-core/internal/graphsnapshot/json_shape.go:185"
+    ],
+    "acceptance": [
+      "For both profiles, compile imports of lengths 4088 and 4089 and test imports of lengths 4091 and 4092 produce matching Go/Python acceptance or rejection under the existing discriminator bound.",
+      "Go CLI rejects derived-field overflow with nonzero exit and empty stdout.",
+      "Successful boundary projections round-trip through the matching Go decoder and equal Python projection bytes.",
+      "Both existing golden fixtures remain byte-identical."
+    ]
+  },
+  {
+    "title": "Enforce structural budgets before allocating complete JSON trees",
+    "problem": "Verified: json.loads materializes arrays before cardinality checks. A 3,000,024-byte envelope containing one million empty edge objects was rejected only after increasing peak RSS by 74,220 KiB locally. Both validators also retain the discriminator tree while reparsing and reconstructing the envelope. Proposed improvement: bounded structural preflight and reuse of decoded data.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 5,
+    "confidence": 10,
+    "evidence": [
+      "harness/graph_snapshot_contract/codec.py:218",
+      "harness/graph_snapshot_contract/codec.py:242",
+      "harness/graph_snapshot_contract/validation.py:97",
+      "harness/graph_snapshot_contract/lexical_test_source_validation.py:97",
+      "forge-core/internal/graphsnapshot/json_shape.go:119",
+      "skills/knowledge-graph-curation/scripts/_adapter.py"
+    ],
+    "acceptance": [
+      "The three-megabyte, million-object hostile array is rejected before all objects are materialized.",
+      "A Linux subprocess regression limits incremental peak RSS for that input to 32 MiB.",
+      "Existing canonical-byte rejection and unsupported_profile precedence tests continue passing for both profiles.",
+      "Portable vendored semantic leaves remain identical to their harness counterparts after any shared codec changes."
+    ]
+  },
+  {
+    "title": "Index ambiguous dependency targets once per projection",
+    "problem": "Python rebuilds the complete package map and scans every package-node mapping for each ambiguous dependency; Go likewise rescans all packages and sorts candidates per edge. This creates O(ambiguous_edges × packages) lookup work. Proposed improvement: precompute sorted compile-node IDs by directory; production-scale speedup has not been measured.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 3,
+    "confidence": 9,
+    "evidence": [
+      "harness/graph_snapshot_contract/unresolved.py:78",
+      "harness/graph_snapshot_contract/topology.py:95",
+      "forge-core/internal/graphsnapshot/unresolved_edges.go:101",
+      "forge-core/internal/graphsnapshot/build.go:135",
+      "harness/go_package_dependency_graph_observation_producer/semantics.py:130"
+    ],
+    "acceptance": [
+      "A deterministic fixture with many sources importing one ambiguous directory builds its compile-node index once, rather than scanning all packages per dependency.",
+      "Candidate IDs remain sorted and include every compile-bearing package while excluding test-only packages.",
+      "Both profiles preserve exact projected bytes and digests for existing fixtures.",
+      "Go and Python benchmarks report lookup scaling before and after indexing without changing PARTIAL/UNKNOWN semantics."
+    ]
+  }
+]

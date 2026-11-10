@@ -3,12 +3,11 @@ package appserver
 import (
 	"bytes"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 // sessionRunnerReceiptObservationPreviewScope is the existing conversation
@@ -33,7 +32,7 @@ func serveSessionRunnerReceiptObservationPreview(w http.ResponseWriter, r *http.
 		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	var observation deviceplacement.SessionRunnerReceiptObservation
+	var observation placementreceipts.SessionRunnerReceiptObservation
 	body, err := readStrictConversationJSON(w, r, &observation)
 	if err != nil || !hasExactSessionRunnerReceiptObservationFields(body) {
 		if err == nil {

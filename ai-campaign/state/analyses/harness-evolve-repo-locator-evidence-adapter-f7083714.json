@@ -1,0 +1,47 @@
+[
+  {
+    "title": "Make Python's public adapter APIs uniformly strict and fail-closed",
+    "problem": "Verified: canonical_locator accepts protected '.git/config' paths, and canonical_observation serializes invalid source hashes; equivalent Go/Rust helpers validate semantics. Separately, validate_request raises UnicodeEncodeError for surrogate-containing detail and TypeError for mixed-type unknown keys instead of returning issues. Proposed: distinguish unchecked serialization from validated public helpers and validate structure/Unicode before semantic processing. No bypass of adapt_request's byte-input validation was demonstrated.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/evolve_repo_locator_evidence_adapter/codec.py:151",
+      "harness/evolve_repo_locator_evidence_adapter/codec.py:156",
+      "harness/evolve_repo_locator_evidence_adapter/adapter.py:29",
+      "harness/evolve_repo_locator_evidence_adapter/adapter.py:103",
+      "harness/evolve_repo_locator_evidence_adapter/adapter.py:181",
+      "harness/evolve_repo_locator_evidence_adapter/adapter.py:212",
+      "forge-core/internal/evolverepolocatorevidencecontract/request.go:68",
+      "forge-runtime/crates/domain/src/evolve_repo_locator_evidence_contract/codec.rs:39"
+    ],
+    "acceptance": [
+      "Public locator and observation canonicalizers reject protected paths, invalid hashes, and missing required fields consistently with Go/Rust.",
+      "Surrogate-containing detail and mixed-type unknown keys produce validation issues; adaptation raises ContractError rather than UnicodeEncodeError or TypeError.",
+      "Existing golden canonical bytes, identity digests, and EvidenceRecord bytes remain unchanged.",
+      "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=harness python3 -B -m unittest harness.test_evolve_repo_locator_evidence_adapter_check passes.",
+      "Validation and adaptation remain repository-read-free, persistence-free, and shadow-only."
+    ]
+  },
+  {
+    "title": "Prevent special-file inputs from hanging the checker",
+    "problem": "Verified: checker reads delegate to read_bounded_file, which performs blocking open before inspecting size and never verifies regular-file type. A request FIFO without a writer blocked beyond a two-second reproduction timeout. The byte limit therefore does not prevent input-acquisition hangs. Proposed: use nonblocking, descriptor-validated regular-file acquisition for checker and fixture inputs.",
+    "value": 6,
+    "risk_reduction": 5,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/evolve_repo_locator_evidence_adapter_check.py:20",
+      "harness/evolve_repo_locator_evidence_adapter_check.py:34",
+      "harness/evolve_repo_locator_evidence_adapter/fixture.py:_validate_golden_fixture",
+      "harness/governance_contract/codec.py:19"
+    ],
+    "acceptance": [
+      "On POSIX, request and evidence FIFOs without writers return exit 1 within two seconds, with diagnostics and no success output.",
+      "A FIFO substituted for the golden fixture is rejected without hanging.",
+      "Opened-descriptor type validation rejects special files, including a regular-file-to-FIFO substitution during acquisition.",
+      "Regular-file inputs retain existing size limits, exact canonical validation, golden results, and read-only behavior."
+    ]
+  }
+]

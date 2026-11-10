@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	inventorylifecyclefiles "forgeos/forge-core/internal/deviceinventory/lifecyclefiles"
+	"forgeos/forge-core/internal/statefs"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -11,10 +15,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/statefs"
 )
 
 func TestLifecycleChallengeCandidateReissuesAfterExpiryAndConsumption(t *testing.T) {
@@ -59,7 +59,7 @@ func TestLifecycleChallengeCandidateReissuesAfterExpiryAndConsumption(t *testing
 }
 
 func TestLifecycleChallengeCandidateTTLAndClockBoundaries(t *testing.T) {
-	current := deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+	current := inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 		Device: deviceidentity.DeviceBinding{ApprovalState: "approved", CredentialState: "active"},
 	}
 	handler := lifecycleChallengeCandidateHandler{}
@@ -138,7 +138,7 @@ func TestLifecycleChallengeCandidateCASAllowsOneConcurrentIssue(t *testing.T) {
 		t.Fatalf("concurrent challenge results success=%d conflict=%d", success, conflict)
 	}
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	adapter, err := deviceinventory.NewPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter(path, owner)
+	adapter, err := inventorylifecyclefiles.NewPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter(path, owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func issueLifecycleChallengeBoundary(
 func markLifecycleChallengeBoundaryConsumed(t *testing.T, path string, identity *conversationTestIdentity) {
 	t.Helper()
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	adapter, err := deviceinventory.NewPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter(path, owner)
+	adapter, err := inventorylifecyclefiles.NewPersistedEnrollmentHeartbeatLifecycleFileSetWriteAdapter(path, owner)
 	if err != nil {
 		t.Fatal(err)
 	}

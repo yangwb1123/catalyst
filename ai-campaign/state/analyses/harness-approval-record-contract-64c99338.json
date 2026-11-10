@@ -1,0 +1,44 @@
+[
+  {
+    "title": "Apply strict scalar validation to ApprovalRef inputs",
+    "problem": "Verified: Python approval_ref_relation returns reference_mismatch for authority_domain containing LF, NUL or U+202E, and leaks UnicodeEncodeError for a lone surrogate. Its text validator checks byte length but omits scalar restrictions enforced by canonical decoding and Go/Rust validators. Proposed: reject malformed references consistently without changing declaration-only semantics.",
+    "value": 8,
+    "risk_reduction": 6,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/approval_record_contract/record.py:318",
+      "harness/approval_record_contract/shape.py:21",
+      "harness/approval_record_contract/canonical.py:127",
+      "forge-core/internal/approvalrecordcontract/values.go:73",
+      "forge-runtime/crates/domain/src/approval_record_contract/primitives.rs:5"
+    ],
+    "acceptance": [
+      "ApprovalRef domains containing forbidden controls, bidi scalars, U+2028/U+2029 or lone surrogates raise ContractError rather than returning a relation or leaking UnicodeEncodeError.",
+      "Valid matching and mismatching references retain existing results, with equivalent Go/Rust rejection cases.",
+      "python3 -B harness/test_approval_record_capability_grant_contract.py and python3 -B harness/test_approval_record_contract_check.py pass.",
+      "Vendored policy-authority sources remain synchronized and python3 -I -B skills/policy-authority/scripts/check_package.py passes."
+    ]
+  },
+  {
+    "title": "Enforce constructor bounds before deep-copying inputs",
+    "problem": "Verified: seal_record and seal_request deep-copy caller-owned objects before validating their bounds. A 1,500-level nested bindings value raises RecursionError in both constructors instead of ContractError. Existing ceilings therefore do not bound copying work before rejection. Proposed: perform bounded structural preflight before allocating defensive copies.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/approval_record_contract/record.py:244",
+      "harness/approval_record_contract/assessment.py:78",
+      "harness/approval_record_contract/record.py:206",
+      "harness/approval_record_contract/canonical.py:_measure_bounded",
+      "harness/test_approval_record_contract_check.py:test_programmatic_document_ceiling_is_measured_before_encoding"
+    ],
+    "acceptance": [
+      "Both constructors reject excessive depth, array cardinality and canonical size with ContractError before deepcopy; deterministic tests verify this ordering.",
+      "Deeply nested and cyclic inputs do not leak RecursionError.",
+      "Valid construction leaves caller inputs unchanged and preserves all four ADR-0059 golden hashes.",
+      "Core contract tests and portable policy-authority package-integrity tests pass after synchronizing vendored sources."
+    ]
+  }
+]

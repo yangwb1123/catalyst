@@ -4,15 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 func TestDevicePlacementRegistryCandidateDefaultsClosedAndProductionRemainsUnregistered(t *testing.T) {
@@ -50,7 +51,7 @@ func TestDevicePlacementRegistryCandidateDefaultsClosedAndProductionRemainsUnreg
 
 func TestDevicePlacementRegistryCandidateUsesVerifiedOwnerClockAndV2Source(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	source := &fixtureDeviceInventoryReadV2Source{value: fixtureDeviceInventoryReadV2Value(owner)}
 	clockCalls := 0
 	handler := authenticator.Handler(newDevicePlacementRegistryCandidateRoutes(&devicePlacementRegistryCandidateConfig{
@@ -67,21 +68,21 @@ func TestDevicePlacementRegistryCandidateUsesVerifiedOwnerClockAndV2Source(t *te
 	if response.Code != http.StatusOK {
 		t.Fatalf("registry placement status=%d body=%q", response.Code, response.Body.String())
 	}
-	var result deviceplacement.PersistedInventoryPlacementV2Evaluation
+	var result placementinventorypolicy.PersistedInventoryPlacementV2Evaluation
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatalf("decode registry placement: %v body=%q", err, response.Body.String())
 	}
-	if clockCalls != 1 || source.calls != 1 || source.owner != (model.Owner{
+	if clockCalls != 1 || source.calls != 1 || source.owner != (sessionOwner{
 		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 	}) {
 		t.Fatalf("dependency calls=%d source=%#v", clockCalls, source)
 	}
 	if result.Owner != owner || result.EvaluatedAtMS != 300_000 ||
-		result.SchemaVersion != deviceplacement.PersistedInventoryPlacementV2SchemaVersion ||
-		result.EvaluationMode != deviceplacement.PersistedInventoryPlacementV2EvaluationMode ||
-		result.SourceSchemaVersion != deviceplacement.SessionDeviceObservationInventoryV2SchemaVersion ||
+		result.SchemaVersion != placementinventorypolicy.PersistedInventoryPlacementV2SchemaVersion ||
+		result.EvaluationMode != placementinventorypolicy.PersistedInventoryPlacementV2EvaluationMode ||
+		result.SourceSchemaVersion != placementinventory.SessionDeviceObservationInventoryV2SchemaVersion ||
 		len(result.Decisions) != 1 || result.SelectedDeviceID != nil || result.SelectedInstanceID != nil ||
-		result.Authority != (deviceplacement.PersistedInventoryPlacementBatchAuthority{}) || result.EligibleCandidateCount != 0 {
+		result.Authority != (placementinventory.PersistedInventoryPlacementBatchAuthority{}) || result.EligibleCandidateCount != 0 {
 		t.Fatalf("registry placement result=%#v", result)
 	}
 	if !result.Decisions[0].OwnerDeclarationUnverified || !result.Decisions[0].DeviceAttributesUnverified {
@@ -92,7 +93,7 @@ func TestDevicePlacementRegistryCandidateUsesVerifiedOwnerClockAndV2Source(t *te
 
 func TestDevicePlacementRegistryCandidateStrictBoundaryAndOwnerIsolation(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	source := &fixtureDeviceInventoryReadV2Source{value: fixtureDeviceInventoryReadV2Value(owner)}
 	clockCalls := 0
 	handler := authenticator.Handler(newDevicePlacementRegistryCandidateRoutes(&devicePlacementRegistryCandidateConfig{
@@ -164,7 +165,7 @@ func registryPlacementBoundaryCases(valid string) []registryPlacementBoundaryCas
 func TestLifecycleRegistryPlacementCandidateCompositionReadsPersistedV2Source(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	owner := deviceidentity.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
-	path := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+	path := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 		lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1),
 	})
 	handler := authenticator.Handler(newAuthenticatedSessionRoutesWithLifecycleRegistryInventoryCandidates(
@@ -176,20 +177,20 @@ func TestLifecycleRegistryPlacementCandidateCompositionReadsPersistedV2Source(t 
 	if response.Code != http.StatusOK {
 		t.Fatalf("persisted registry placement status=%d body=%q", response.Code, response.Body.String())
 	}
-	var result deviceplacement.PersistedInventoryPlacementV2Evaluation
+	var result placementinventorypolicy.PersistedInventoryPlacementV2Evaluation
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
 	if result.Owner.Subject != owner.Subject || result.EvaluatedAtMS != 200_000 || len(result.Decisions) != 1 ||
 		result.SelectedDeviceID != nil || result.SelectedInstanceID != nil ||
-		result.Authority != (deviceplacement.PersistedInventoryPlacementBatchAuthority{}) {
+		result.Authority != (placementinventory.PersistedInventoryPlacementBatchAuthority{}) {
 		t.Fatalf("persisted registry placement result=%#v", result)
 	}
 }
 
 func TestDevicePlacementRegistryCandidateClockAndSourceFailuresFailClosed(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	valid := registryPlacementRequirementsBody(t)
 	clockError := errors.New("clock unavailable")
 	clockFailure := authenticator.Handler(newDevicePlacementRegistryCandidateRoutes(&devicePlacementRegistryCandidateConfig{

@@ -3,6 +3,7 @@ package deviceplacement
 import (
 	"bytes"
 	"encoding/json"
+	placementerror "forgeos/forge-core/internal/deviceplacement/validationerror"
 	"io"
 	"unicode/utf8"
 )
@@ -11,20 +12,20 @@ import (
 func Decode(reader io.Reader) (Request, error) {
 	data, err := io.ReadAll(io.LimitReader(reader, MaxRequestBytes+1))
 	if err != nil || len(data) == 0 || len(data) > MaxRequestBytes || !utf8.Valid(data) {
-		return Request{}, errInvalidRequest
+		return Request{}, placementerror.ErrInvalidRequest
 	}
 	if rejectDuplicateFields(data) != nil || rejectNullValues(data) != nil || !requiredRequestShape(data) {
-		return Request{}, errInvalidRequest
+		return Request{}, placementerror.ErrInvalidRequest
 	}
 	var request Request
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&request) != nil {
-		return Request{}, errInvalidRequest
+		return Request{}, placementerror.ErrInvalidRequest
 	}
 	var trailing any
 	if decoder.Decode(&trailing) != io.EOF || validateRequest(request) != nil {
-		return Request{}, errInvalidRequest
+		return Request{}, placementerror.ErrInvalidRequest
 	}
 	return request, nil
 }
@@ -109,7 +110,7 @@ func rejectDuplicateFields(data []byte) error {
 		return err
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return errInvalidRequest
+		return placementerror.ErrInvalidRequest
 	}
 	return nil
 }
@@ -124,7 +125,7 @@ func scanValue(decoder *json.Decoder, depth int) error {
 		return nil
 	}
 	if depth > MaxJSONDepth {
-		return errInvalidRequest
+		return placementerror.ErrInvalidRequest
 	}
 	if delimiter == '{' {
 		return scanObject(decoder, depth)
@@ -132,7 +133,7 @@ func scanValue(decoder *json.Decoder, depth int) error {
 	if delimiter == '[' {
 		return scanArray(decoder, depth)
 	}
-	return errInvalidRequest
+	return placementerror.ErrInvalidRequest
 }
 
 func rejectNullValues(data []byte) error {
@@ -141,7 +142,7 @@ func rejectNullValues(data []byte) error {
 		return err
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return errInvalidRequest
+		return placementerror.ErrInvalidRequest
 	}
 	return nil
 }
@@ -149,20 +150,20 @@ func rejectNullValues(data []byte) error {
 func scanNonNullValue(decoder *json.Decoder, depth int) error {
 	token, err := decoder.Token()
 	if err != nil || token == nil {
-		return errInvalidRequest
+		return placementerror.ErrInvalidRequest
 	}
 	delimiter, compound := token.(json.Delim)
 	if !compound {
 		return nil
 	}
 	if depth > MaxJSONDepth {
-		return errInvalidRequest
+		return placementerror.ErrInvalidRequest
 	}
 	switch delimiter {
 	case '{':
 		for decoder.More() {
 			if _, err := decoder.Token(); err != nil {
-				return errInvalidRequest
+				return placementerror.ErrInvalidRequest
 			}
 			if err := scanNonNullValue(decoder, depth+1); err != nil {
 				return err
@@ -177,7 +178,7 @@ func scanNonNullValue(decoder *json.Decoder, depth int) error {
 		}
 		return consumeClosingDelimiter(decoder, ']')
 	default:
-		return errInvalidRequest
+		return placementerror.ErrInvalidRequest
 	}
 }
 
@@ -187,10 +188,10 @@ func scanObject(decoder *json.Decoder, depth int) error {
 		token, err := decoder.Token()
 		key, valid := token.(string)
 		if err != nil || !valid {
-			return errInvalidRequest
+			return placementerror.ErrInvalidRequest
 		}
 		if _, exists := seen[key]; exists {
-			return errInvalidRequest
+			return placementerror.ErrInvalidRequest
 		}
 		seen[key] = struct{}{}
 		if err := scanValue(decoder, depth+1); err != nil {
@@ -212,7 +213,7 @@ func scanArray(decoder *json.Decoder, depth int) error {
 func consumeClosingDelimiter(decoder *json.Decoder, expected json.Delim) error {
 	token, err := decoder.Token()
 	if err != nil || token != expected {
-		return errInvalidRequest
+		return placementerror.ErrInvalidRequest
 	}
 	return nil
 }

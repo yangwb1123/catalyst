@@ -1,0 +1,44 @@
+[
+  {
+    "title": "Enforce resource guards before physical ADR ingestion",
+    "problem": "Verified: the file checker blocks opening an unwritten FIFO because its reader checks size only after opening and never requires a regular file. Go writes_adr also fingerprints new files with unbounded io.Copy before enforcing the candidate's 256 KiB limit. Proposed: validate file handles safely and reject oversized new candidates before fingerprinting.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 4,
+    "confidence": 9,
+    "evidence": [
+      "harness/architecture_decision_record_v2/document.py:106",
+      "harness/governance_contract/codec.py:19",
+      "forge-core/cmd/forge/writes_adr_contract.go:111",
+      "forge-core/cmd/forge/writes_adr_contract.go:202",
+      "forge-core/cmd/forge/writes_adr_contract.go:263"
+    ],
+    "acceptance": [
+      "FIFO, symlink-to-FIFO, and regular-to-FIFO replacement tests produce explicit rejection without hanging.",
+      "An oversized newly added ADR is rejected before full-file fingerprinting.",
+      "Unchanged legacy ADRs retain byte-only baseline integrity checks without v2 parsing or migration.",
+      "Existing Python ADR tests, Go writes_adr tests, and portable stdin tests pass."
+    ]
+  },
+  {
+    "title": "Return contract errors consistently for malformed metadata",
+    "problem": "Verified: alternatives[].disposition set to [] or {} raises an uncaught TypeError during set membership. This also escapes derive_proposal_binding, whose adapter catches only the ADR ContractError. Proposed: validate the field's type before membership and preserve structured rejection across consumers.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/architecture_decision_record_v2/shape.py:94",
+      "harness/architecture_decision_record_v2_check.py:23",
+      "harness/authenticated_adr_approval_contract/proposal.py:57",
+      "harness/test_architecture_decision_record_v2_check.py:179",
+      "harness/governance_engineering/adr_governance_portable.py:227"
+    ],
+    "acceptance": [
+      "Targeted tests for array- and object-valued dispositions raise ContractError rather than TypeError.",
+      "The file CLI exits 1 with its declared invalid-result marker and no traceback for these inputs.",
+      "Proposal-binding consumers translate these failures into their own ContractError.",
+      "Harness and vendored validators remain byte-synchronized, the portable package checker passes, and Schema/golden pins remain unchanged."
+    ]
+  }
+]

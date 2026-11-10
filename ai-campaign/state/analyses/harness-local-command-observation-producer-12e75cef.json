@@ -1,0 +1,45 @@
+[
+  {
+    "title": "Close demonstrated Go/Python profile-validation mismatches",
+    "problem": "Digest-rebound fixtures containing '../escape' source paths or 4,097-character environment names are accepted by Go but rejected by Python. Go path validation permits leading '..', while environment scrubbing bounds values but not names. These are verified contract inconsistencies; filesystem escape was not demonstrated.",
+    "value": 8,
+    "risk_reduction": 6,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/local_command_observation_producer/profiles.py:39",
+      "harness/local_command_observation_producer/profiles.py:166",
+      "forge-core/internal/gitworktreesource/path.go:9",
+      "forge-core/internal/localcommandobservationproducer/environment.go:41",
+      "forge-core/internal/localcommandobservationproducer/decode.go:12",
+      "docs/contracts/local-gate-command-observation-producer-v1.schema.json:116"
+    ],
+    "acceptance": [
+      "With binding digests recomputed, both validators reject '..', '../escape' and '../../outside', while accepting '..cache/file'.",
+      "Both implementations accept 4,096-character ASCII environment names and reject 4,097-character names; Go rejects oversized names before spawning.",
+      "Existing golden canonical bytes and digests remain unchanged.",
+      "Python test_local_command_observation_producer_check.py and Go tests for internal/gitworktreesource and internal/localcommandobservationproducer pass."
+    ]
+  },
+  {
+    "title": "Reject cyclic and PATH-inconsistent tool manifests",
+    "problem": "Verified fixture mutations show both validators accept self-loops, two-hop cycles ending at a previously recorded symlink, and resolved executables outside the declared PATH after digest rebinding. The live resolver rejects cycles and selects executables from PATH. Proposed improvement: enforce these derivable structural relationships without implying execution or provenance authentication.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/local_command_observation_producer/profiles.py:143",
+      "harness/local_command_observation_producer/semantics.py:78",
+      "forge-core/internal/localcommandobservationproducer/validate_profiles.go:59",
+      "forge-core/internal/localcommandobservationproducer/tool.go:42",
+      "forge-core/internal/localcommandobservationproducer/tool.go:66"
+    ],
+    "acceptance": [
+      "Both validators reject digest-rebound self-loop and two-hop-cycle manifests whose final path revisits a recorded symlink.",
+      "Both reject resolved_path='/fixture/bin/node' when PATH contains only '/unrelated/bin', even with valid manifest digests.",
+      "Valid terminal symlinks and symlinked PATH-directory chains remain accepted.",
+      "Validation remains supplied-bytes-only and performs no filesystem lookup, process execution or authority promotion."
+    ]
+  }
+]

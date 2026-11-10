@@ -63,12 +63,14 @@ fn commit_pair<W: Write>(
     // Render before committing so an unexpected renderer failure also leaves
     // the last validated process-local pair untouched.
     if let Some(response) = next_session.as_ref() {
-        crate::device_client_session_view_command::write_remote_output(response, writer)
+        crate::device::device_client_session_view_command::write_remote_output(response, writer)
             .map_err(io_error)?;
     }
     if let Some(response) = next_resource.as_ref() {
-        crate::device_client_instance_resource_view_command::write_remote_output(response, writer)
-            .map_err(io_error)?;
+        crate::device::device_client_instance_resource_view_command::write_remote_output(
+            response, writer,
+        )
+        .map_err(io_error)?;
     }
     if next_session.is_some() {
         writeln!(writer, "Selected client-instance/session-view refreshed.").map_err(io_error)?;

@@ -9,6 +9,10 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementrunner "forgeos/forge-core/internal/deviceplacement/runner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,17 +20,14 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 type executionIntentGateHarness struct {
 	server          *httptest.Server
 	production      http.Handler
 	token           string
-	owner           deviceplacement.Owner
-	request         deviceplacement.RunnerExecutionIntentRequest
+	owner           placementowner.Owner
+	request         placementrunner.RunnerExecutionIntentRequest
 	intentPath      string
 	sessionSource   *fixtureClientInstanceSessionViewSource
 	resourceSource  *fixtureClientInstanceResourceViewSource
@@ -71,7 +72,7 @@ func newExecutionIntentGateHarness(t *testing.T) *executionIntentGateHarness {
 	}
 	t.Cleanup(authenticator.Close)
 
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	sessionSource := &fixtureClientInstanceSessionViewSource{}
@@ -155,14 +156,14 @@ func assertExecutionIntentGateProductionClosed(t *testing.T, harness *executionI
 
 func executionIntentGateViews(
 	t *testing.T,
-	owner deviceplacement.Owner,
+	owner placementowner.Owner,
 	mode string,
-) (deviceplacement.ClientInstanceSessionViewObservation, deviceplacement.ClientInstanceResourceViewObservation) {
+) (placementclient.ClientInstanceSessionViewObservation, placementclient.ClientInstanceResourceViewObservation) {
 	t.Helper()
 	sessionInstances := gateDispatchPlanInstances(mode, false)
 	resourceInstances := gateDispatchPlanInstances(mode, true)
-	session, err := deviceplacement.ObserveClientInstanceSessionView(
-		deviceplacement.ClientInstanceSessionViewRequest{Owner: owner, Instances: sessionInstances},
+	session, err := placementclient.ObserveClientInstanceSessionView(
+		placementclient.ClientInstanceSessionViewRequest{Owner: owner, Instances: sessionInstances},
 	)
 	if err != nil {
 		t.Fatalf("observe execution-intent Gate session view: %v", err)
@@ -208,8 +209,8 @@ func assertExecutionIntentGateRequests(
 func runForgeConsoleClientInstanceRunnerExecutionIntentGateE2E(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
-	request deviceplacement.RunnerExecutionIntentRequest,
+	owner placementowner.Owner,
+	request placementrunner.RunnerExecutionIntentRequest,
 	clientKinds []string,
 	expectPosts int,
 ) {
@@ -270,8 +271,8 @@ func executionIntentGateFlutter(t *testing.T) string {
 func writeExecutionIntentGateInput(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
-	request deviceplacement.RunnerExecutionIntentRequest,
+	owner placementowner.Owner,
+	request placementrunner.RunnerExecutionIntentRequest,
 	clientKinds []string,
 	expectPosts int,
 ) (string, string) {
@@ -279,10 +280,10 @@ func writeExecutionIntentGateInput(
 	inputJSON, err := json.Marshal(struct {
 		APIURL      string                                       `json:"api_url"`
 		AccessToken string                                       `json:"access_token"`
-		Owner       deviceplacement.Owner                        `json:"owner"`
+		Owner       placementowner.Owner                         `json:"owner"`
 		ClientKinds []string                                     `json:"client_kinds"`
 		ExpectCard  bool                                         `json:"expect_execution_intent_card"`
-		Request     deviceplacement.RunnerExecutionIntentRequest `json:"request"`
+		Request     placementrunner.RunnerExecutionIntentRequest `json:"request"`
 	}{
 		APIURL: apiURL, AccessToken: token, Owner: owner, ClientKinds: clientKinds,
 		ExpectCard: expectPosts > 0, Request: request,

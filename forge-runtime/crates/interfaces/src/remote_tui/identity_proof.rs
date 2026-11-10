@@ -18,9 +18,11 @@ pub(super) fn preview<W: Write>(argument: &str, writer: &mut W) -> Result<(), Re
     let command = crate::args::DeviceCommand::IdentityProofPreview {
         input: input.to_owned(),
     };
-    match crate::device_identity_proof_command::execute(&command) {
-        Ok(output) => crate::device_identity_proof_command::write_output(&output, false, writer)
-            .map_err(io_error)?,
+    match crate::device::device_identity_proof_command::execute(&command) {
+        Ok(output) => {
+            crate::device::device_identity_proof_command::write_output(&output, false, writer)
+                .map_err(io_error)?;
+        }
         Err(error) => {
             writeln!(writer, "Identity proof preview failed: {error}").map_err(io_error)?;
         }

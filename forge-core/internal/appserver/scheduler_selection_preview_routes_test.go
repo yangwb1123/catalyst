@@ -3,14 +3,15 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementinventorypolicy "forgeos/forge-core/internal/deviceplacement/inventorypolicy"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
+	"forgeos/forge-core/internal/runtimebridge/runmodel"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
-	runmodel "forgeos/forge-core/internal/runtimebridge/runmodel"
 )
 
 func TestSchedulerSelectionPreviewDefaultsClosedWithoutDependencies(t *testing.T) {
@@ -35,7 +36,7 @@ func TestSchedulerSelectionPreviewDefaultsClosedWithoutDependencies(t *testing.T
 
 func TestSchedulerSelectionPreviewUsesVerifiedOwnerAndReturnsNoAuthority(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	source := &fixtureDeviceInventoryReadV2Source{value: fixtureDeviceInventoryReadV2Value(owner)}
 	backend := schedulerSelectionPreviewTestBackend()
 	clockCalls := 0
@@ -54,20 +55,20 @@ func TestSchedulerSelectionPreviewUsesVerifiedOwnerAndReturnsNoAuthority(t *test
 	if response.Code != http.StatusOK {
 		t.Fatalf("scheduler preview status=%d body=%q", response.Code, response.Body.String())
 	}
-	var observation deviceplacement.SchedulerSelectionPreviewObservation
+	var observation placementinventorypolicy.SchedulerSelectionPreviewObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatalf("decode scheduler preview: %v body=%q", err, response.Body.String())
 	}
 	if err := observation.Validate(); err != nil {
 		t.Fatalf("validate scheduler preview: %v", err)
 	}
-	if clockCalls != 1 || source.calls != 1 || source.owner != (model.Owner{
+	if clockCalls != 1 || source.calls != 1 || source.owner != (sessionOwner{
 		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 	}) {
 		t.Fatalf("dependency calls=%d source=%#v", clockCalls, source)
 	}
 	if observation.SelectionAvailable || observation.SelectedDeviceID != nil || observation.SelectedInstanceID != nil ||
-		observation.SelectionReason != "no_eligible_candidate" || observation.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
+		observation.SelectionReason != "no_eligible_candidate" || observation.Authority != (placementinventorypolicy.SchedulerSelectionPreviewAuthority{}) {
 		t.Fatalf("scheduler preview observation=%#v", observation)
 	}
 	backend.runPage.Runs = []runmodel.OwnedRunSummary{}
@@ -84,17 +85,17 @@ func TestSchedulerSelectionPreviewUsesVerifiedOwnerAndReturnsNoAuthority(t *test
 
 func TestSchedulerSelectionPreviewUsesPolicyCompleteSourceWhenProvided(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	value := fixtureDeviceInventoryReadV2Value(owner)
 	value.Devices[0].Device.ReservationState = "none"
 	value.Devices[0].Device.SnapshotObservedAtMS = 250_000
 	value.Devices[0].Device.LeaseExpiresAtMS = 600_000
 	source := &fixtureDeviceInventoryReadV2Source{value: value}
-	policySource := &fixtureSchedulerSelectionPolicySource{value: deviceplacement.PlacementPolicyRegistry{
-		SchemaVersion:  deviceplacement.PlacementPolicyRegistrySchemaVersion,
-		EvaluationMode: deviceplacement.PlacementPolicyRegistryEvaluationMode,
+	policySource := &fixtureSchedulerSelectionPolicySource{value: placementpolicy.PlacementPolicyRegistry{
+		SchemaVersion:  placementpolicy.PlacementPolicyRegistrySchemaVersion,
+		EvaluationMode: placementpolicy.PlacementPolicyRegistryEvaluationMode,
 		Owner:          owner,
-		Policies: []deviceplacement.PlacementPolicy{{
+		Policies: []placementpolicy.PlacementPolicy{{
 			DeviceID: "device-a", InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1,
 			DataResidencyZones: []string{"us-west"}, TrustZone: "untrusted", SandboxLevels: []string{"process"},
 			ConcurrencyLimit: 1, ActiveConcurrency: 0,
@@ -110,7 +111,7 @@ func TestSchedulerSelectionPreviewUsesPolicyCompleteSourceWhenProvided(t *testin
 	if response.Code != http.StatusOK {
 		t.Fatalf("policy-complete scheduler preview status=%d body=%q", response.Code, response.Body.String())
 	}
-	var observation deviceplacement.SchedulerSelectionPreviewObservation
+	var observation placementinventorypolicy.SchedulerSelectionPreviewObservation
 	if err := json.Unmarshal(response.Body.Bytes(), &observation); err != nil {
 		t.Fatalf("decode policy-complete scheduler preview: %v body=%q", err, response.Body.String())
 	}
@@ -120,10 +121,10 @@ func TestSchedulerSelectionPreviewUsesPolicyCompleteSourceWhenProvided(t *testin
 	if !observation.SelectionAvailable || observation.SelectionReason != "first_sorted_eligible_candidate" ||
 		observation.SelectedDeviceID == nil || *observation.SelectedDeviceID != "device-a" ||
 		observation.SelectedInstanceID == nil || *observation.SelectedInstanceID != "runner-a" ||
-		observation.Authority != (deviceplacement.SchedulerSelectionPreviewAuthority{}) {
+		observation.Authority != (placementinventorypolicy.SchedulerSelectionPreviewAuthority{}) {
 		t.Fatalf("policy-complete scheduler preview observation=%#v", observation)
 	}
-	if source.calls != 1 || policySource.calls != 1 || policySource.owner != (model.Owner{
+	if source.calls != 1 || policySource.calls != 1 || policySource.owner != (sessionOwner{
 		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 	}) {
 		t.Fatalf("policy-complete dependency calls source=%d policy=%#v", source.calls, policySource)
@@ -132,7 +133,7 @@ func TestSchedulerSelectionPreviewUsesPolicyCompleteSourceWhenProvided(t *testin
 
 func TestSchedulerSelectionPreviewStrictBoundaryAndOwnerIsolation(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	source := &fixtureDeviceInventoryReadV2Source{value: fixtureDeviceInventoryReadV2Value(owner)}
 	handler := authenticator.Handler(newSchedulerSelectionPreviewRoutes(&schedulerSelectionPreviewConfig{
 		Enabled: true, Source: source, Now: func(context.Context) (int64, error) { return 300_000, nil },
@@ -197,15 +198,15 @@ func schedulerSelectionPreviewTestBody(t *testing.T) []byte {
 }
 
 type fixtureSchedulerSelectionPolicySource struct {
-	value deviceplacement.PlacementPolicyRegistry
-	owner model.Owner
+	value placementpolicy.PlacementPolicyRegistry
+	owner sessionOwner
 	calls int
 }
 
-func (source *fixtureSchedulerSelectionPolicySource) ReadOwnedDevicePlacementPolicy(
+func (source *fixtureSchedulerSelectionPolicySource) readOwnedDevicePlacementPolicy(
 	_ context.Context,
-	owner model.Owner,
-) (deviceplacement.PlacementPolicyRegistry, error) {
+	owner sessionOwner,
+) (placementpolicy.PlacementPolicyRegistry, error) {
 	source.calls++
 	source.owner = owner
 	return source.value, nil

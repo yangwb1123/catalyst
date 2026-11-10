@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	placementpolicy "forgeos/forge-core/internal/deviceplacement/policy"
 	"forgeos/forge-core/internal/executionleaseregistry"
 	"os"
 	"os/exec"
@@ -30,7 +31,7 @@ func schedulerLeaseFreshLifecycleState(
 	deviceID, instanceID string,
 	sequence uint64,
 	now int64,
-) deviceinventory.PersistedEnrollmentHeartbeatLifecycleState {
+) inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState {
 	t.Helper()
 	state := lifecycleRegistrySourceState(t, owner, deviceID, instanceID, sequence)
 	observed := uint64(now - 1_000)
@@ -43,9 +44,9 @@ func schedulerLeaseFreshLifecycleState(
 }
 
 func schedulerLeasePolicy(
-	state deviceinventory.PersistedEnrollmentHeartbeatLifecycleState,
-) deviceplacement.PlacementPolicy {
-	return deviceplacement.PlacementPolicy{
+	state inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState,
+) placementpolicy.PlacementPolicy {
+	return placementpolicy.PlacementPolicy{
 		DeviceID: state.Device.DeviceID, InstanceID: state.Heartbeat.Instance.InstanceID,
 		Revision: state.Revision, Generation: state.Heartbeat.Instance.Generation,
 		HeartbeatSequence:  state.Heartbeat.Instance.HeartbeatSequence,
@@ -65,7 +66,7 @@ func assertSchedulerLeaseE2EReceipt(
 	t.Helper()
 	if value.SchemaVersion != executionleaseregistry.RegistrySchemaVersion ||
 		value.EvaluationMode != executionleaseregistry.RegistryEvaluationMode ||
-		value.Owner != (deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
+		value.Owner != (placementowner.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
 		value.ConversationID != request.ConversationID || value.RunID != request.RunID ||
 		value.AttemptID != request.AttemptID || value.DeviceID != deviceID || value.InstanceID != instanceID ||
 		value.Grant.AttemptID != request.AttemptID || value.Grant.TargetID != instanceID ||
@@ -90,7 +91,7 @@ func assertSchedulerLeaseReleaseE2EReceipt(
 	t.Helper()
 	if value.SchemaVersion != executionleaseregistry.RegistrySchemaVersion ||
 		value.EvaluationMode != executionleaseregistry.RegistryReleaseEvaluationMode ||
-		value.Owner != (deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
+		value.Owner != (placementowner.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}) ||
 		value.ConversationID != request.ConversationID || value.RunID != request.RunID ||
 		value.AttemptID != request.AttemptID || value.DeviceID != expectedDeviceID ||
 		value.InstanceID != expectedInstanceID || value.Epoch != request.Epoch ||
@@ -316,7 +317,7 @@ func runForgeConsoleSchedulerSelectionLeaseE2EWithToken(
 	input := struct {
 		APIURL                 string                         `json:"api_url"`
 		AccessToken            string                         `json:"access_token"`
-		Owner                  deviceplacement.Owner          `json:"owner"`
+		Owner                  placementowner.Owner           `json:"owner"`
 		ClientKinds            []string                       `json:"client_kinds"`
 		IdempotencyKey         string                         `json:"idempotency_key"`
 		Request                schedulerSelectionLeaseRequest `json:"request"`
@@ -327,7 +328,7 @@ func runForgeConsoleSchedulerSelectionLeaseE2EWithToken(
 		ExpectedInstanceID     string                         `json:"expected_instance_id"`
 	}{
 		APIURL: apiURL, AccessToken: token,
-		Owner:       deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		Owner:       placementowner.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		ClientKinds: []string{"web", "app", "mobile"}, IdempotencyKey: idempotencyKey, Request: request,
 		ExpectedConversationID: request.ConversationID, ExpectedRunID: request.RunID,
 		ExpectedAttemptID: request.AttemptID, ExpectedDeviceID: expectedDeviceID, ExpectedInstanceID: expectedInstanceID,
@@ -357,7 +358,7 @@ func runForgeConsoleSchedulerSelectionLeaseGateE2EWithToken(
 	input := struct {
 		APIURL         string                         `json:"api_url"`
 		AccessToken    string                         `json:"access_token"`
-		Owner          deviceplacement.Owner          `json:"owner"`
+		Owner          placementowner.Owner           `json:"owner"`
 		ClientKinds    []string                       `json:"client_kinds"`
 		IdempotencyKey string                         `json:"idempotency_key"`
 		Request        schedulerSelectionLeaseRequest `json:"request"`
@@ -365,7 +366,7 @@ func runForgeConsoleSchedulerSelectionLeaseGateE2EWithToken(
 		ExpectedRunner string                         `json:"expected_instance_id"`
 	}{
 		APIURL: apiURL, AccessToken: token,
-		Owner:       deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
+		Owner:       placementowner.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID},
 		ClientKinds: []string{"web", "app", "mobile"}, IdempotencyKey: idempotencyKey,
 		Request: request, ExpectedDevice: expectedDeviceID, ExpectedRunner: expectedInstanceID,
 	}

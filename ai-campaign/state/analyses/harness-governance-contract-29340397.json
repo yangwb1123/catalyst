@@ -1,0 +1,44 @@
+[
+  {
+    "title": "Reject special files before shared bounded reads",
+    "problem": "read_bounded_file opens paths before inspecting their size and never checks file type. Verified locally: supplying a FIFO without a writer blocks the checker beyond one second. The shared reader also serves golden fixtures and governance checks, so its byte limit does not prevent blocking on special files.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/governance_contract/codec.py:19",
+      "harness/governance_contract_check.py:38",
+      "harness/governance_contract/fixture.py:68",
+      "harness/governance_engineering_check.py:274"
+    ],
+    "acceptance": [
+      "On POSIX, FIFO inputs with absent or idle writers produce controlled nonzero exits within one second.",
+      "Validate the opened descriptor as a regular file before reading, without a blocking FIFO open.",
+      "Existing oversized-file, growth-after-stat, memory-failure and golden-fixture checks continue to pass.",
+      "Affected portable-package integrity checks pass after synchronizing vendored sources."
+    ]
+  },
+  {
+    "title": "Provide one guarded standalone-record validation API",
+    "problem": "Three evidence adapters call semantics.validate_record directly, bypassing the record-set API's canonical-value precheck. Verified for in-memory inputs: mixed integer/string unknown metadata keys raise TypeError in all three adapters, while validate_record_set returns a controlled issue. Proposed: centralize bounded standalone validation and migrate these callers; this is not a verified CLI-byte bypass.",
+    "value": 7,
+    "risk_reduction": 4,
+    "effort": 4,
+    "confidence": 10,
+    "evidence": [
+      "harness/governance_contract/shape.py:10",
+      "harness/governance_contract/semantics.py:169",
+      "harness/governance_contract/record_set.py:150",
+      "harness/artifact_evidence_adapter/adapter.py:238",
+      "harness/command_observation_evidence_adapter/adapter.py:352",
+      "harness/evolve_repo_locator_evidence_adapter/adapter.py:321"
+    ],
+    "acceptance": [
+      "Each adapter returns validation issues, without exceptions, for metadata containing both integer and string unknown keys.",
+      "Standalone validation enforces canonical-value and record-size limits and handles memory exhaustion consistently.",
+      "Standalone validation does not introduce closed-world predecessor requirements; reference closure remains a record-set responsibility.",
+      "Governance and all three adapter suites pass with unchanged accepted golden bytes and digests."
+    ]
+  }
+]

@@ -2,19 +2,18 @@ package appserver
 
 import (
 	"encoding/json"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
+	"forgeos/forge-core/internal/executionlease"
+	"forgeos/forge-core/internal/executionreconcile"
 	"net/http"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionlease"
-	"forgeos/forge-core/internal/executionreconcile"
 )
 
 func TestExecutionReconciliationPreviewCandidateBindsOwnerAndPath(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	routes := authenticator.Handler(newAuthenticatedSessionRoutesWithObservationCandidates(nil, nil))
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	input := executionReconciliationInput(t, owner, "conversation-1", "run-1")
 	body, err := json.Marshal(input)
 	if err != nil {
@@ -73,7 +72,7 @@ func assertExecutionReconciliationBindingRejections(t *testing.T, routes http.Ha
 func TestExecutionReconciliationPreviewCandidateRejectsUnsafeInputAndProductionStaysClosed(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
 	candidate := authenticator.Handler(newAuthenticatedSessionRoutesWithObservationCandidates(nil, nil))
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	input := executionReconciliationInput(t, owner, "conversation-1", "run-1")
 	body, err := json.Marshal(input)
 	if err != nil {
@@ -108,7 +107,7 @@ func TestExecutionReconciliationPreviewCandidateRejectsUnsafeInputAndProductionS
 	}
 }
 
-func executionReconciliationInput(t *testing.T, owner deviceplacement.Owner, conversationID, runID string) executionreconcile.Input {
+func executionReconciliationInput(t *testing.T, owner placementowner.Owner, conversationID, runID string) executionreconcile.Input {
 	t.Helper()
 	lease, err := executionlease.Issue("attempt-1", "runner-1", 1, "fence-1", 100, 10_000)
 	if err != nil {

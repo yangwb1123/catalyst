@@ -7,17 +7,15 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"forgeos/forge-core/internal/deviceheartbeat"
+	"forgeos/forge-core/internal/deviceidentity"
 	"forgeos/forge-core/internal/deviceidentityproof"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
+	"forgeos/forge-core/internal/statefs"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceheartbeat"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
-	model "forgeos/forge-core/internal/runtimebridge/model"
-	"forgeos/forge-core/internal/statefs"
 )
 
 func TestLifecycleSignedHeartbeatCandidateVerifiesProofAndBindsHeartbeat(t *testing.T) {
@@ -57,7 +55,7 @@ func TestLifecycleSignedHeartbeatCandidateVerifiesProofAndBindsHeartbeat(t *test
 	}
 	if response.Revision != 2 || response.Heartbeat.Instance.HeartbeatSequence != 2 ||
 		!response.ProofVerified || !response.PreviewOnly || !response.CandidatePublished ||
-		response.Authority != (deviceinventory.LifecycleAuthority{}) {
+		response.Authority != (inventorylifecycle.LifecycleAuthority{}) {
 		t.Fatalf("unexpected signed heartbeat response=%#v", response)
 	}
 	registry := requestConversationAPI(t, handler, identity, http.MethodGet,
@@ -189,7 +187,7 @@ func assertSignedHeartbeatCandidateReplaysRejected(
 
 func assertSignedHeartbeatCandidateChallengeConsumed(t *testing.T, registryPath string, owner deviceidentity.Owner) {
 	t.Helper()
-	stored, err := newPersistedLifecycleRegistryCandidateStore(registryPath).ReadSnapshot(context.Background(), model.Owner{
+	stored, err := newPersistedLifecycleRegistryCandidateStore(registryPath).ReadSnapshot(context.Background(), sessionOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	})
 	if err != nil {

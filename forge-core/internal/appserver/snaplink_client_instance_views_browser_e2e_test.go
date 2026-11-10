@@ -7,6 +7,8 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,8 +16,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceViewsBrowserE2EWhenConfigured(t *testing.T) {
@@ -25,7 +25,7 @@ func TestSnaplinkAuthenticatedClientInstanceViewsBrowserE2EWhenConfigured(t *tes
 
 	issuer, token, authenticator := newSnaplinkObservationE2EAuthenticator(t)
 
-	owner := deviceplacement.Owner{
+	owner := placementowner.Owner{
 		Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant,
 	}
 	sessionView := fixtureClientInstanceSessionView(owner)
@@ -65,8 +65,8 @@ func TestSnaplinkAuthenticatedClientInstanceViewsBrowserE2EWhenConfigured(t *tes
 }
 
 func clientInstanceViewsBrowserRoutes(
-	sessionView deviceplacement.ClientInstanceSessionViewObservation,
-	resourceView deviceplacement.ClientInstanceResourceViewObservation,
+	sessionView placementclient.ClientInstanceSessionViewObservation,
+	resourceView placementclient.ClientInstanceResourceViewObservation,
 ) http.Handler {
 	testRoutes := http.NewServeMux()
 	testRoutes.Handle(clientInstanceSessionViewCandidatePath,
@@ -135,18 +135,18 @@ func clientInstanceViewsBrowserRunner(t *testing.T) (string, string) {
 func runForgeConsoleBrowserClientInstanceViewsE2EWithToken(
 	t *testing.T,
 	apiURL, token string,
-	owner deviceplacement.Owner,
-	sessionView deviceplacement.ClientInstanceSessionViewObservation,
-	resourceView deviceplacement.ClientInstanceResourceViewObservation,
+	owner placementowner.Owner,
+	sessionView placementclient.ClientInstanceSessionViewObservation,
+	resourceView placementclient.ClientInstanceResourceViewObservation,
 ) {
 	t.Helper()
 	pythonExecutable, runnerPath := clientInstanceViewsBrowserRunner(t)
 	input := struct {
 		PageURL      string                                                `json:"page_url"`
 		AccessToken  string                                                `json:"access_token"`
-		Owner        deviceplacement.Owner                                 `json:"owner"`
-		SessionView  deviceplacement.ClientInstanceSessionViewObservation  `json:"session_view"`
-		ResourceView deviceplacement.ClientInstanceResourceViewObservation `json:"resource_view"`
+		Owner        placementowner.Owner                                  `json:"owner"`
+		SessionView  placementclient.ClientInstanceSessionViewObservation  `json:"session_view"`
+		ResourceView placementclient.ClientInstanceResourceViewObservation `json:"resource_view"`
 	}{
 		PageURL: apiURL + "/forge/", AccessToken: token, Owner: owner,
 		SessionView: sessionView, ResourceView: resourceView,

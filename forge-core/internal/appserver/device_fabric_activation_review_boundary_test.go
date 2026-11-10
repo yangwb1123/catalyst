@@ -1,13 +1,12 @@
 package appserver
 
 import (
+	"forgeos/forge-core/internal/devicefabricgate"
+	"forgeos/forge-core/internal/deviceidentity"
+	inventorylifecycle "forgeos/forge-core/internal/deviceinventory/lifecycle"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/devicefabricgate"
-	"forgeos/forge-core/internal/deviceidentity"
-	"forgeos/forge-core/internal/deviceinventory"
 )
 
 // TestAcceptedDeviceFabricAssemblyRechecksReviewEvidence exercises the route
@@ -17,7 +16,7 @@ import (
 // is mounted and no lifecycle state is mutated.
 func TestAcceptedDeviceFabricAssemblyRechecksReviewEvidence(t *testing.T) {
 	owner := deviceidentity.Owner{Issuer: "https://issuer.example", Subject: "account-42", TenantID: "tenant-slate"}
-	registryPath := writeLifecycleRegistrySourceFile(t, owner, []deviceinventory.PersistedEnrollmentHeartbeatLifecycleState{
+	registryPath := writeLifecycleRegistrySourceFile(t, owner, []inventorylifecycle.PersistedEnrollmentHeartbeatLifecycleState{
 		lifecycleRegistrySourceState(t, owner, "device-a", "runner-a", 1),
 	})
 	for _, test := range activationReviewEvidenceCases() {

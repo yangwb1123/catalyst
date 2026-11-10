@@ -18,15 +18,23 @@ const STRUCTURAL_CONTRACT_SHA256: [u8; 32] = [
 static EXPECTED: OnceLock<Result<ExpectedSchema, String>> = OnceLock::new();
 
 pub(super) fn validate(connection: &Connection) -> Result<(), HubStoreError> {
-    let expected = match EXPECTED.get_or_init(load) {
-        Ok(expected) => expected,
-        Err(message) => return Err(unavailable(message)),
-    };
+    let expected = expected_schema()?;
     validate_catalog(connection, 25, &expected.catalog)?;
     for table in &expected.tables {
         validate_table(connection, 25, table)?;
     }
     Ok(())
+}
+
+pub(super) fn prepare_expected_schema() -> Result<(), HubStoreError> {
+    expected_schema().map(|_| ())
+}
+
+fn expected_schema() -> Result<&'static ExpectedSchema, HubStoreError> {
+    match EXPECTED.get_or_init(load) {
+        Ok(expected) => Ok(expected),
+        Err(message) => Err(unavailable(message)),
+    }
 }
 
 fn load() -> Result<ExpectedSchema, String> {

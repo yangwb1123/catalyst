@@ -11,7 +11,6 @@ import (
 
 	"forgeos/forge-core/internal/deviceapproval"
 	"forgeos/forge-core/internal/deviceidentity"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 	"forgeos/forge-core/internal/statefs"
 )
 
@@ -218,6 +217,6 @@ func lifecycleApprovalCandidateBody(t *testing.T, action string, revision uint64
 	return string(body)
 }
 
-func modelOwnerForApprovalTest(identity *conversationTestIdentity) model.Owner {
-	return model.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+func modelOwnerForApprovalTest(identity *conversationTestIdentity) sessionOwner {
+	return sessionOwner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 }

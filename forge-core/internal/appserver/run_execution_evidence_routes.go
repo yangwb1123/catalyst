@@ -3,14 +3,13 @@ package appserver
 import (
 	"bytes"
 	"encoding/json"
+	"forgeos/forge-core/internal/auditprojection"
+	"forgeos/forge-core/internal/authn"
+	placementevidence "forgeos/forge-core/internal/deviceplacement/evidence"
+	placementreceipts "forgeos/forge-core/internal/deviceplacement/receipts"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"forgeos/forge-core/internal/auditprojection"
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // runExecutionEvidencePreview is a read-only binding of two already projected
@@ -28,8 +27,8 @@ func newRunExecutionEvidencePreviewRoutes() http.Handler {
 }
 
 type runExecutionEvidencePreviewRequest struct {
-	RunObserved            auditprojection.RunObserved                     `json:"run_observed"`
-	SessionReceiptObserved deviceplacement.SessionRunnerReceiptObservation `json:"session_receipt_observed"`
+	RunObserved            auditprojection.RunObserved                       `json:"run_observed"`
+	SessionReceiptObserved placementreceipts.SessionRunnerReceiptObservation `json:"session_receipt_observed"`
 }
 
 func serveRunExecutionEvidencePreview(w http.ResponseWriter, r *http.Request) {
@@ -58,12 +57,12 @@ func serveRunExecutionEvidencePreview(w http.ResponseWriter, r *http.Request) {
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_binding", "Run execution evidence observations must match the path")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
 	}
-	declaredOwner := model.Owner{
+	declaredOwner := sessionOwner{
 		Issuer:   request.SessionReceiptObserved.Owner.Issuer,
 		Subject:  request.SessionReceiptObserved.Owner.Subject,
 		TenantID: request.SessionReceiptObserved.Owner.TenantID,
@@ -80,7 +79,7 @@ func writeRunExecutionEvidencePreview(
 	r *http.Request,
 	request runExecutionEvidencePreviewRequest,
 ) {
-	evidence, err := deviceplacement.ObserveRunExecutionEvidence(deviceplacement.RunExecutionEvidenceInput{
+	evidence, err := placementevidence.ObserveRunExecutionEvidence(placementevidence.RunExecutionEvidenceInput{
 		Run:     request.RunObserved,
 		Receipt: request.SessionReceiptObserved,
 	})

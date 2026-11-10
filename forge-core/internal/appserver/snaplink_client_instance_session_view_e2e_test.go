@@ -8,6 +8,9 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"forgeos/forge-core/internal/authn"
+	placementclient "forgeos/forge-core/internal/deviceplacement/client"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,9 +19,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
 )
 
 func TestSnaplinkAuthenticatedClientInstanceSessionViewE2EWhenConfigured(t *testing.T) {
@@ -28,7 +28,7 @@ func TestSnaplinkAuthenticatedClientInstanceSessionViewE2EWhenConfigured(t *test
 
 	issuer, token, authenticator := newSnaplinkObservationE2EAuthenticator(t)
 
-	owner := deviceplacement.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
+	owner := placementowner.Owner{Issuer: issuer, Subject: snaplinkForgeTestUser, TenantID: snaplinkForgeTestTenant}
 	server := newClientInstanceSessionViewE2EServer(t, authenticator.Handler, owner)
 
 	body := readClientInstanceSessionViewE2E(t, server, token)
@@ -78,17 +78,17 @@ func newSnaplinkObservationE2EAuthenticator(t *testing.T) (string, string, *auth
 }
 
 func newClientInstanceSessionViewE2EServer(
-	t *testing.T, authenticate func(http.Handler) http.Handler, owner deviceplacement.Owner,
+	t *testing.T, authenticate func(http.Handler) http.Handler, owner placementowner.Owner,
 ) *httptest.Server {
 	t.Helper()
-	instances := []deviceplacement.ClientInstanceSessionViewInstance{
-		{InstanceID: "client-mobile", ClientKind: deviceplacement.ClientKindMobile, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "offline"},
-		{InstanceID: "client-app", ClientKind: deviceplacement.ClientKindApp, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
-		{InstanceID: "client-web", ClientKind: deviceplacement.ClientKindWeb, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-tui", ClientKind: deviceplacement.ClientKindTUI, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
-		{InstanceID: "client-cli", ClientKind: deviceplacement.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+	instances := []placementclient.ClientInstanceSessionViewInstance{
+		{InstanceID: "client-mobile", ClientKind: placementclient.ClientKindMobile, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "offline"},
+		{InstanceID: "client-app", ClientKind: placementclient.ClientKindApp, SessionIDs: []string{"conversation-a"}, ObservedAtMS: 200_500, Status: "idle"},
+		{InstanceID: "client-web", ClientKind: placementclient.ClientKindWeb, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-tui", ClientKind: placementclient.ClientKindTUI, SessionIDs: []string{"conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
+		{InstanceID: "client-cli", ClientKind: placementclient.ClientKindCLI, SessionIDs: []string{"conversation-a", "conversation-b"}, ObservedAtMS: 200_500, Status: "active"},
 	}
-	view, err := deviceplacement.ObserveClientInstanceSessionView(deviceplacement.ClientInstanceSessionViewRequest{
+	view, err := placementclient.ObserveClientInstanceSessionView(placementclient.ClientInstanceSessionViewRequest{
 		Owner: owner, Instances: instances,
 	})
 	if err != nil {
@@ -121,7 +121,7 @@ func readClientInstanceSessionViewE2E(t *testing.T, server *httptest.Server, tok
 		t.Fatalf("session view candidate status=%d body=%q", response.StatusCode, readConversationClientBody(t, response))
 	}
 	body := readConversationClientBody(t, response)
-	var expected deviceplacement.ClientInstanceSessionViewObservation
+	var expected placementclient.ClientInstanceSessionViewObservation
 	if err := json.Unmarshal([]byte(body), &expected); err != nil {
 		t.Fatalf("decode session view candidate: %v body=%q", err, body)
 	}
@@ -130,7 +130,7 @@ func readClientInstanceSessionViewE2E(t *testing.T, server *httptest.Server, tok
 	}
 	if expected.Owner.Subject != snaplinkForgeTestUser || len(expected.Instances) != 5 ||
 		expected.Instances[0].InstanceID != "client-app" || expected.Instances[4].InstanceID != "client-web" ||
-		expected.Authority != (deviceplacement.ClientInstanceSessionViewAuthority{}) {
+		expected.Authority != (placementclient.ClientInstanceSessionViewAuthority{}) {
 		t.Fatalf("session view candidate=%#v", expected)
 	}
 	return body
@@ -143,7 +143,7 @@ func runForgeRuntimeClientInstanceSessionViewCLI(t *testing.T, executable, input
 	if err != nil {
 		t.Fatalf("client-instance/session-view Rust CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var decoded deviceplacement.ClientInstanceSessionViewObservation
+	var decoded placementclient.ClientInstanceSessionViewObservation
 	if err := json.Unmarshal([]byte(output), &decoded); err != nil {
 		t.Fatalf("decode Rust CLI session view: %v stdout=%q", err, output)
 	}
@@ -160,7 +160,7 @@ func runForgeRuntimeClientInstanceSessionViewRemoteCLI(t *testing.T, executable,
 	if err != nil {
 		t.Fatalf("authenticated client-instance/session-view Rust CLI failed: stderr=%q stdout=%q err=%v", stderr, output, err)
 	}
-	var decoded deviceplacement.ClientInstanceSessionViewObservation
+	var decoded placementclient.ClientInstanceSessionViewObservation
 	if err := json.Unmarshal([]byte(output), &decoded); err != nil {
 		t.Fatalf("decode authenticated Rust CLI session view: %v stdout=%q", err, output)
 	}

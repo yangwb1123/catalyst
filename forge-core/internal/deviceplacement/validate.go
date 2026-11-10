@@ -1,25 +1,24 @@
 package deviceplacement
 
 import (
+	placementerror "forgeos/forge-core/internal/deviceplacement/validationerror"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 )
 
 func validateRequest(value Request) error {
 	if value.SchemaVersion != RequestSchemaVersion || value.EvaluatedAtMS <= 0 ||
 		value.EvaluatedAtMS > MaxSafeIntegerMS ||
-		!validOwner(value.Owner) || value.MaxSnapshotAgeMS <= 0 || value.MaxSnapshotAgeMS > MaxSnapshotAgeMS ||
+		!(value.Owner).Valid() || value.MaxSnapshotAgeMS <= 0 || value.MaxSnapshotAgeMS > MaxSnapshotAgeMS ||
 		len(value.Devices) > MaxDevices || validateRequirements(value.Requirements) != nil {
-		return errInvalidRequest
+		return placementerror.ErrInvalidRequest
 	}
 	seen := make(map[string]struct{}, len(value.Devices))
 	for _, device := range value.Devices {
 		if !validDeviceDeclaration(device) {
-			return errInvalidRequest
+			return placementerror.ErrInvalidRequest
 		}
 		if _, exists := seen[device.DeviceID]; exists {
-			return errInvalidRequest
+			return placementerror.ErrInvalidRequest
 		}
 		seen[device.DeviceID] = struct{}{}
 	}
@@ -35,7 +34,7 @@ func validateRequirements(value Requirements) error {
 		value.ConcurrencySlots == 0 || len(value.DataResidencyZones) == 0 ||
 		!validUniqueTokens(value.DataResidencyZones, MaxArrayItems, validZone) ||
 		!validGPURequirement(value.GPU) {
-		return errInvalidRequest
+		return placementerror.ErrInvalidRequest
 	}
 	return nil
 }
@@ -48,7 +47,7 @@ func validGPURequirement(value GPURequirement) bool {
 }
 
 func validDeviceDeclaration(value Device) bool {
-	return validDeviceID(value.DeviceID) && validOwner(value.Owner) && validApproval(value.ApprovalState) &&
+	return validDeviceID(value.DeviceID) && (value.Owner).Valid() && validApproval(value.ApprovalState) &&
 		validCordonState(value.CordonState) && validLiveness(value.Liveness) && value.SnapshotObservedAtMS >= 0 &&
 		value.SnapshotObservedAtMS <= MaxSafeIntegerMS && value.LeaseExpiresAtMS >= 0 &&
 		value.LeaseExpiresAtMS <= MaxSafeIntegerMS && validToken(value.OS) && validToken(value.Architecture) &&
@@ -63,15 +62,6 @@ func validGPUDeclaration(value GPUDeclaration) bool {
 		return value.MemoryBytes <= uint64(MaxSafeIntegerMS) && (value.Runtime == "" || validToken(value.Runtime))
 	}
 	return value.MemoryBytes == 0 && value.Runtime == ""
-}
-
-func validOwner(value Owner) bool {
-	return validOwnerPart(value.Issuer) && validOwnerPart(value.Subject) && validOwnerPart(value.TenantID)
-}
-
-func validOwnerPart(value string) bool {
-	return utf8.ValidString(value) && value != "" && len(value) <= MaxOwnerPartBytes &&
-		strings.TrimSpace(value) == value && !strings.ContainsFunc(value, unicode.IsControl)
 }
 
 func validDeviceID(value string) bool {

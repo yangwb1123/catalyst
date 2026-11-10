@@ -1,14 +1,12 @@
 package appserver
 
 import (
+	"forgeos/forge-core/internal/authn"
+	placementlocalrunner "forgeos/forge-core/internal/deviceplacement/localrunner"
+	"forgeos/forge-core/internal/executionprofile"
 	"net/http"
 	"net/url"
 	"strings"
-
-	"forgeos/forge-core/internal/authn"
-	"forgeos/forge-core/internal/deviceplacement"
-	"forgeos/forge-core/internal/executionprofile"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 // localRunnerPreviewScope is intentionally a read scope. The candidate only
@@ -21,7 +19,7 @@ const localRunnerPreviewScope = "forge:conversations:read"
 // still proposed.
 type localRunnerPreviewCandidateConfig struct {
 	Enabled bool
-	Adapter deviceplacement.LocalRunnerPreviewAdapter
+	Adapter placementlocalrunner.LocalRunnerPreviewAdapter
 }
 
 func newLocalRunnerPreviewCandidateRoutes(config *localRunnerPreviewCandidateConfig) http.Handler {
@@ -29,7 +27,7 @@ func newLocalRunnerPreviewCandidateRoutes(config *localRunnerPreviewCandidateCon
 		return http.HandlerFunc(serveDisabledLocalRunnerPreviewCandidate)
 	}
 	return authn.RequireScopes(
-		http.HandlerFunc(localRunnerPreviewCandidateHandler{adapter: config.Adapter}.ServeHTTP),
+		http.HandlerFunc(localRunnerPreviewCandidateHandler{adapter: config.Adapter}.serveHTTP),
 		localRunnerPreviewScope,
 	)
 }
@@ -39,10 +37,10 @@ func serveDisabledLocalRunnerPreviewCandidate(w http.ResponseWriter, r *http.Req
 }
 
 type localRunnerPreviewCandidateHandler struct {
-	adapter deviceplacement.LocalRunnerPreviewAdapter
+	adapter placementlocalrunner.LocalRunnerPreviewAdapter
 }
 
-func (handler localRunnerPreviewCandidateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler localRunnerPreviewCandidateHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	conversationID, intentID, ok := localRunnerPreviewPathIDs(r.URL.EscapedPath())
 	if !ok {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
@@ -57,7 +55,7 @@ func (handler localRunnerPreviewCandidateHandler) ServeHTTP(w http.ResponseWrite
 		writeConversationError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	var request deviceplacement.LocalRunnerPreviewRequest
+	var request placementlocalrunner.LocalRunnerPreviewRequest
 	body, err := readStrictConversationJSON(w, r, &request)
 	if err != nil {
 		writeConversationRequestError(w, r, err)
@@ -67,7 +65,7 @@ func (handler localRunnerPreviewCandidateHandler) ServeHTTP(w http.ResponseWrite
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_request", "local Runner preview request is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -94,10 +92,10 @@ func (handler localRunnerPreviewCandidateHandler) ServeHTTP(w http.ResponseWrite
 }
 
 func validLocalRunnerPreviewObservation(
-	value deviceplacement.LocalRunnerPreviewObservation,
-	owner model.Owner,
+	value placementlocalrunner.LocalRunnerPreviewObservation,
+	owner sessionOwner,
 	conversationID string,
-	request deviceplacement.LocalRunnerPreviewRequest,
+	request placementlocalrunner.LocalRunnerPreviewRequest,
 ) bool {
 	intent := request.Intent
 	receipt := value.SessionReceipt.ReceiptObservation

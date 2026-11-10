@@ -34,7 +34,7 @@ candidate counts, readiness, null selection, and all-false authority instead
 of validating the two fixtures independently.
 
 Forge Core's implementation and focused tests are
-`forge-core/internal/deviceplacement/run_attempt_lease_dispatch_preflight.go`
+`forge-core/internal/deviceplacement/dispatchplan/run_attempt_lease_dispatch_preflight.go`
 and
 `run_attempt_lease_dispatch_preflight_test.go`. The canonical cross-language
 fixture is

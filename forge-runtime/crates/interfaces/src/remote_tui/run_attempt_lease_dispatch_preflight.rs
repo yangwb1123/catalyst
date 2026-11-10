@@ -22,11 +22,13 @@ pub(super) fn preview<W: Write>(argument: &str, writer: &mut W) -> Result<(), Re
     let command = crate::args::DeviceCommand::RunAttemptLeaseDispatchPreflightPreview {
         input: input.to_owned(),
     };
-    match crate::device_run_attempt_lease_dispatch_preflight_command::execute(&command) {
-        Ok(output) => crate::device_run_attempt_lease_dispatch_preflight_command::write_output(
-            &output, false, writer,
-        )
-        .map_err(io_error)?,
+    match crate::device::device_run_attempt_lease_dispatch_preflight_command::execute(&command) {
+        Ok(output) => {
+            crate::device::device_run_attempt_lease_dispatch_preflight_command::write_output(
+                &output, false, writer,
+            )
+            .map_err(io_error)?;
+        }
         Err(error) => {
             writeln!(writer, "Run/Attempt/lease preflight failed: {error}").map_err(io_error)?;
         }

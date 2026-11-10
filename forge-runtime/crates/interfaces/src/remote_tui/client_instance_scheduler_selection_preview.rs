@@ -21,8 +21,8 @@ pub(super) fn preview<W: Write>(argument: &str, writer: &mut W) -> Result<(), Re
     let command = DeviceCommand::ClientInstanceSchedulerSelectionPreview {
         input: input.to_owned(),
     };
-    match crate::device_client_instance_scheduler_selection_preview_command::execute(&command) {
-        Ok(preview) => crate::device_client_instance_scheduler_selection_preview_command::write_output(
+    match crate::device::device_client_instance_scheduler_selection_preview_command::execute(&command) {
+        Ok(preview) => crate::device::device_client_instance_scheduler_selection_preview_command::write_output(
             &preview,
             false,
             writer,

@@ -70,8 +70,11 @@ fn exact_current_live_reader_rejects_old_and_future_hot_wal_versions() {
 
     let (_future_root, future_database) = fixture();
     let future_writer = hot_writer(&future_database);
+    let current_version: i64 = future_writer
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .expect("current fixture version");
     future_writer
-        .pragma_update(None, "user_version", 33)
+        .pragma_update(None, "user_version", current_version + 1)
         .expect("commit future version into hot WAL");
     let future = SqliteHubStore::open_existing_current_live_read_only(&future_database)
         .expect_err("future schema is unsupported");
@@ -159,7 +162,10 @@ fn hot_writer(database: &Path) -> Connection {
 fn downgrade_empty_v31_to_v26(connection: &Connection) {
     connection
         .execute_batch(
-            "DROP INDEX pending_run_intents_owner_conversation_page;
+            "DROP TABLE IF EXISTS local_intent_cancellations;
+             DROP INDEX IF EXISTS pending_run_intents_owner_project_page;
+             DROP TABLE IF EXISTS intent_run_bindings;
+             DROP INDEX pending_run_intents_owner_conversation_page;
              DROP TABLE pending_run_intent_events;
              DROP TABLE pending_run_intents;
              DROP INDEX project_execution_consent_active_lookup;

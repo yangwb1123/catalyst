@@ -1,0 +1,62 @@
+[
+  {
+    "title": "Enforce integer types and canonical equality",
+    "problem": "Verified: the checker accepts first_delivery observed_usage.call_count=true against an unchanged result containing 1. A digest-recomputed ledger also accepts sequence=true. Python equality conflates booleans with integers, weakening exact-byte relations and diverging from Go's typed checks. Proposed: validate numeric types explicitly and compare exact artifacts canonically.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/bootstrap_repo_read_execution_contract/shape.py:validate_observed_usage",
+      "harness/bootstrap_repo_read_execution_contract/ledger.py:_validate_entries",
+      "harness/bootstrap_repo_read_execution_contract/contract.py:validate_document",
+      "forge-core/internal/bootstraprepoexecutionauthority/primitives.go:intValue",
+      "forge-core/internal/bootstraprepoexecutionauthority/result.go:validateObservedUsage"
+    ],
+    "acceptance": [
+      "Boolean substitutions for numeric usage fields and ledger sequences raise ContractError, including after digest recomputation.",
+      "Changing only first_delivery call_count from 1 to true is rejected.",
+      "Existing execution contract and ledger unittest suites pass."
+    ]
+  },
+  {
+    "title": "Distinguish replay conflicts from genuine misses",
+    "problem": "Verified: terminal_replay returns None both for unrelated digests and for a known policy paired with an unknown invocation, or vice versa. Go explicitly distinguishes these conflicts. Proposed: preserve conflict semantics in Python's digest and document lookup interfaces. This is a structural parity gap, not a verified Go execution bypass.",
+    "value": 8,
+    "risk_reduction": 6,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/bootstrap_repo_read_execution_contract/ledger.py:lookup_usage_group",
+      "harness/bootstrap_repo_read_execution_contract/contract.py:terminal_replay",
+      "harness/bootstrap_repo_read_execution_contract/contract.py:terminal_replay_from_documents",
+      "forge-core/internal/bootstraprepoexecutionauthority/replay.go:findReplayDigestGroup",
+      "forge-core/internal/bootstrapreporeadexecution/runtime_test.go:TestDigestOnlyReplayMissAndOneSidedMatchNeverTouchRepository"
+    ],
+    "acceptance": [
+      "One-sided digest matches and policy/invocation digests drawn from different groups raise an explicit conflict.",
+      "Document lookup detects changed identities reusing an existing Grant envelope or idempotency record key.",
+      "Exact terminal replay remains content-free; two unrelated digests remain a genuine miss."
+    ]
+  },
+  {
+    "title": "Complete standalone delivery-result validation",
+    "problem": "Verified: validate_delivery accepts execution_result={\"arbitrary\":\"not a result\"} with the golden completed receipt and metadata. It checks non-null presence but not embedded result structure or digest integrity. validate_document separately compensates with a result comparison. Proposed: make the standalone validator enforce the complete result-to-receipt/metadata relation.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/bootstrap_repo_read_execution_contract/results.py:validate_delivery",
+      "harness/bootstrap_repo_read_execution_contract/results.py:_validate_delivery_hashes",
+      "harness/bootstrap_repo_read_execution_contract/results.py:validate_result",
+      "harness/bootstrap_repo_read_execution_contract/contract.py:validate_document",
+      "docs/contracts/bootstrap-repo-read-execution-v1.schema.json"
+    ],
+    "acceptance": [
+      "Direct validate_delivery calls reject arbitrary objects, malformed results and substituted raw content.",
+      "Result self-digest, metadata projection and completed-receipt bindings are checked together.",
+      "Valid first delivery and content-free completed/failed/quarantined replay cases continue to pass."
+    ]
+  }
+]

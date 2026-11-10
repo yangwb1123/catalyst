@@ -5,27 +5,28 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	inventorypersistence "forgeos/forge-core/internal/deviceinventory/persistence"
+	inventorysnapshot "forgeos/forge-core/internal/deviceinventory/snapshot"
+	"forgeos/forge-core/internal/deviceplacement"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementowner "forgeos/forge-core/internal/deviceplacement/owner"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"forgeos/forge-core/internal/deviceinventory"
-	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
 )
 
 type fixtureDeviceInventoryReadV2Source struct {
-	value deviceplacement.SessionDeviceObservationInventoryV2
+	value placementinventory.SessionDeviceObservationInventoryV2
 	err   error
 	calls int
-	owner model.Owner
+	owner sessionOwner
 }
 
-func (source *fixtureDeviceInventoryReadV2Source) ReadOwnedDeviceInventoryV2(
+func (source *fixtureDeviceInventoryReadV2Source) readOwnedDeviceInventoryV2(
 	_ context.Context,
-	owner model.Owner,
-) (deviceplacement.SessionDeviceObservationInventoryV2, error) {
+	owner sessionOwner,
+) (placementinventory.SessionDeviceObservationInventoryV2, error) {
 	source.calls++
 	source.owner = owner
 	return source.value, source.err
@@ -58,7 +59,7 @@ func TestDeviceInventoryReadCandidateV2DefaultsClosedWithoutExplicitConfig(t *te
 
 func TestDeviceInventoryReadCandidateV2UsesVerifiedOwnerAndRetainsLosslessValues(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	value := fixtureDeviceInventoryReadV2Value(owner)
 	source := &fixtureDeviceInventoryReadV2Source{value: value}
 	handler := authenticator.Handler(newDeviceInventoryReadCandidateV2Routes(&deviceInventoryReadCandidateV2Config{
@@ -69,14 +70,14 @@ func TestDeviceInventoryReadCandidateV2UsesVerifiedOwnerAndRetainsLosslessValues
 	if response.Code != http.StatusOK {
 		t.Fatalf("v2 candidate status=%d body=%q", response.Code, response.Body.String())
 	}
-	var got deviceplacement.SessionDeviceObservationInventoryV2
+	var got placementinventory.SessionDeviceObservationInventoryV2
 	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode v2 candidate response: %v body=%q", err, response.Body.String())
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(got); err != nil {
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(got); err != nil {
 		t.Fatalf("v2 candidate response validation: %v", err)
 	}
-	if source.calls != 1 || source.owner != (model.Owner{
+	if source.calls != 1 || source.owner != (sessionOwner{
 		Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate",
 	}) || got.Owner != owner || len(got.Devices) != 1 ||
 		got.Devices[0].Device.ReservationState != "reserved" ||
@@ -91,7 +92,7 @@ func TestDeviceInventoryReadCandidateV2UsesVerifiedOwnerAndRetainsLosslessValues
 
 func TestDeviceInventoryReadCandidateV2RejectsForeignSourceAndInvalidRequest(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	foreign := fixtureDeviceInventoryReadV2Value(owner)
 	foreign.Owner.Subject = "account-foreign"
 	foreign.Devices[0].Device.Owner.Subject = "account-foreign"
@@ -138,21 +139,21 @@ func TestDeviceInventoryReadCandidateV2SourceFailureFailsClosed(t *testing.T) {
 
 func TestDeviceInventoryReadCandidateV2ResponseBudgetFailsClosed(t *testing.T) {
 	identity, authenticator := newConversationTestIdentity(t)
-	owner := deviceplacement.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
+	owner := placementowner.Owner{Issuer: identity.issuer, Subject: "account-42", TenantID: "tenant-slate"}
 	value := fixtureDeviceInventoryReadV2Value(owner)
-	value.Devices = make([]deviceplacement.SessionPlacementCandidateV2, 0, deviceplacement.MaxDevices)
+	value.Devices = make([]placementinventory.SessionPlacementCandidateV2, 0, deviceplacement.MaxDevices)
 	for deviceIndex := 0; deviceIndex < deviceplacement.MaxDevices; deviceIndex++ {
-		gpus := make([]deviceplacement.GPUDeclarationV2, 0, 32)
+		gpus := make([]placementinventory.GPUDeclarationV2, 0, 32)
 		for gpuIndex := 0; gpuIndex < 32; gpuIndex++ {
-			gpus = append(gpus, deviceplacement.GPUDeclarationV2{
+			gpus = append(gpus, placementinventory.GPUDeclarationV2{
 				ID: fmt.Sprintf("gpu-%02d", gpuIndex), Vendor: strings.Repeat("v", 64),
 				MemoryBytes: 1 << 30, AvailableMemoryBytes: 1 << 30,
 			})
 		}
-		value.Devices = append(value.Devices, deviceplacement.SessionPlacementCandidateV2{
+		value.Devices = append(value.Devices, placementinventory.SessionPlacementCandidateV2{
 			InstanceID: fmt.Sprintf("runner-%03d", deviceIndex), Revision: uint64(deviceIndex + 1),
 			Generation: uint64(deviceIndex + 1), HeartbeatSequence: uint64(deviceIndex + 1),
-			Device: deviceplacement.DeviceV2{
+			Device: placementinventory.DeviceV2{
 				DeviceID: fmt.Sprintf("device-%03d", deviceIndex), Owner: owner,
 				ApprovalState: "approved", CordonState: "clear", ReservationState: "none",
 				Liveness: "online", SnapshotObservedAtMS: 100_000, LeaseExpiresAtMS: 200_000,
@@ -177,31 +178,31 @@ func TestDeviceInventoryReadCandidateV2ResponseBudgetFailsClosed(t *testing.T) {
 }
 
 func TestPersistedInventoryReadV2SourceBindsOwnerAndContext(t *testing.T) {
-	owner := deviceinventory.SnapshotOwner{Issuer: "issuer", Subject: "account-42", TenantID: "tenant-slate"}
-	source := newPersistedInventoryReadV2Source([]deviceinventory.PersistedInventoryState{
+	owner := inventorysnapshot.SnapshotOwner{Issuer: "issuer", Subject: "account-42", TenantID: "tenant-slate"}
+	source := newPersistedInventoryReadV2Source([]inventorypersistence.PersistedInventoryState{
 		persistedInventoryReadSourceState(t, owner),
 	}, 200_000)
-	value, err := source.ReadOwnedDeviceInventoryV2(context.Background(), model.Owner{
+	value, err := source.readOwnedDeviceInventoryV2(context.Background(), sessionOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	})
 	if err != nil {
 		t.Fatalf("v2 persisted source error=%v", err)
 	}
-	if err := deviceplacement.ValidateSessionDeviceObservationInventoryV2(value); err != nil {
+	if err := placementinventory.ValidateSessionDeviceObservationInventoryV2(value); err != nil {
 		t.Fatalf("v2 persisted source value: %v", err)
 	}
 	if value.Owner.Subject != owner.Subject || len(value.Devices) != 1 ||
 		value.Devices[0].Device.DeviceID != "device-a" || value.ExecutionAuthorized {
 		t.Fatalf("v2 persisted source value=%#v", value)
 	}
-	if _, err := source.ReadOwnedDeviceInventoryV2(context.Background(), model.Owner{
+	if _, err := source.readOwnedDeviceInventoryV2(context.Background(), sessionOwner{
 		Issuer: owner.Issuer, Subject: "account-foreign", TenantID: owner.TenantID,
 	}); err == nil {
 		t.Fatal("foreign owner was accepted by v2 persisted source")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := source.ReadOwnedDeviceInventoryV2(ctx, model.Owner{
+	if _, err := source.readOwnedDeviceInventoryV2(ctx, sessionOwner{
 		Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID,
 	}); err != context.Canceled {
 		t.Fatalf("canceled v2 persisted source error=%v", err)
@@ -211,23 +212,23 @@ func TestPersistedInventoryReadV2SourceBindsOwnerAndContext(t *testing.T) {
 // fixtureDeviceInventoryReadV2Value intentionally exercises reservation and
 // multiple GPU declarations so the route cannot accidentally downgrade v2 to
 // the legacy single-GPU shape.
-func fixtureDeviceInventoryReadV2Value(owner deviceplacement.Owner) deviceplacement.SessionDeviceObservationInventoryV2 {
-	return deviceplacement.SessionDeviceObservationInventoryV2{
-		SchemaVersion:              deviceplacement.SessionDeviceObservationInventoryV2SchemaVersion,
+func fixtureDeviceInventoryReadV2Value(owner placementowner.Owner) placementinventory.SessionDeviceObservationInventoryV2 {
+	return placementinventory.SessionDeviceObservationInventoryV2{
+		SchemaVersion:              placementinventory.SessionDeviceObservationInventoryV2SchemaVersion,
 		EvaluationMode:             deviceplacement.EvaluationMode,
 		EvaluatedAtMS:              200_000,
 		Owner:                      owner,
 		OwnerDeclarationUnverified: true,
 		InventoryUnverified:        true,
-		Notice:                     deviceplacement.SessionDeviceObservationInventoryV2Notice,
-		Devices: []deviceplacement.SessionPlacementCandidateV2{{
+		Notice:                     placementinventory.SessionDeviceObservationInventoryV2Notice,
+		Devices: []placementinventory.SessionPlacementCandidateV2{{
 			InstanceID: "runner-a", Revision: 1, Generation: 1, HeartbeatSequence: 1,
-			Device: deviceplacement.DeviceV2{
+			Device: placementinventory.DeviceV2{
 				DeviceID: "device-a", Owner: owner, ApprovalState: "approved", CordonState: "clear",
 				ReservationState: "reserved", Liveness: "online", SnapshotObservedAtMS: 100_000,
 				LeaseExpiresAtMS: 200_000, OS: "linux", Architecture: "amd64", AvailableCPUCores: 7,
 				AvailableMemoryBytes: 8 << 30, AvailableStorage: 50 << 30,
-				Runtimes: []string{"go", "rust"}, GPUs: []deviceplacement.GPUDeclarationV2{
+				Runtimes: []string{"go", "rust"}, GPUs: []placementinventory.GPUDeclarationV2{
 					{ID: "gpu-a", Vendor: "NVIDIA", MemoryBytes: 16 << 30, AvailableMemoryBytes: 12 << 30},
 					{ID: "gpu-b", Vendor: "NVIDIA", MemoryBytes: 8 << 30, AvailableMemoryBytes: 4 << 30},
 				},

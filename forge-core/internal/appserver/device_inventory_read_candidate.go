@@ -3,11 +3,11 @@ package appserver
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-
 	"forgeos/forge-core/internal/authn"
 	"forgeos/forge-core/internal/deviceplacement"
-	model "forgeos/forge-core/internal/runtimebridge/model"
+	placementinventory "forgeos/forge-core/internal/deviceplacement/inventory"
+	placementsession "forgeos/forge-core/internal/deviceplacement/session"
+	"net/http"
 )
 
 // deviceInventoryReadCandidatePath is the owner-scoped inventory read path.
@@ -30,10 +30,10 @@ const deviceInventoryReadCandidateScope = "forge:devices:read"
 // return a complete, bounded observation. It must not be implemented by a
 // caller-supplied owner or by a network-discovery side effect in this slice.
 type deviceInventoryReadSource interface {
-	ReadOwnedDeviceInventory(
+	readOwnedDeviceInventory(
 		context.Context,
-		model.Owner,
-	) (deviceplacement.SessionDeviceObservationInventory, error)
+		sessionOwner,
+	) (placementsession.SessionDeviceObservationInventory, error)
 }
 
 // deviceInventoryReadV2Source is the owner-bound source for the lossless v2
@@ -41,10 +41,10 @@ type deviceInventoryReadSource interface {
 // return a complete, bounded declaration; it cannot select a target or grant
 // execution authority.
 type deviceInventoryReadV2Source interface {
-	ReadOwnedDeviceInventoryV2(
+	readOwnedDeviceInventoryV2(
 		context.Context,
-		model.Owner,
-	) (deviceplacement.SessionDeviceObservationInventoryV2, error)
+		sessionOwner,
+	) (placementinventory.SessionDeviceObservationInventoryV2, error)
 }
 
 // deviceInventoryReadCandidateConfig is intentionally private and injected
@@ -72,7 +72,7 @@ func newDeviceInventoryReadCandidateRoutes(config *deviceInventoryReadCandidateC
 		return http.HandlerFunc(serveDisabledDeviceInventoryReadCandidate)
 	}
 	return authn.RequireScopes(
-		http.HandlerFunc(deviceInventoryReadCandidateHandler{source: config.Source}.ServeHTTP),
+		http.HandlerFunc(deviceInventoryReadCandidateHandler{source: config.Source}.serveHTTP),
 		deviceInventoryReadCandidateScope,
 	)
 }
@@ -85,7 +85,7 @@ func newDeviceInventoryReadCandidateV2Routes(config *deviceInventoryReadCandidat
 		return http.HandlerFunc(serveDisabledDeviceInventoryReadCandidate)
 	}
 	return authn.RequireScopes(
-		http.HandlerFunc(deviceInventoryReadCandidateV2Handler{source: config.Source}.ServeHTTP),
+		http.HandlerFunc(deviceInventoryReadCandidateV2Handler{source: config.Source}.serveHTTP),
 		deviceInventoryReadCandidateScope,
 	)
 }
@@ -102,7 +102,7 @@ type deviceInventoryReadCandidateV2Handler struct {
 	source deviceInventoryReadV2Source
 }
 
-func (handler deviceInventoryReadCandidateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler deviceInventoryReadCandidateHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.EscapedPath() != deviceInventoryReadCandidatePath {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
 		return
@@ -120,7 +120,7 @@ func (handler deviceInventoryReadCandidateHandler) ServeHTTP(w http.ResponseWrit
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "inventory query is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -129,7 +129,7 @@ func (handler deviceInventoryReadCandidateHandler) ServeHTTP(w http.ResponseWrit
 		writeConversationBackendUnavailable(w, r)
 		return
 	}
-	inventory, err := handler.source.ReadOwnedDeviceInventory(r.Context(), owner)
+	inventory, err := handler.source.readOwnedDeviceInventory(r.Context(), owner)
 	if err != nil {
 		writeConversationBackendError(w, r, err)
 		return
@@ -141,7 +141,7 @@ func (handler deviceInventoryReadCandidateHandler) ServeHTTP(w http.ResponseWrit
 	writeDeviceInventoryReadCandidateJSON(w, r, http.StatusOK, inventory)
 }
 
-func (handler deviceInventoryReadCandidateV2Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (handler deviceInventoryReadCandidateV2Handler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.EscapedPath() != deviceInventoryReadCandidateV2Path {
 		writeConversationError(w, r, http.StatusNotFound, "not_found", "route not found")
 		return
@@ -159,7 +159,7 @@ func (handler deviceInventoryReadCandidateV2Handler) ServeHTTP(w http.ResponseWr
 		writeConversationError(w, r, http.StatusBadRequest, "invalid_query", "inventory query is invalid")
 		return
 	}
-	owner, ok := conversationOwner(r)
+	owner, ok := authenticatedSessionOwner(r)
 	if !ok {
 		writeConversationError(w, r, http.StatusUnauthorized, "invalid_token", "authentication is required")
 		return
@@ -168,7 +168,7 @@ func (handler deviceInventoryReadCandidateV2Handler) ServeHTTP(w http.ResponseWr
 		writeConversationBackendUnavailable(w, r)
 		return
 	}
-	inventory, err := handler.source.ReadOwnedDeviceInventoryV2(r.Context(), owner)
+	inventory, err := handler.source.readOwnedDeviceInventoryV2(r.Context(), owner)
 	if err != nil {
 		writeConversationBackendError(w, r, err)
 		return
@@ -190,14 +190,14 @@ func writeDeviceInventoryReadCandidateJSON(w http.ResponseWriter, r *http.Reques
 }
 
 func validDeviceInventoryReadCandidate(
-	value deviceplacement.SessionDeviceObservationInventory,
-	owner model.Owner,
+	value placementsession.SessionDeviceObservationInventory,
+	owner sessionOwner,
 ) bool {
-	declaredOwner := deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
+	declaredOwner := owner.placementOwner()
 	if value.Owner != declaredOwner {
 		return false
 	}
-	if deviceplacement.ValidateSessionDeviceObservationInventory(value) != nil {
+	if placementsession.ValidateSessionDeviceObservationInventory(value) != nil {
 		return false
 	}
 	for _, candidate := range value.Devices {
@@ -215,9 +215,9 @@ func validDeviceInventoryReadCandidate(
 }
 
 func validDeviceInventoryReadCandidateV2(
-	value deviceplacement.SessionDeviceObservationInventoryV2,
-	owner model.Owner,
+	value placementinventory.SessionDeviceObservationInventoryV2,
+	owner sessionOwner,
 ) bool {
-	declaredOwner := deviceplacement.Owner{Issuer: owner.Issuer, Subject: owner.Subject, TenantID: owner.TenantID}
-	return value.Owner == declaredOwner && deviceplacement.ValidateSessionDeviceObservationInventoryV2(value) == nil
+	declaredOwner := owner.placementOwner()
+	return value.Owner == declaredOwner && placementinventory.ValidateSessionDeviceObservationInventoryV2(value) == nil
 }

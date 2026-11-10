@@ -1,0 +1,67 @@
+[
+  {
+    "title": "Bind artifact integrity and parsing to one bounded read",
+    "problem": "Hashing and semantic validation reopen mutable paths. A controlled geometry-report swap reproduced STRUCTURALLY_VALID despite parsed bytes differing from the declared digest. JSON limits are checked after read_bytes, and PNG reparsing bypasses the bounded hash reader. Proposed: share one bounded, repository-confined byte snapshot across integrity and semantic checks.",
+    "value": 9,
+    "risk_reduction": 8,
+    "effort": 5,
+    "confidence": 10,
+    "evidence": [
+      "harness/frontend_design/evidence.py:_resolved_file_issues",
+      "harness/frontend_design/composition_support.py:strict_json_file",
+      "harness/frontend_design/geometry.py:_read_report",
+      "harness/frontend_design/composition.py:_artifact_composition",
+      "harness/engineering_check_support.py:read_regular_file"
+    ],
+    "acceptance": [
+      "A deterministic swap after hashing cannot validate semantic content different from the hashed bytes.",
+      "Instrumented JSON and PNG reads consume at most their configured limit plus one byte, including growing-file cases.",
+      "Repository-escape and file-replacement tests fail closed without blocking on special files.",
+      "Existing frontend suites pass while provenance remains declarative and validation remains shadow-only."
+    ]
+  },
+  {
+    "title": "Make PNG validation fail closed, exhaustive, and work-bounded",
+    "problem": "A CRC-correct PNG containing invalid IDAT data reproduced an uncaught zlib.error through validate_frontend_package. A capture containing both correctly and incorrectly sized screenshots passed because only the first screenshot's dimensions are checked. IDAT collection also repeatedly copies its growing list, producing quadratic work. Proposed: harden these concrete PNG validation paths.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/frontend_design/evidence.py:_png_chunks",
+      "harness/frontend_design/evidence.py:_png_issues",
+      "harness/frontend_design/model.py:_capture_dimension_issues",
+      "harness/frontend_design/package.py:validate_frontend_package",
+      ".agent/eval/frontend-design-package.schema.yml:246",
+      "harness/test_frontend_design_adversarial.py"
+    ],
+    "acceptance": [
+      "CRC-correct invalid IDAT produces validation issues and CLI exit 1 without an exception traceback.",
+      "Every screenshot attached to a capture must match its viewport multiplied by DPR, independent of artifact ordering.",
+      "A deterministic many-IDAT fixture completes within a fixed subprocess timeout without quadratic list copying.",
+      "Existing PNG integrity and geometry-coordinate regression tests pass."
+    ]
+  },
+  {
+    "title": "Close evidence aliasing and logical subject-reference gaps",
+    "problem": "Non-source reuse detection keys on artifact ID rather than the referenced file. Different subjects referencing one review file under distinct IDs reproduced STRUCTURALLY_VALID. An additional claim naming a nonexistent classification subject also passed. Proposed: validate subject membership and enforce the existing non-source reuse rule across file aliases.",
+    "value": 7,
+    "risk_reduction": 6,
+    "effort": 4,
+    "confidence": 9,
+    "evidence": [
+      "harness/frontend_design/package.py:_claim_artifact_reuse_issues",
+      "harness/frontend_design/evidence.py:claim_issues",
+      "harness/frontend_design/evidence.py:build_evidence_indexes",
+      "harness/frontend_design/evidence.py:subject_claim_issues",
+      ".agent/eval/frontend-design-package.schema.yml:238",
+      "harness/frontend_design_test_support.py:valid_package"
+    ],
+    "acceptance": [
+      "Different subjects cannot reuse one non-source file through distinct artifact IDs or normalized locator aliases.",
+      "Shared source artifacts and repeated non-source references within one subject remain valid.",
+      "Claims targeting nonexistent typed subjects are rejected even when no other record references those claims.",
+      "Negative claims for existing subjects remain representable but cannot satisfy positive readiness obligations."
+    ]
+  }
+]

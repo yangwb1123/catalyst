@@ -35,6 +35,7 @@ mod group_run_service;
 mod hub_error;
 mod hub_service;
 mod hub_validation;
+mod intent_run_service;
 mod model_turn;
 mod output_limit;
 mod run_service;
@@ -44,18 +45,8 @@ mod scheduled_graph_reconcile;
 mod workspace_identity;
 
 pub(crate) use forge_runtime_domain as runtime_domain;
+pub use intent_run_service::{IntentRunExecutionCheck, IntentRunService};
 
-pub use crate::runtime_domain::{
-    CapabilitySnapshot, Device, DeviceApprovalState, DeviceHeartbeatError, DeviceId,
-    DevicePlacementCandidate, DevicePlacementDecision, DevicePlacementDisposition,
-    DevicePlacementExclusion, DevicePlacementRequest, DevicePlacementRequirements,
-    DevicePlacementValidationError, DeviceRegistryValidationError, DeviceStateError, GpuCapability,
-    MAX_DEVICE_CAPABILITY_BYTES, MAX_DEVICE_CAPABILITY_LEASE_TTL_MS, MAX_DEVICE_CPU_CORES,
-    MAX_DEVICE_GPU_COUNT, MAX_DEVICE_IDENTIFIER_BYTES, MAX_DEVICE_PLACEMENT_CANDIDATES,
-    MAX_DEVICE_RUNTIME_COUNT, MAX_DEVICE_RUNTIME_NAME_BYTES, MIN_DEVICE_CAPABILITY_LEASE_TTL_MS,
-    RunnerHeartbeat, RunnerInstance, RunnerInstanceId, RunnerLiveness, TenantId,
-    apply_device_heartbeat, dry_run_device_placement,
-};
 pub use crate::runtime_domain::{
     DEFAULT_GROUP_CONTEXT_CONTENT_BYTES, GROUP_AGENT_GRAPH_VERSION, GROUP_EXECUTION_VERSION,
     GROUP_RUN_VERSION, MAX_CONVERSATION_CHANGE_PAGE_LIMIT, MAX_GROUP_AGENT_GRAPH_LIST_LIMIT,
@@ -72,6 +63,17 @@ pub use device_registry::{
 pub use engine::AgentRuntime;
 pub use error::RuntimeError;
 pub use error::{RunError, RunField};
+pub use forge_device_domain::{
+    CapabilitySnapshot, Device, DeviceApprovalState, DeviceHeartbeatError, DeviceId,
+    DevicePlacementCandidate, DevicePlacementDecision, DevicePlacementDisposition,
+    DevicePlacementExclusion, DevicePlacementRequest, DevicePlacementRequirements,
+    DevicePlacementValidationError, DeviceRegistryValidationError, DeviceStateError, GpuCapability,
+    MAX_DEVICE_CAPABILITY_BYTES, MAX_DEVICE_CAPABILITY_LEASE_TTL_MS, MAX_DEVICE_CPU_CORES,
+    MAX_DEVICE_GPU_COUNT, MAX_DEVICE_IDENTIFIER_BYTES, MAX_DEVICE_PLACEMENT_CANDIDATES,
+    MAX_DEVICE_RUNTIME_COUNT, MAX_DEVICE_RUNTIME_NAME_BYTES, MIN_DEVICE_CAPABILITY_LEASE_TTL_MS,
+    RunnerHeartbeat, RunnerInstance, RunnerInstanceId, RunnerLiveness, TenantId,
+    apply_device_heartbeat, dry_run_device_placement,
+};
 pub use governance_record_journal::{
     AppendGovernanceRecordBatchInput, GovernanceRecordJournalService,
     GovernanceRecordJournalServiceError,

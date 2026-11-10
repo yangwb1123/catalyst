@@ -1,0 +1,60 @@
+[
+  {
+    "title": "Reject nonregular checker inputs without blocking",
+    "problem": "Verified: production and golden-file checks use a reader that opens paths before inspecting them. Both modes block on an unwritten FIFO, so byte limits do not bound waiting. Proposed: verify regular-file status on a safely opened descriptor before reading.",
+    "value": 8,
+    "risk_reduction": 7,
+    "effort": 3,
+    "confidence": 10,
+    "evidence": [
+      "harness/governance_contract/codec.py:19",
+      "harness/go_package_dependency_graph_observation_producer/check.py:35",
+      "harness/go_package_dependency_graph_observation_producer/fixture.py:73"
+    ],
+    "acceptance": [
+      "On POSIX, FIFO and symlink-to-FIFO inputs exit unsuccessfully within one second in both production and --golden modes.",
+      "Directories are rejected before reading; canonical regular production files and the repository golden fixture still pass.",
+      "Oversized-file and file-growth rejection remain enforced."
+    ]
+  },
+  {
+    "title": "Make standalone graph rejection consistently type-safe",
+    "problem": "Verified: canonical graphs containing imports=[null], imports=[{}], or a null nested-module directory raise AttributeError or TypeError instead of ContractError. Unlike validate_production, validate_graph_bytes leaves these exceptions exposed to public prescan and projection builders. Proposed: validate member types before hashing, sorting, or concatenation.",
+    "value": 7,
+    "risk_reduction": 5,
+    "effort": 2,
+    "confidence": 10,
+    "evidence": [
+      "harness/go_package_dependency_graph_observation_producer/graph_contract.py:52",
+      "harness/go_package_dependency_graph_observation_producer/graph_contract.py:135",
+      "harness/go_package_dependency_graph_observation_producer/graph_contract.py:239",
+      "harness/go_package_dependency_graph_observation_producer/semantics.py:320",
+      "harness/local_go_package_impact_prescan_contract/derive.py:170",
+      "harness/graph_snapshot_contract/derive.py:39"
+    ],
+    "acceptance": [
+      "Deterministic regressions for null/object imports, null nested directories, object diagnostic codes, and object edge roles raise ContractError without leaking implementation exceptions.",
+      "ADR-0062, ADR-0065, ADR-0066, and vendored skill copies reject the same malformed inputs consistently.",
+      "Existing golden canonical bytes and digests remain unchanged."
+    ]
+  },
+  {
+    "title": "Index nested boundaries during standalone validation",
+    "problem": "Verified: standalone Python and Go validators scan every nested boundary for each file or diagnostic, while source-selection code already uses ancestor indexes. A valid maximum-cardinality graph can require 16,777,216 boundary comparisons. Proposed: reuse indexed ancestor lookup without changing graph semantics.",
+    "value": 6,
+    "risk_reduction": 5,
+    "effort": 3,
+    "confidence": 9,
+    "evidence": [
+      "harness/go_package_dependency_graph_observation_producer/graph_contract.py:47",
+      "harness/go_package_dependency_graph_observation_producer/semantics.py:120",
+      "forge-core/internal/gopackagegraph/snapshot_validate.go:136",
+      "forge-core/internal/gopackagegraph/plan.go:171"
+    ],
+    "acceptance": [
+      "A valid graph with 16,384 files and 1,024 nested boundaries passes both standalone validators.",
+      "Instrumented regression checks demonstrate ancestor-depth-based lookup rather than files-times-boundaries scanning.",
+      "Nested-boundary, sibling-prefix, diagnostic-exclusion, and golden results remain identical."
+    ]
+  }
+]
