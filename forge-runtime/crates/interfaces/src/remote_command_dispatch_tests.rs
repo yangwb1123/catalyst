@@ -13,11 +13,12 @@ use serde_json::{Value, json};
 use super::super::RemoteClient;
 use super::{
     RemoteCommand, ensure_runner_admission_instance_projection,
-    ensure_runner_metadata_instance_projection, execute_changes_command,
-    execute_execution_consent_preview, execute_pending_run_intent_command, execute_prompt_command,
-    execute_run_command, execute_scheduler_selection_lease,
-    execute_scheduler_selection_lease_release, execute_scheduler_selection_lease_renewal,
-    execute_scheduler_selection_preview, execute_session_command,
+    ensure_runner_metadata_instance_projection, execute as execute_remote_command,
+    execute_changes_command, execute_execution_consent_mutation, execute_execution_consent_preview,
+    execute_pending_run_intent_command, execute_prompt_command, execute_run_command,
+    execute_scheduler_selection_lease, execute_scheduler_selection_lease_release,
+    execute_scheduler_selection_lease_renewal, execute_scheduler_selection_preview,
+    execute_session_command,
 };
 use crate::args::RemoteConversationScope;
 

@@ -284,8 +284,15 @@ tokens/sec/first-token latency 的证据和有效期。优先把它暴露成有 
 
 ## 14. 渐进实施
 
-0. **Kernel/Fabric ABI。** 先让本地调用统一经过 ExecutionTarget、Attempt、ArtifactRef、EnvironmentDigest、Effect/Mobility、
-   PlacementConstraint 和 Evidence；Local adapter 行为不变。冻结 contract/fixtures，不增加远程 effect。
+0. **Kernel/Fabric ABI（窄切片已交付）。** Runtime 的 `exec_command`、`list_files`、`search_text`、`read_file`
+   以及现有本地 `edit_file` create/unique-replace 成功路径，已分别经过 local process/WorkspaceRead/WorkspaceEdit
+   adapter，以严格 Evidence v2 绑定 ExecutionTarget、Attempt、ArtifactRef、
+   EnvironmentDigest、Effect/Mobility、PlacementConstraint、调用身份、相邻 journal 序号和 rendered-output
+   SHA-256/byte count/truncation；Local tool 行为不变，证据不含 raw arguments/path/output/workspace content/secret。
+   Legacy process Evidence v1 与无证据事件保持
+   可读，新 binary 写 v2；旧 binary 会对 v2 fail closed，因此兼容性只保证新读旧、不保证旧读新。冻结 fixture 覆盖
+   process-v2、WorkspaceRead-v2 与 WorkspaceEdit-v2。Edit 错误/取消无 evidence，effect-uncertain 只留下 pending
+   `ToolStarted` 且不自动重放。其余 Runtime operation 仍开放；这些切片不增加网络、设备、Runner 或远程 effect。
 1. **Inventory/Observe。** 静态配置、可选 SSH config import、proof-of-possession/owner consent、基础 attestation/TTL/rotation
    （缺失则降低 ceiling）、身份/labels、只读分级 probe、UI/CLI dry-run；无主动扫描。
 2. **结构化 SSH MVP。** 指定目标、通过前述 verified sandbox profile、隔离 workspace、argv TaskSpec、timeout/cancel、Artifact、

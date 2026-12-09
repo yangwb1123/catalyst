@@ -45,6 +45,15 @@ impl Budget {
         )
     }
 
+    pub(super) fn provenance() -> Self {
+        Self::new(
+            MAX_GOVERNANCE_RECORD_DEPENDENCY_RECORDS,
+            MAX_GOVERNANCE_RECORD_DEPENDENCY_BYTES,
+            Some(MAX_SCAN_WORK),
+            "governance claim provenance",
+        )
+    }
+
     fn new(
         record_limit: usize,
         byte_limit: usize,
@@ -95,6 +104,28 @@ impl Budget {
             self.seen.insert(record.record_id.clone(), record.bytes);
         }
         self.bytes = bytes;
+        Ok(())
+    }
+
+    pub(super) fn preflight_batch(
+        &self,
+        records: usize,
+        bytes: usize,
+    ) -> Result<(), HubStoreError> {
+        // Call only for a previously unseen owning batch: the canonical
+        // journal keeps each record ID in one batch. Use measured SQL sizes,
+        // not mutable row or batch declarations, before revealing any bytes.
+        if self.seen.len().saturating_add(records) > self.record_limit
+            || self.bytes.saturating_add(bytes) > self.byte_limit
+        {
+            return Err(unavailable(self.label, "integrity union exceeds its bound"));
+        }
+        if self
+            .work_limit
+            .is_some_and(|limit| self.work.saturating_add(records) > limit)
+        {
+            return Err(unavailable(self.label, "integrity work exceeds its bound"));
+        }
         Ok(())
     }
 

@@ -1,5 +1,6 @@
   forge-runtime [OPTIONS] --idempotency-key KEY governance journal append --file PATH|-
   forge-runtime [OPTIONS] governance journal show RECORD_ID [--include-record]
+  forge-runtime --state-dir DIR [--json] governance journal provenance CLAIM_RECORD_ID
   forge-runtime [OPTIONS] governance journal list [--kind EvidenceRecord|KnowledgeClaim]
                 [--aggregate-id ID] [--limit N] [--include-record]
   forge-runtime [OPTIONS] governance journal head KIND AGGREGATE_ID
@@ -129,6 +130,7 @@
   forge-runtime [OPTIONS] group synthesis list [PANEL_ID] [--limit N]
   forge-runtime [OPTIONS] group list
   forge-runtime [OPTIONS] -C PATH agent [--session SESSION_ID] [--model MODEL]
+                [--response-schema FILE]
                 [--dev] [--max-turns N] [--max-tool-calls N]
                 [--max-output-tokens N] [--] PROMPT|-
   forge-runtime [OPTIONS] -C PATH run start SESSION_ID PROMPT_ID [--read FILE]
@@ -143,6 +145,7 @@
   forge-runtime [OPTIONS] -C PATH run list-intents --owner OWNER_FILE
     [--limit 1..25] [--before TIMESTAMP_MS:INTENT_ID]
   forge-runtime [OPTIONS] -C PATH run show-intent INTENT_ID --owner OWNER_FILE
+  forge-runtime [OPTIONS] -C PATH run explain-intent INTENT_ID --owner OWNER_FILE
   forge-runtime [OPTIONS] -C PATH run cancel-intent INTENT_ID --owner OWNER_FILE
   forge-runtime [OPTIONS] -C PATH run prepare-intent INTENT_ID
     --owner OWNER_FILE --profile PROFILE_FILE
@@ -163,6 +166,10 @@
   model responses are journaled locally in plaintext. Use '-' as the sole Agent
   prompt token to read bounded UTF-8 from stdin and avoid exposing sensitive Prompt
   text in argv, process listings, and shell history.
+  On Unix, --response-schema FILE requests a constrained JSON answer. FILE must
+  be a regular local schema body of at most 16 KiB; relative paths use the selected
+  workspace. The validated schema is persisted with the Run and reused on resume.
+  --json still selects the CLI event stream, independently of the answer format.
   WARNING: agent sends its prompt, prior conversation history, model-selected
   workspace file contents, and tool outputs to the configured OpenAI Responses
   endpoint. A dev subprocess also retains ambient same-user network access.
@@ -184,9 +191,11 @@
   For prompt add, '-' reads UTF-8 prompt content from standard input.
   Governance journal append validates one exact record set before opening the Hub.
   Journal reads require an existing current-schema Hub and never create or migrate it.
-  Ordinary show/list/head reads use the immutable sidecar-rejecting path. Semantic
-  reads use exact-v29 live mode=ro/query_only and may coordinate transient WAL/SHM.
+  Ordinary show/list/head/provenance reads use the immutable sidecar-rejecting path.
+  Semantic reads use live mode=ro/query_only and may coordinate transient WAL/SHM.
   Journal show/list omit exact record content unless --include-record is explicit.
+  Provenance requires an explicit state directory, reads one exact Claim revision,
+  and shows only recorded Claim/Evidence metadata and links, never raw content.
   A structural head reports sequence position only, never truth, freshness, or authority.
   Semantic view reads require explicit caller time and report deterministic projection,
   conflict candidates, or validation scheduling only—never truth or authority.

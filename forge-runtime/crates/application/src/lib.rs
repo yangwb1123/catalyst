@@ -75,8 +75,8 @@ pub use forge_device_domain::{
     apply_device_heartbeat, dry_run_device_placement,
 };
 pub use governance_record_journal::{
-    AppendGovernanceRecordBatchInput, GovernanceRecordJournalService,
-    GovernanceRecordJournalServiceError,
+    AppendGovernanceRecordBatchInput, GovernanceClaimProvenanceService,
+    GovernanceRecordJournalService, GovernanceRecordJournalServiceError,
 };
 pub use governance_semantic_view::{
     GovernanceSemanticViewService, GovernanceSemanticViewServiceError,

@@ -110,7 +110,7 @@ test('source-only boundary rejects runtime, Skill, route and authority state', (
 
   const text = original.toString('utf8');
   for (const mutation of [
-    text.replace('version: 39', 'version: 35'),
+    text.replace('version: 45', 'version: 35'),
     text.replace('    semantic_authority: false', '    semantic_authority: true'),
     text.replace('    g0_closure: false', '    g0_closure: true'),
     text.replace('    persistence_execution_or_effect: false',

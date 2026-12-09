@@ -15,6 +15,7 @@ import yaml
 HARNESS_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS_ROOT))
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.context_package import (
     CANONICAL_REFS, CONTEXT_PACKAGE, NON_CAPABILITY, PACKAGE_MANIFEST_SHA256,
     PORTABLE_DETECTOR, SCHEMA_RELATIVE, adr_issues, detector_issues,
@@ -89,7 +90,7 @@ class ContextPackageGovernanceTest(unittest.TestCase):
         policy_path = self.source_root / ".agent/engineering/governance-contracts.yml"
         policy = yaml.safe_load(policy_path.read_text(encoding="utf-8"))
         portable = policy["context_package"]["portable_package"]
-        self.assertEqual(policy["version"], 39)
+        self.assertEqual(policy["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(portable["assembler_arguments"], "zero")
         self.assertEqual(portable["checker_package_root_argument"], "zero_or_one")
         self.assertFalse(portable["reads_ambient_sources"])

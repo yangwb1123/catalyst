@@ -10,6 +10,8 @@ use crate::runtime_domain::{
     GovernanceTemporalState, GovernanceValidationJob,
 };
 
+use super::provenance_output::ProvenanceView;
+
 const PUBLIC_API_VERSION: &str = "forgeos.governance-journal/v1";
 const SEMANTIC_PUBLIC_API_VERSION: &str = "forgeos.governance-semantic-view/v1";
 const SEMANTIC_INTERPRETATION: &str = "semantic_projection_only_no_truth_or_authority";
@@ -18,6 +20,7 @@ const SEMANTIC_INTERPRETATION: &str = "semantic_projection_only_no_truth_or_auth
 pub enum GovernanceJournalOutput {
     Append(AppendReceiptView),
     Inspection(InspectionView),
+    Provenance(Box<ProvenanceView>),
     List(InspectionListView),
     Head(StructuralHeadView),
     SemanticAssessment(Box<SemanticAssessmentView>),
@@ -226,6 +229,7 @@ fn write_json(output: &GovernanceJournalOutput, writer: &mut impl Write) -> Resu
     match output {
         GovernanceJournalOutput::Append(value) => serde_json::to_writer_pretty(writer, value)?,
         GovernanceJournalOutput::Inspection(value) => serde_json::to_writer_pretty(writer, value)?,
+        GovernanceJournalOutput::Provenance(value) => serde_json::to_writer_pretty(writer, value)?,
         GovernanceJournalOutput::List(value) => serde_json::to_writer_pretty(writer, value)?,
         GovernanceJournalOutput::Head(value) => serde_json::to_writer_pretty(writer, value)?,
         GovernanceJournalOutput::SemanticAssessment(value) => {
@@ -249,6 +253,7 @@ fn write_human(output: &GovernanceJournalOutput, writer: &mut impl Write) -> Res
             value.disposition, value.record_count, value.batch_id
         ),
         GovernanceJournalOutput::Inspection(value) => write_inspection(value, writer),
+        GovernanceJournalOutput::Provenance(value) => value.write_human(writer),
         GovernanceJournalOutput::List(value) => {
             for value in &value.records {
                 write_inspection(value, writer)?;

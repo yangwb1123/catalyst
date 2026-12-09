@@ -259,6 +259,10 @@ impl HubStore for SqliteHubStore {
         write::open_project(&mut connection, absolute_path)
     }
 
+    fn project_by_path(&self, absolute_path: &Path) -> Result<Option<Project>, HubStoreError> {
+        read::project_by_path(&self.connect()?, absolute_path)
+    }
+
     fn snapshot(&self, scope: &ConversationScope) -> Result<HubSnapshot, HubStoreError> {
         let mut connection = self.connect()?;
         read::snapshot(&mut connection, scope)
@@ -305,6 +309,13 @@ impl HubStore for SqliteHubStore {
         scope: &ConversationScope,
     ) -> Result<Vec<Conversation>, HubStoreError> {
         read::list_conversations(&self.connect()?, scope)
+    }
+
+    fn conversation_by_id(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Option<Conversation>, HubStoreError> {
+        read::conversation_by_id(&self.connect()?, conversation_id)
     }
 
     fn append_prompt(

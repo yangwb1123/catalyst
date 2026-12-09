@@ -18,6 +18,25 @@ sqlite3 .forge/state/hub.sqlite3 \
 
 禁止在 writer 活跃时用 `cp` 单独复制 main database，或依次复制 main/WAL/SHM；这些文件并非一个原子快照，顺序复制会产生竞态。
 
+## 升级与回退的 wire 边界
+
+升级前必须显式生成上述一致 Hub 备份，并保留与该快照兼容的旧 binary/package；升级后还要保留与
+新数据匹配的新 binary/package。
+成功的 Agent read tools（`list_files`、`search_text`、`read_file`，含 allowlisted read）、
+`edit_file` 和 `exec_command` 现在写入 content-free Evidence v2，绑定完整 local Attempt/target descriptor、
+调用身份与 journal 序号、environment observation，以及 rendered-output SHA-256、byte count 和
+truncation flag。只有 Evidence 不含 raw path、arguments、output、workspace content、environment value
+或 credential；周围 Hub journal 按既有合同仍保存 raw tool arguments（包括 path、program/argv）与
+raw tool output/result；`edit_file` 结果仍含 path 与 before/after digest。WorkspaceEdit-v2 只覆盖现有
+本地 create/unique-replace 成功路径；错误与取消不写 evidence，effect-uncertain edit 只留下 pending
+`ToolStarted`，不写 `ToolFinished`/Evidence，也不自动重放。其余完整 Local ABI、远程执行与 OS sandbox
+不属于此切片。
+
+新 binary 可读 legacy Evidence v1 与历史无 evidence edit；旧预览 binary（包括 `d28fd85fb2dc` 和
+`d5044380c6e5`）拒绝 WorkspaceEdit-v2 与其他 v2 journal，即使 SQLite schema 未迁移。自动 pre-migration backup
+不保护这种无 schema 迁移的 wire 变更。用配套旧 package 恢复升级前快照只恢复该快照中的数据，
+不包含备份之后的新数据，也不是把当前 v2 数据降级；恢复前先保存升级后的 Hub 及配套新 package。
+
 ## 恢复
 
 1. 停止所有 forge 进程。
@@ -29,4 +48,13 @@ sqlite3 .forge/state/hub.sqlite3 \
 ## 验证
 
 `forge accept` 的 backup 测试覆盖"降级→迁移→备份存在且版本正确"，并验证 hot-WAL 中已提交的 page 会进入一致的 pre-upgrade snapshot。
-生产恢复演练(完整 restore drill)记录为后续(部署层)。
+发行包的离线 smoke 还会在全部 CLI 子进程结束后，通过 SQLite Backup API
+生成一致备份，并在独立私有 state directory 中检查 integrity/foreign-key、
+恢复后的会话列表与完整已完成 Run journal。该检查覆盖本地已完成 Run 的恢复；
+生产灾难恢复、跨版本回退和未决外部 effect 的完整演练仍属后续部署验证。
+
+`v8_checkpoint_restores_the_pre_v9_database_without_later_writes` 额外在无并发写入的
+合成 Hub 上复用生产备份函数，执行历史 v8→v9 SQL，再把检查点复制到独立目录并以原始
+SQLite 只读打开。测试比较逻辑 schema、带类型的整表行集，并检查完整性和外键：升级副本
+保留原有数据和后来写入，恢复副本只包含检查点中的 v8 数据。这不验证隐式 `rowid` 或读取
+顺序、旧 Forge 二进制兼容性、并发写入下的恢复点，或生产回退。

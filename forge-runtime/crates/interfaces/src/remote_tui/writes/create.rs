@@ -166,6 +166,7 @@ async fn complete_create<W: Write>(
             });
             state.clear_prompt_history();
             state.clear_run_timeline();
+            state.execution_consent_preview = None;
             state.selected_id = Some(id);
         } else {
             writeln!(

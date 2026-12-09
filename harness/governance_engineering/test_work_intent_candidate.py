@@ -17,6 +17,7 @@ sys.path.insert(0, str(HARNESS_ROOT))
 
 from agent_engineering.contract import EXTENSION_REFS
 from work_intent_contract import SUCCESS_MARKER
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.work_intent_candidate import (
     CANONICAL_REFS,
     CHECKER,
@@ -54,8 +55,8 @@ class WorkIntentCandidateGovernanceTest(unittest.TestCase):
         self.policy_path = self.agent / "engineering/governance-contracts.yml"
         self.policy = yaml.safe_load(self.policy_path.read_text(encoding="utf-8"))
 
-    def test_registry_is_v39_scope_neutral_candidate_only(self):
-        self.assertEqual(self.policy["version"], 39)
+    def test_registry_is_v44_scope_neutral_candidate_only(self):
+        self.assertEqual(self.policy["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(self.policy["work_intent_v1_candidate_contract"],
                          WORK_INTENT_V1_CANDIDATE_CONTRACT)
         self.assertEqual(registry_issues(self.policy, self.policy_path), [])
@@ -140,15 +141,24 @@ class WorkIntentCandidateGovernanceTest(unittest.TestCase):
         self.assertEqual(GOVERNANCE_DECISION_SHA256,
                          "af03daac138bab353ae81827317e76df241807f87eb5b32fcdd1de8bd535f363")
 
-    def test_docs_close_only_wave_zero_candidate_evidence(self):
+    def test_docs_preserve_candidate_and_close_only_portable_narrow_slice(self):
         self.assertEqual(documentation_issues(self.repo), [])
         roadmap = _source_roadmap(self.repo)
         if roadmap is None:
             self.skipTest("Catalyst-only roadmap is absent from generated trees")
         self.assertIn("- [x] WorkIntent v1 Proposed candidate evidence", roadmap)
-        self.assertNotRegex(roadmap,
-                            r"(?m)^\s*- \[x\].*change-intake-orchestration")
-        self.assertIn("parent 与其余 31 个 package items 保持开放", roadmap)
+        self.assertRegex(
+            roadmap, r"(?m)^\s*- \[x\] `change-intake-orchestration` 窄切片：")
+        self.assertIn(
+            "parent 的完整 intake/orchestration 与其余 30 个 package items 保持开放",
+            roadmap)
+        root = self._temporary_repo()
+        roadmap_path = root / "docs/design/ai-engineering-os/implementation-roadmap.md"
+        roadmap_path.write_text(roadmap_path.read_text(encoding="utf-8").replace(
+            "- [x] `change-intake-orchestration` 窄切片：",
+            "- [ ] `change-intake-orchestration` 窄切片："), encoding="utf-8")
+        self.assertTrue(any("one exact completed narrow slice" in issue
+                            for issue in documentation_issues(root)))
 
     def test_generated_tree_without_source_docs_skips_source_doc_index(self):
         root = self._temporary_repo()

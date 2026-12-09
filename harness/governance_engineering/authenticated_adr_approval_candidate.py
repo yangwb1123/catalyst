@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from architecture_decision_record_v2 import (
     ContractError as ADRContractError,
     validate_document_file,
@@ -165,7 +166,7 @@ NON_CAPABILITY = (
 )
 DETECTOR = {
     "argv": ["python3", CHECKER, "--golden", "repo_root"],
-    "positive": "test_registry_is_v39_scope_neutral_structural_candidate_only",
+    "positive": "test_registry_is_v44_scope_neutral_structural_candidate_only",
     "negative": "test_scope_route_authority_and_pin_drift_fail_closed",
 }
 SCHEMA_AUTHORITY = {
@@ -208,8 +209,8 @@ def _mapping(value):
 
 def registry_issues(data, path):
     issues = []
-    if data.get("version") != 39:
-        issues.append(f"{path}: authenticated ADR approval candidate requires Registry v39")
+    if data.get("version") != ACTIVE_REGISTRY_VERSION:
+        issues.append(f"{path}: authenticated ADR approval candidate requires Registry v{ACTIVE_REGISTRY_VERSION}")
     if data.get("authenticated_adr_approval_v1_candidate_contract") != (
             AUTHENTICATED_ADR_APPROVAL_V1_CANDIDATE_CONTRACT):
         issues.append(f"{path}: authenticated ADR approval candidate contract drifted")

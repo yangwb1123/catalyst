@@ -15,6 +15,10 @@ pub enum IntentQueueCommand {
         owner: PathBuf,
         intent_id: String,
     },
+    Explain {
+        owner: PathBuf,
+        intent_id: String,
+    },
     Cancel {
         owner: PathBuf,
         intent_id: String,
@@ -56,6 +60,7 @@ pub(super) fn parse(operation: &str, tokens: &mut VecDeque<String>) -> Result<Co
             before,
         },
         ("show-intent", Some(intent_id)) => IntentQueueCommand::Show { owner, intent_id },
+        ("explain-intent", Some(intent_id)) => IntentQueueCommand::Explain { owner, intent_id },
         ("cancel-intent", Some(intent_id)) => IntentQueueCommand::Cancel { owner, intent_id },
         _ => return Err(with_usage("unsupported local intent command")),
     };

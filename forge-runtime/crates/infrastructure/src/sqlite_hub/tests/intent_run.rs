@@ -11,6 +11,9 @@ mod cancellation;
 #[path = "intent_run/execution_check.rs"]
 mod execution_checks;
 
+#[path = "intent_run/inspection_bounds.rs"]
+mod inspection_bounds;
+
 #[test]
 fn prepare_binds_existing_prompt_and_replays_without_execution_or_live_consent() {
     let fixture = Fixture::new();

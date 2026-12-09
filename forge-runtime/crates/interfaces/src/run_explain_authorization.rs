@@ -40,6 +40,7 @@ pub(super) fn workspace_boundary(execution: &RunExecution) -> BoundaryView {
     if matches!(
         &execution.provider,
         RunProvider::OpenAiAgent { dev: true, .. }
+            | RunProvider::OpenAiAgentJsonSchema { dev: true, .. }
     ) {
         BoundaryView {
             status: "explicit_dev_mode",
@@ -86,7 +87,7 @@ fn not_exposed() -> CapabilityView {
 
 fn network_boundary(execution: &RunExecution) -> CapabilityView {
     match &execution.provider {
-        RunProvider::OpenAiAgent { .. }
+        RunProvider::OpenAiAgent { .. } | RunProvider::OpenAiAgentJsonSchema { .. }
             if runtime_exposure_status(execution) == "declared_but_runtime_unavailable" =>
         {
             CapabilityView {
@@ -97,7 +98,7 @@ fn network_boundary(execution: &RunExecution) -> CapabilityView {
                 ],
             }
         }
-        RunProvider::OpenAiAgent { dev, .. } => CapabilityView {
+        RunProvider::OpenAiAgent { dev, .. } | RunProvider::OpenAiAgentJsonSchema { dev, .. } => CapabilityView {
             status: "ambient_egress_without_network_tool_or_containment",
             scope: vec![if *dev {
                 "provider egress plus possible subprocess ambient network access".into()
@@ -114,17 +115,29 @@ fn network_boundary(execution: &RunExecution) -> CapabilityView {
 }
 
 fn runtime_exposure_status(execution: &RunExecution) -> &'static str {
-    let RunProvider::OpenAiAgent {
-        toolset_version,
-        workspace_identity,
-        ..
-    } = &execution.provider
-    else {
-        return "declared_and_runtime_exposed";
+    let exposed = match &execution.provider {
+        RunProvider::OpenAiAgent {
+            toolset_version,
+            workspace_identity,
+            ..
+        } => {
+            workspace_identity.is_some()
+                && [LEGACY_AGENT_TOOLSET_VERSION, CURRENT_AGENT_TOOLSET_VERSION]
+                    .contains(toolset_version)
+        }
+        RunProvider::OpenAiAgentJsonSchema {
+            toolset_version,
+            workspace_identity,
+            response_format,
+            ..
+        } => {
+            workspace_identity.is_some()
+                && *toolset_version == CURRENT_AGENT_TOOLSET_VERSION
+                && response_format.validate().is_ok()
+        }
+        _ => true,
     };
-    if workspace_identity.is_some()
-        && [LEGACY_AGENT_TOOLSET_VERSION, CURRENT_AGENT_TOOLSET_VERSION].contains(toolset_version)
-    {
+    if exposed {
         "declared_and_runtime_exposed"
     } else {
         "declared_but_runtime_unavailable"

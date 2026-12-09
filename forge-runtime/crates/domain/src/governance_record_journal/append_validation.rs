@@ -190,6 +190,13 @@ fn validate_evidence_ref(
             "claim evidence reference targets a non-evidence record",
         ));
     };
+    validate_evidence_subject(subject, evidence)
+}
+
+pub(super) fn validate_evidence_subject(
+    subject: &str,
+    evidence: &crate::governance_contract::EvidenceRecord,
+) -> Result<(), GovernanceRecordJournalError> {
     evidence
         .spec
         .subjects

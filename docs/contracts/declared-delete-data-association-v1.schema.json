@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/declared-delete-data-association-v1.schema.json",
+  "title": "ForgeOS captured DELETE/data association v1",
+  "description": "An authored association from one literal HTTP DELETE operation and its exact native direct Go call target to one captured data asset and a selected SQLite declaration. It is not evidence of runtime deletion or permission.",
+  "$comment": "Shape validation does not check exact canonical bytes, the 32768-byte document bound, UTF-8 byte limits, distinct HTTP locator paths, capture membership, digest preimages, ordered nonempty byte ranges, or native binding and path continuity. Go Build and Replay check the applicable requirements against the original capture and selected source bytes; a well-formed but mismatched association remains unknown. Resolve relative schema references from the local frozen contracts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["api_version", "data_asset", "delete_operation", "go_call_edge_id", "go_target", "http_contract", "http_route_binding", "sqlite"],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.declared-delete-data-association/v1"},
+    "data_asset": {"$ref": "#/$defs/dataAsset"},
+    "delete_operation": {"$ref": "#/$defs/deleteOperation"},
+    "go_call_edge_id": {"$ref": "#/$defs/proofIdentifier"},
+    "go_target": {"$ref": "#/$defs/goTarget"},
+    "http_contract": {"$ref": "#/$defs/fileLocator"},
+    "http_route_binding": {"$ref": "#/$defs/fileLocator"},
+    "sqlite": {"$ref": "#/$defs/sqliteLocator"}
+  },
+  "$defs": {
+    "sha256": {"$ref": "source-bound-data-lifecycle-preview-v1.schema.json#/$defs/sha256"},
+    "assetIdentifier": {"$ref": "source-bound-data-lifecycle-preview-v1.schema.json#/$defs/assetIdentifier"},
+    "bareIdentifier": {"$ref": "declared-data-lifecycle-v1.schema.json#/$defs/bareIdentifier"},
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/){0,255}[^/\\\\]+(?![\\s\\S])",
+      "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"}
+    },
+    "jsonPath": {"$ref": "#/$defs/relativePath", "pattern": "\\.json(?![\\s\\S])"},
+    "goPath": {"$ref": "#/$defs/relativePath", "pattern": "\\.go(?![\\s\\S])"},
+    "rustPath": {"$ref": "#/$defs/relativePath", "pattern": "\\.rs(?![\\s\\S])"},
+    "proofIdentifier": {"type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[a-z0-9_-]+(?![\\s\\S])"},
+    "dataAsset": {
+      "type": "object", "additionalProperties": false,
+      "required": ["asset_id", "content_sha256", "path"],
+      "properties": {
+        "asset_id": {"$ref": "#/$defs/assetIdentifier"},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/jsonPath"}
+      }
+    },
+    "deleteOperation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["method", "operation_id", "path"],
+      "properties": {
+        "method": {"const": "DELETE"},
+        "operation_id": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._-]+(?![\\s\\S])"},
+        "path": {"$ref": "source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/muxPath"}
+      }
+    },
+    "goDefinition": {
+      "type": "object", "additionalProperties": false,
+      "required": ["content_sha256", "end_byte", "path", "start_byte"],
+      "properties": {
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "end_byte": {"type": "integer", "minimum": 1, "maximum": 1073741824},
+        "path": {"$ref": "#/$defs/goPath"},
+        "start_byte": {"type": "integer", "minimum": 0, "maximum": 1073741823}
+      }
+    },
+    "goTarget": {
+      "type": "object", "additionalProperties": false,
+      "required": ["definition", "node_id"],
+      "properties": {
+        "definition": {"$ref": "#/$defs/goDefinition"},
+        "node_id": {"$ref": "#/$defs/proofIdentifier"}
+      }
+    },
+    "fileLocator": {
+      "type": "object", "additionalProperties": false,
+      "required": ["content_sha256", "path"],
+      "properties": {
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/jsonPath"}
+      }
+    },
+    "sqliteLocator": {
+      "type": "object", "additionalProperties": false,
+      "required": ["constant", "content_sha256", "path", "table"],
+      "properties": {
+        "constant": {"$ref": "#/$defs/bareIdentifier", "not": {"const": "_"}},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/rustPath"},
+        "table": {"$ref": "#/$defs/bareIdentifier"}
+      }
+    }
+  }
+}

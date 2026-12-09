@@ -14,6 +14,8 @@ import {
   readFileNoFollow,
 } from './scaffold-fs.mjs';
 
+import { REGISTRY_V45_POLICY_SHA256 as POLICY_SHA256, registryV44PinBytes } from './transaction-preflight-source/v44-projection.mjs';
+
 export const AUTHENTICATED_ADR_APPROVAL_LEGACY_FILES =
   AUTHENTICATED_ADR_APPROVAL_EXPECTED_FILES;
 const SOURCE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -38,8 +40,6 @@ const SUCCESS_MARKER = 'STRUCTURALLY_VALID_AUTHENTICATED_ADR_APPROVAL_V1_CANDIDA
   + '(declared structure/digests/relations only; no authentication, authorization, '
   + 'acceptance, persistence, effect, root-pin, time-currentness, '
   + 'revocation-currentness, CAS, or durability attestation)';
-const POLICY_SHA256 =
-  'bdd9034e83572ae0cb269a9de918df2021025580b7382b8825571335af6d1bac';
 
 const SOURCE_SHA256 = new Map([
   [ADR_0079, '087eb6f7e669c027802c0f1822c8091d2b2cfb405e72186a430e24dcfd34d194'],
@@ -76,8 +76,8 @@ const SOURCE_SHA256 = new Map([
   [join('harness', 'test_authenticated_adr_approval_contract.py'),
     'ba4bd8397a5fc7846ce02645baa74e3debf7f01511b1f182d909282ec9d40554'],
   [ADR_0080, 'd91548ab698db4137a7f96bf78070c45303e2201e017a2094c7b6ee48aac6563'],
-  [GOVERNANCE, 'ca9fd39367265a4214c1366fbdfb44e30a90b50c7f85e721dd24e40ae2ea2dba'],
-  [GOVERNANCE_TEST, '4e6299cb2297aff39ab813229fa5ce654ac7e2960ba195dc775cd977348594ea'],
+  [GOVERNANCE, '12e882934c25f6cbbf7eedc2615ad0f6f8ed337a61f021314f6657560c895b60'],
+  [GOVERNANCE_TEST, '1777131dfca84762371a07efa66f33fdf75c35effcc18ae805941089c8850330'],
 ]);
 
 export const AUTHENTICATED_ADR_APPROVAL_CONTRACT_TEST_ARGV = Object.freeze([
@@ -142,7 +142,7 @@ function assertExactSourceProjection(target) {
       `authenticated ADR approval target ${relative} must use mode 0644; operator remediation required`);
     const sourceBytes = readFileNoFollow(source, `candidate source ${relative}`);
     const targetBytes = readFileNoFollow(destination, `candidate target ${relative}`);
-    assert.equal(sha256(sourceBytes), SOURCE_SHA256.get(relative),
+    assert.equal(sha256(registryV44PinBytes(relative, sourceBytes)), SOURCE_SHA256.get(relative),
       `authenticated ADR approval source ${relative} physical SHA drifted`);
     assert.deepEqual(targetBytes, sourceBytes,
       `authenticated ADR approval target ${relative} must be byte-identical to source`);
@@ -153,7 +153,7 @@ function assertPolicyPin(target) {
   const path = join(target, POLICY);
   assertSafeRegularFile(path, `authenticated ADR approval policy ${POLICY}`);
   assert.equal(sha256(readFileNoFollow(path, POLICY)), POLICY_SHA256,
-    `${POLICY} must match its frozen v39 physical pin`);
+    `${POLICY} must match its active Registry v45 physical pin`);
 }
 
 function assertStrictProposedDecisions(target) {
@@ -243,7 +243,7 @@ export function assertNoAuthenticatedADRApprovalInstall(target) {
     assertLexicallyAbsent(join(target, ...parts), parts.join('/'));
   }
   const policy = readFileNoFollow(join(target, POLICY), POLICY, 'utf8');
-  assert.match(policy, /^version: 39$/m);
+  assert.match(policy, /^version: 45$/m);
   const candidate = topLevelPolicyBlock(
     policy, 'authenticated_adr_approval_v1_candidate_contract');
   assert.match(candidate, /^authenticated_adr_approval_v1_candidate_contract:$/m);

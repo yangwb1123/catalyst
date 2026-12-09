@@ -1,5 +1,5 @@
-// Test-only inverse projection of current Registry v39 through frozen v38/v37
-// into frozen Registry v36. It proves the inverse chain owns every shared byte.
+// Test-only inverse projection of current Registry v40 through frozen v39/v38/v37
+// into Registry v36. It proves the inverse chain owns every shared byte.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
@@ -18,7 +18,6 @@ import {
   seedRegistryV37Projection,
 } from './kernel-decision-reference-v37-projection.mjs';
 import {
-  discoveredRegistryV39OwnerFiles, REGISTRY_V39_OWNER_FILES,
   REGISTRY_V39_PRIOR_OWNER_FILES,
 } from './decision-capsule-structural-replay-v38-projection.mjs';
 import {
@@ -262,9 +261,6 @@ export function seedRegistryV36Projection(target) {
 }
 
 export function assertRegistryV36Projection(target, sourceRoot) {
-  assert.deepEqual(discoveredRegistryV39OwnerFiles(sourceRoot),
-    REGISTRY_V39_OWNER_FILES,
-    'current Registry v39 owner inventory must remain exact39 and closed');
   assert.deepEqual(REGISTRY_V38_OWNER_FILES, REGISTRY_V39_PRIOR_OWNER_FILES,
     'frozen v38 exact36 owner inventory must remain the v39 prior closure');
   for (const relative of KERNEL_OPERATIONAL_REFERENCE_EXPECTED_FILES) {

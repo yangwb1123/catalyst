@@ -27,6 +27,17 @@ pub trait HubStore: Send + Sync {
     /// Returns a structured storage error when the operation cannot complete.
     fn open_project(&self, absolute_path: &Path) -> Result<Project, HubStoreError>;
 
+    /// Finds one existing Project by its exact, normalized absolute path.
+    ///
+    /// Reads only the matching Project, without registering it, inspecting the
+    /// workspace, or loading other Hub entities. The lookup bounds the row count,
+    /// not the selected Project's field sizes.
+    ///
+    /// # Errors
+    ///
+    /// Returns a structured storage error when the lookup cannot complete.
+    fn project_by_path(&self, absolute_path: &Path) -> Result<Option<Project>, HubStoreError>;
+
     /// Loads the visible hub state for one scope.
     ///
     /// # Errors
@@ -94,6 +105,19 @@ pub trait HubStore: Send + Sync {
         &self,
         scope: &ConversationScope,
     ) -> Result<Vec<Conversation>, HubStoreError>;
+
+    /// Reads one Conversation's metadata by its exact ID, across all scopes.
+    ///
+    /// Does not load Prompts, filter by owner, or assess import eligibility.
+    /// The lookup bounds the row count, not the selected metadata's field sizes.
+    ///
+    /// # Errors
+    ///
+    /// Returns a structured storage error when the lookup cannot complete.
+    fn conversation_by_id(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Option<Conversation>, HubStoreError>;
 
     /// Appends a durable prompt, idempotently for identical request data.
     ///

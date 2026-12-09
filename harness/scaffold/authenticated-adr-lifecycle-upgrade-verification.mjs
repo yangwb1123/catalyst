@@ -15,6 +15,8 @@ import {
   readFileNoFollow,
 } from './scaffold-fs.mjs';
 
+import { REGISTRY_V45_POLICY_SHA256 as POLICY_SHA256, registryV44PinBytes } from './transaction-preflight-source/v44-projection.mjs';
+
 export const AUTHENTICATED_ADR_LIFECYCLE_LEGACY_FILES =
   AUTHENTICATED_ADR_LIFECYCLE_EXPECTED_FILES;
 const SOURCE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -46,8 +48,6 @@ const PACKAGE_FILES = [
   'documents.py', 'fixture.py', 'ledger.py', 'prerequisite.py', 'proposal.py',
   'shape.py', 'state.py',
 ];
-const POLICY_SHA256 =
-  'bdd9034e83572ae0cb269a9de918df2021025580b7382b8825571335af6d1bac';
 const SUCCESS_MARKER =
   'STRUCTURALLY_VALID_AUTHENTICATED_ADR_LIFECYCLE_V1_CANDIDATE '
   + '(declared exact bytes/digests/relations only; no Ed25519, external-root, '
@@ -91,8 +91,8 @@ const SOURCE_SHA256 = new Map([
     '5f0b40332a70a74548402b2163ba3269eabdfa732312aabaedcd976fe8aed543'],
   [ADR_0081, 'e5a8742a3f49757151ade8df8637ed7fdb9f8d5af1cbbe236e18f474982336bd'],
   [ADR_0083, 'bb79f21073d3d972f2b4493173d64056f915327dc03b9ca8f7497c2bc98e598e'],
-  [GOVERNANCE, '55a29a12a647e127a63e0f69354a70fe134e3a5a9f68995eec6e9a5871dab6f4'],
-  [GOVERNANCE_TEST, 'e5b3649e3f9facba83a4f10e2c1b13a1e5a320a9b5498bda6d4fdb1d3807e3f3'],
+  [GOVERNANCE, '6a1ad0243659a07b113afd39b4116752e8d811170aa8e940e5ec051b1766698a'],
+  [GOVERNANCE_TEST, '50c005f630b4656b1651d0221969741c9f567aa44c1205dea85883a82f02ff34'],
 ]);
 
 const DECISION_PINS = [
@@ -188,7 +188,7 @@ function assertExactSourceProjection(target) {
       `authenticated ADR lifecycle target ${relative} must use mode 0644; operator remediation required`);
     const sourceBytes = readFileNoFollow(source, `lifecycle source ${relative}`);
     const targetBytes = readFileNoFollow(destination, `lifecycle target ${relative}`);
-    assert.equal(sha256(sourceBytes), SOURCE_SHA256.get(relative),
+    assert.equal(sha256(registryV44PinBytes(relative, sourceBytes)), SOURCE_SHA256.get(relative),
       `authenticated ADR lifecycle source ${relative} physical SHA drifted`);
     assert.deepEqual(targetBytes, sourceBytes,
       `authenticated ADR lifecycle target ${relative} must be byte-identical to source`);
@@ -200,7 +200,7 @@ function assertPolicyPin(target) {
     const path = join(root, POLICY);
     assertSafeRegularFile(path, `${label} lifecycle policy ${POLICY}`);
     assert.equal(sha256(readFileNoFollow(path, `${label} ${POLICY}`)), POLICY_SHA256,
-      `${label} ${POLICY} must match its frozen v39 physical pin`);
+      `${label} ${POLICY} must match its active Registry v45 physical pin`);
   }
 }
 
@@ -310,7 +310,7 @@ export function assertNoAuthenticatedADRLifecycleInstall(target) {
       'lifecycle exact24 must never include a Go implementation');
   }
   const policy = readFileNoFollow(join(target, POLICY), POLICY, 'utf8');
-  assert.match(policy, /^version: 39$/m);
+  assert.match(policy, /^version: 45$/m);
   const lifecycle = topLevelPolicyBlock(
     policy, 'authenticated_adr_lifecycle_v1_candidate_contract');
   for (const key of [

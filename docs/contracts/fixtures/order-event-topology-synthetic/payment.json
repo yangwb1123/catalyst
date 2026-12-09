@@ -1,0 +1,27 @@
+{
+  "asyncapi": "3.0.0",
+  "id": "urn:forgeos:fixture:payment",
+  "info": {"title": "Synthetic Payment Fixture", "version": "1.0.0"},
+  "channels": {
+    "paymentStatus": {
+      "address": "order.status.changed.v1",
+      "messages": {"notice": {"$ref": "#/components/messages/OrderStatusChanged"}}
+    }
+  },
+  "operations": {
+    "onOrderStatusChanged": {
+      "action": "receive",
+      "channel": {"$ref": "#/channels/paymentStatus"},
+      "messages": [{"$ref": "#/channels/paymentStatus/messages/notice"}]
+    }
+  },
+  "components": {
+    "messages": {
+      "OrderStatusChanged": {
+        "name": "OrderStatusChanged",
+        "contentType": "application/json",
+        "payload": {"additionalProperties":false,"properties":{"orderId":{"type":"string"},"status":{"enum":["pending","paid","shipped"]}},"required":["orderId","status"],"type":"object"}
+      }
+    }
+  }
+}

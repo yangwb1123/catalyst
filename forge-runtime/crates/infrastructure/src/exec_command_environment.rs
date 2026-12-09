@@ -1,7 +1,8 @@
 use std::{collections::HashSet, ffi::OsString, process::Command};
 
 use forge_runtime_domain::execution::fabric::{
-    ENVIRONMENT_DIGEST_ALGORITHM, EnvironmentDigest, MAX_ENVIRONMENT_DIGEST_ENTRIES,
+    ENVIRONMENT_DIGEST_ALGORITHM, EnvironmentDigest, EnvironmentNotCapturedReason,
+    MAX_ENVIRONMENT_DIGEST_ENTRIES,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -79,30 +80,34 @@ where
     let mut failure = None;
     for (name, value) in variables {
         let Some(name) = name.to_str() else {
-            failure.get_or_insert("safe environment name is not valid UTF-8");
+            failure.get_or_insert(EnvironmentNotCapturedReason::SafeEnvironmentNameInvalidUtf8);
             continue;
         };
         let Some(canonical_name) = canonical_environment_name(name) else {
             continue;
         };
         if !seen.insert(canonical_name) {
-            failure.get_or_insert("safe environment contains duplicate names");
+            failure.get_or_insert(EnvironmentNotCapturedReason::SafeEnvironmentDuplicateNames);
             continue;
         }
         if canonical_name.len() > MAX_ENVIRONMENT_NAME_BYTES {
-            failure.get_or_insert("safe environment name exceeds capture bound");
+            failure.get_or_insert(
+                EnvironmentNotCapturedReason::SafeEnvironmentNameExceedsCaptureBound,
+            );
             continue;
         }
         let Some(value) = value.to_str() else {
-            failure.get_or_insert("safe environment value is not valid UTF-8");
+            failure.get_or_insert(EnvironmentNotCapturedReason::SafeEnvironmentValueInvalidUtf8);
             continue;
         };
         if value.len() > MAX_ENVIRONMENT_VALUE_BYTES {
-            failure.get_or_insert("safe environment value exceeds capture bound");
+            failure.get_or_insert(
+                EnvironmentNotCapturedReason::SafeEnvironmentValueExceedsCaptureBound,
+            );
             continue;
         }
         if entries.len() >= usize::from(MAX_ENVIRONMENT_DIGEST_ENTRIES) {
-            failure.get_or_insert("safe environment contains too many entries");
+            failure.get_or_insert(EnvironmentNotCapturedReason::SafeEnvironmentTooManyEntries);
             continue;
         }
         entries.push(EnvironmentVariable {
@@ -110,11 +115,18 @@ where
             value: value.to_owned(),
         });
     }
+    finish_capture(entries, failure)
+}
+
+fn finish_capture(
+    mut entries: Vec<EnvironmentVariable>,
+    failure: Option<EnvironmentNotCapturedReason>,
+) -> SafeEnvironment {
     entries.sort_by(|left, right| left.name.cmp(&right.name));
     let digest = match failure {
         Some(reason) => not_captured(reason),
         None if !entries.iter().any(|entry| entry.name == "PATH") => {
-            not_captured("safe environment does not contain PATH")
+            not_captured(EnvironmentNotCapturedReason::SafeEnvironmentMissingPath)
         }
         None => captured_digest(&entries),
     };
@@ -130,8 +142,12 @@ fn captured_digest(entries: &[EnvironmentVariable]) -> EnvironmentDigest {
     };
     let encoded = match serde_json::to_vec(&manifest) {
         Ok(encoded) if encoded.len() <= MAX_ENVIRONMENT_MANIFEST_BYTES => encoded,
-        Ok(_) => return not_captured("safe environment digest manifest exceeds bound"),
-        Err(_) => return not_captured("safe environment digest serialization failed"),
+        Ok(_) => {
+            return not_captured(EnvironmentNotCapturedReason::SafeEnvironmentManifestExceedsBound);
+        }
+        Err(_) => {
+            return not_captured(EnvironmentNotCapturedReason::SafeEnvironmentSerializationFailed);
+        }
     };
     let mut hasher = Sha256::new();
     hasher.update(ENVIRONMENT_DIGEST_DOMAIN);
@@ -149,13 +165,8 @@ fn captured_digest(entries: &[EnvironmentVariable]) -> EnvironmentDigest {
     }
 }
 
-fn not_captured(reason: &str) -> EnvironmentDigest {
-    EnvironmentDigest::NotCaptured {
-        reason: reason
-            .chars()
-            .take(forge_runtime_domain::execution::fabric::MAX_ENVIRONMENT_DIGEST_REASON_BYTES)
-            .collect(),
-    }
+fn not_captured(reason: EnvironmentNotCapturedReason) -> EnvironmentDigest {
+    EnvironmentDigest::NotCaptured { reason }
 }
 
 #[cfg(test)]
@@ -181,7 +192,7 @@ fn canonical_environment_name(name: &str) -> Option<&'static str> {
 }
 
 pub(crate) fn is_valid_environment_digest(value: &EnvironmentDigest) -> bool {
-    value.is_valid()
+    value.is_valid_for_local_process()
 }
 
 #[cfg(test)]

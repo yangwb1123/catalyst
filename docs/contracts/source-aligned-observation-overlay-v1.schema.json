@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-aligned-observation-overlay-v1.schema.json",
+  "title": "ForgeOS source-aligned observation overlay v1",
+  "description": "Content-addressed references to one exact v2 partial observation index and independently rebuilt release-workflow and event-topology attachments over the same ADR-0070 capture. This overlay is not a merged graph or external-state observation.",
+  "$comment": "Validate only the decoded published shape. Mandatory Go ReplayObservationOverlay cold-builds the base and all explicitly selected native artifacts from the supplied raw evidence, rebinds their source witnesses to one exact included regular capture, then compares the complete canonical overlay byte-for-byte. The schema does not prove canonical bytes, digests or digest equality, path ordering/uniqueness within the event attachment, aggregate input bytes, or admission in a source capture. Neither schema conformance nor successful replay proves inventory parity, system completeness, freshness, cross-surface dependencies, final assessment or authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "atomic", "attachments", "authority", "base_index", "canonicalization",
+    "coverage_aggregation", "cross_surface_dependencies", "freshness_status", "g3_eligible",
+    "investigation_required", "overlay_sha256", "project_id", "run_id", "source_alignment",
+    "source_envelope_sha256", "source_manifest_sha256", "source_snapshot_sha256", "system_knowledge_status"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.source-aligned-observation-overlay/v1"},
+    "atomic": {"const": false},
+    "attachments": {"$ref": "#/$defs/attachments"},
+    "authority": {"const": "none"},
+    "base_index": {"$ref": "#/$defs/baseIndex"},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "coverage_aggregation": {"const": "not_performed"},
+    "cross_surface_dependencies": {"const": "unknown"},
+    "freshness_status": {"const": "unknown"},
+    "g3_eligible": {"const": false},
+    "investigation_required": {"const": true},
+    "overlay_sha256": {"$ref": "#/$defs/sha256"},
+    "project_id": {"$ref": "#/$defs/identifier"},
+    "run_id": {"$ref": "#/$defs/identifier"},
+    "source_alignment": {"const": "matched_input_preimages"},
+    "source_envelope_sha256": {"$ref": "#/$defs/sha256"},
+    "source_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "source_snapshot_sha256": {"$ref": "#/$defs/sha256"},
+    "system_knowledge_status": {"const": "unknown"}
+  },
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "overlay_digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "overlay_digest_domain": "forgeos.governance.source-aligned-observation-overlay.v1",
+    "overlay_digest_preimage": "The whole canonical overlay with only overlay_sha256 set to the empty string.",
+    "artifact_digest_semantics": "Each artifact_sha256 is the SHA-256 of the complete native wire bytes. The base index_sha256 and per-attachment native_sha256 are the original domain seals, not blanket verification of the native facts.",
+    "source_digest_semantics": "Each witness content_sha256 covers exact raw source bytes; entry, path, source envelope, source manifest and source snapshot digests retain their ADR-0070 meanings."
+  },
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"
+    },
+    "repoPath": {
+      "type": "string", "minLength": 1, "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/){0,255}[^/\\\\]+(?![\\s\\S])",
+      "not": {"anyOf": [
+        {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+        {"pattern": "(?:^|/)(?:\\.[gG][iI][tT]|\\.[fF][oO][rR][gG][eE]|\\.[aA][wW][sS]|\\.[aA][zZ][uU][rR][eE]|\\.[gG][nN][uU][pP][gG]|\\.[sS][sS][hH]|[sS][eE][cC][rR][eE][tT][sS])(?:/|(?![\\s\\S]))"},
+        {"pattern": "(?:^|/)\\.[eE][nN][vV]\\.[^/]*(?![\\s\\S])"},
+        {"pattern": "(?:^|/)(?:\\.[dD][oO][cC][kK][eE][rR][cC][fF][gG]|\\.[eE][nN][vV]|\\.[nN][eE][tT][rR][cC]|\\.[nN][pP][mM][rR][cC]|\\.[pP][yY][pP][iI][rR][cC]|[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS](?:\\.[jJ][sS][oO][nN])?|[sS][eE][rR][vV][iI][cC][eE]-[aA][cC][cC][oO][uU][nN][tT]\\.[jJ][sS][oO][nN]|[iI][dD]_[dD][sS][aA]|[iI][dD]_[eE][cC][dD][sS][aA]|[iI][dD]_[eE][dD]25519|[iI][dD]_[rR][sS][aA]|[kK][uU][bB][eE][cC][oO][nN][fF][iI][gG])(?![\\s\\S])"},
+        {"pattern": "\\.(?:[jJ][kK][sS]|[kK][eE][yY]|[kK][eE][yY][sS][tT][oO][rR][eE]|[pP]12|[pP][fF][xX]|[pP][eE][mM])(?![\\s\\S])"}
+      ]}
+    },
+    "baseIndex": {
+      "type": "object", "additionalProperties": false,
+      "required": ["api_version", "artifact_sha256", "index_sha256"],
+      "properties": {
+        "api_version": {"const": "forgeos.governance.source-aligned-partial-observation-index/v2"},
+        "artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "index_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "attachments": {
+      "type": "array", "minItems": 1, "maxItems": 2,
+      "description": "One or two distinct selected native families, sorted by their profile IDs. Omitted families are not observed.",
+      "oneOf": [
+        {
+          "maxItems": 1,
+          "items": {"oneOf": [{"$ref": "#/$defs/eventAttachment"}, {"$ref": "#/$defs/releaseAttachment"}]}
+        },
+        {
+          "minItems": 2, "items": false,
+          "prefixItems": [{"$ref": "#/$defs/eventAttachment"}, {"$ref": "#/$defs/releaseAttachment"}]
+        }
+      ]
+    },
+    "attachment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["api_version", "artifact_sha256", "native_sha256", "observation_status", "profile", "witnesses"],
+      "properties": {
+        "api_version": {"type": "string"},
+        "artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "native_sha256": {"$ref": "#/$defs/sha256"},
+        "observation_status": {"type": "string"},
+        "profile": {"type": "string"},
+        "witnesses": {"type": "array"}
+      }
+    },
+    "eventAttachment": {
+      "$ref": "#/$defs/attachment",
+      "properties": {
+        "api_version": {"const": "forgeos.governance.source-bound-event-topology-prescan/v1"},
+        "observation_status": {"const": "unknown"},
+        "profile": {"const": "explicit-asyncapi-event-topology-prescan-v1"},
+        "witnesses": {
+          "maxItems": 33, "uniqueItems": true,
+          "items": {"oneOf": [{"$ref": "#/$defs/asyncWitness"}, {"$ref": "#/$defs/registryWitness"}]},
+          "allOf": [
+            {"contains": {"$ref": "#/$defs/asyncWitness"}, "minContains": 0, "maxContains": 32},
+            {"contains": {"$ref": "#/$defs/registryWitness"}, "minContains": 0, "maxContains": 1}
+          ],
+          "description": "Zero to 32 selected AsyncAPI documents and at most one admitted explicit registry. An omitted or absent registry does not create a witness. Replay determines which, if any, exact selections were admitted."
+        }
+      }
+    },
+    "releaseAttachment": {
+      "$ref": "#/$defs/attachment",
+      "properties": {
+        "api_version": {"const": "forgeos.governance.source-bound-release-workflow-declarations/v1"},
+        "observation_status": {"const": "partial"},
+        "profile": {"const": "forgeos-closed-deploy-planning-workflow-v1"},
+        "witnesses": {
+          "minItems": 1, "maxItems": 1, "items": false,
+          "prefixItems": [{"$ref": "#/$defs/releaseWitness"}]
+        }
+      }
+    },
+    "witness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["bytes", "content_sha256", "entry_sha256", "path", "path_sha256", "profile"],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 1},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/repoPath"},
+        "path_sha256": {"$ref": "#/$defs/sha256"},
+        "profile": {"type": "string"}
+      }
+    },
+    "asyncWitness": {
+      "$ref": "#/$defs/witness",
+      "properties": {
+        "bytes": {"maximum": 524288},
+        "path": {"pattern": "\\.json(?![\\s\\S])"},
+        "profile": {"const": "asyncapi-3.0-declarations-v1"}
+      }
+    },
+    "registryWitness": {
+      "$ref": "#/$defs/witness",
+      "properties": {
+        "bytes": {"maximum": 65536},
+        "path": {"pattern": "^(?:[A-Za-z0-9._-]{1,255}/)*[A-Za-z0-9._-]{1,255}(?![\\s\\S])"},
+        "profile": {"const": "explicit-event-topology-registry-v1"}
+      }
+    },
+    "releaseWitness": {
+      "$ref": "#/$defs/witness",
+      "properties": {
+        "bytes": {"maximum": 65536},
+        "path": {"const": ".agent/workflows/deploy.yml"},
+        "profile": {"const": "forgeos-closed-deploy-planning-workflow-v1"}
+      }
+    }
+  }
+}

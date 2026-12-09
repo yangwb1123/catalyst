@@ -1,6 +1,6 @@
 use crate::{
     Message, PROTOCOL_VERSION, RUN_STORE_VERSION, RunOutcome, RunRecord, RuntimeEvent,
-    RuntimeEventKind, ToolCall,
+    RuntimeEventKind, ToolCall, execution::fabric::LocalEvidenceValidation,
 };
 
 #[path = "run_journal_state.rs"]
@@ -202,26 +202,27 @@ impl RunJournalCursor {
 
     fn validate_execution_evidence(&self, event: &RuntimeEvent) -> Result<(), RunJournalError> {
         let RuntimeEventKind::ToolFinished {
+            call_id,
             name,
             output,
+            is_error,
             truncated,
             execution_evidence: Some(evidence),
-            ..
         } = &event.kind
         else {
             return Ok(());
         };
-        if name != "exec_command"
-            || evidence
-                .validate_local(
-                    &self.conversation_id,
-                    &self.run_id,
-                    event.seq,
-                    output,
-                    *truncated,
-                )
-                .is_err()
-        {
+        let context = LocalEvidenceValidation {
+            session_id: &self.conversation_id,
+            run_id: &self.run_id,
+            call_id,
+            tool_name: name,
+            finished_sequence: event.seq,
+            output,
+            is_error: *is_error,
+            truncated: *truncated,
+        };
+        if evidence.validate_local(&context).is_err() {
             return Err(journal_error(
                 "execution evidence does not match the local ToolStarted invocation",
             ));

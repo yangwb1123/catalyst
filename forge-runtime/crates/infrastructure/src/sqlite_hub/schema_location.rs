@@ -22,6 +22,18 @@ pub(super) fn prepare(path: &Path) -> Result<(), HubStoreError> {
     reject_symlink(path)
 }
 
+/// A coordination key only; all filesystem checks and I/O still use `path`.
+pub(super) fn open_key(path: &Path) -> Result<PathBuf, HubStoreError> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| unavailable("Hub path has no parent"))?;
+    let leaf = path
+        .file_name()
+        .ok_or_else(|| unavailable("Hub path has no file name"))?;
+    let parent = fs::canonicalize(parent).map_err(unavailable)?;
+    Ok(parent.join(leaf))
+}
+
 pub(super) fn restrict(path: &Path) -> Result<(), HubStoreError> {
     restrict_file_permissions(path)?;
     restrict_auxiliary_permissions(path)

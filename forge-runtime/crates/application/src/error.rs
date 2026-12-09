@@ -6,6 +6,8 @@ pub enum RuntimeError {
     Provider(#[from] ProviderError),
     #[error("model protocol failed: {0}")]
     Protocol(String),
+    #[error("assistant response did not satisfy the requested JSON schema")]
+    ResponseSchema,
     #[error("event sink failed: {0}")]
     EventSink(#[from] EventSinkError),
     #[error("tool catalog failed: {0}")]
@@ -28,6 +30,7 @@ impl RuntimeError {
         match self {
             Self::Provider(_) => "provider_error",
             Self::Protocol(_) => "model_protocol_error",
+            Self::ResponseSchema => "response_schema_invalid",
             Self::EventSink(_) => "event_sink_error",
             Self::ToolCatalog(_) => "tool_catalog_error",
             Self::Workspace(_) => "workspace_unavailable",
@@ -68,6 +71,8 @@ pub enum RunError {
     },
     #[error("Run must be terminal-completed before assistant reconciliation")]
     NotCompleted,
+    #[error("completed answer does not satisfy the persisted response schema")]
+    ResponseSchema,
     #[error("run restart requires a terminal source Run")]
     RestartSourceNotTerminal,
     #[error("run restart idempotency key is already owned by another Run operation")]

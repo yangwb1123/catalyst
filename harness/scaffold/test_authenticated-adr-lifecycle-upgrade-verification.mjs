@@ -56,6 +56,24 @@ import {
   REGISTRY_V39_SHARED_OWNER_FILES,
 } from './decision-capsule-structural-replay-v38-projection.mjs';
 import {
+  REGISTRY_V40_ADDED_FILES, REGISTRY_V40_SHARED_OWNER_FILES,
+} from './change-intake-orchestration-v39-projection.mjs';
+import {
+  REGISTRY_V41_ADDED_FILES, REGISTRY_V41_SHARED_OWNER_FILES,
+} from './authorized-transaction-spec-unsigned-projection-v40-projection.mjs';
+import {
+  REGISTRY_V42_ADDED_FILES, REGISTRY_V42_SHARED_OWNER_FILES,
+} from './proposal-bound-grant-request-v41-projection.mjs';
+import {
+  REGISTRY_V43_ADDED_FILES, REGISTRY_V43_SHARED_OWNER_FILES,
+} from './grant-request-set-v42-projection.mjs';
+import {
+  REGISTRY_V44_ADDED_FILES, REGISTRY_V44_SHARED_OWNER_FILES,
+} from './planning-capability-owner-graph-snapshot-v43-projection.mjs';
+import {
+  REGISTRY_V45_ADDED_FILES, REGISTRY_V45_SHARED_OWNER_FILES,
+} from './transaction-preflight-source/v44-projection.mjs';
+import {
   DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES,
 } from './decision-capsule-structural-replay-copy-fragment.mjs';
 import {
@@ -105,7 +123,10 @@ const CURRENT_OWNER_FILES = [
 const UPGRADE_OWNER_FILES = [...new Set([
   ...CURRENT_OWNER_FILES, ...REGISTRY_V36_OWNER_FILES,
   ...CONCURRENT_CURRENT_FILES, ...REGISTRY_V37_OWNER_FILES,
-  ...REGISTRY_V39_SHARED_OWNER_FILES,
+  ...REGISTRY_V39_SHARED_OWNER_FILES, ...REGISTRY_V40_SHARED_OWNER_FILES,
+  ...REGISTRY_V41_SHARED_OWNER_FILES, ...REGISTRY_V42_SHARED_OWNER_FILES,
+  ...REGISTRY_V43_SHARED_OWNER_FILES,
+  ...REGISTRY_V44_SHARED_OWNER_FILES, ...REGISTRY_V45_SHARED_OWNER_FILES,
 ])];
 const UPGRADE_ADDED_FILES = new Set([
   ...AUTHENTICATED_ADR_LIFECYCLE_EXPECTED_FILES,
@@ -114,6 +135,11 @@ const UPGRADE_ADDED_FILES = new Set([
   ...KERNEL_OPERATIONAL_REFERENCE_EXPECTED_FILES,
   ...KERNEL_DECISION_REFERENCE_EXPECTED_FILES,
   ...DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES,
+  ...REGISTRY_V40_ADDED_FILES,
+  ...REGISTRY_V41_ADDED_FILES,
+  ...REGISTRY_V42_ADDED_FILES,
+  ...REGISTRY_V43_ADDED_FILES,
+  ...REGISTRY_V44_ADDED_FILES, ...REGISTRY_V45_ADDED_FILES,
 ]);
 const UPGRADE_CHANGED_OWNER_FILES = UPGRADE_OWNER_FILES.filter(
   (relative) => !UPGRADE_ADDED_FILES.has(relative));
@@ -262,7 +288,7 @@ test('source-only boundary rejects authority, service, state, Skill and route no
 
   const text = original.toString('utf8');
   for (const mutation of [
-    text.replace('version: 39', 'version: 35'),
+    text.replace('version: 45', 'version: 35'),
     text.replace('    ed25519_or_signature_verification: false',
       '    ed25519_or_signature_verification: true'),
     text.replace('    copies_go_contract_or_authority: false',
@@ -293,12 +319,7 @@ test('v33 projection upgrade restores exact28 and all current shared wiring', (t
     from: SOURCE_ROOT, target, apply: true, backup: true, prune: false,
   });
   assert.deepEqual([...restored.drift.added].sort(),
-    [...AUTHENTICATED_ADR_LIFECYCLE_EXPECTED_FILES,
-      ...AUTHENTICATED_ADR_LIFECYCLE_AUTHORITY_EVIDENCE_EXPECTED_FILES,
-      ...LEGACY_GOVERNANCE_READ_IMPORT_EXPECTED_FILES,
-      ...KERNEL_OPERATIONAL_REFERENCE_EXPECTED_FILES,
-      ...KERNEL_DECISION_REFERENCE_EXPECTED_FILES,
-      ...DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES].sort());
+    [...UPGRADE_ADDED_FILES].sort());
   assert.deepEqual([...restored.drift.changed].sort(),
     [...UPGRADE_CHANGED_OWNER_FILES].sort());
   for (const relative of UPGRADE_CHANGED_OWNER_FILES) {

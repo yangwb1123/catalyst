@@ -30,6 +30,55 @@ function clippedOutput(output) {
   return `${text.slice(0, 300)} … ${text.slice(-480)}`;
 }
 
+const MAX_RUST_FAILURE_NAMES = 8;
+const MAX_RUST_FOOTER_NAMES = 4096;
+const MAX_RUST_SCAN_CHARS = 32 * 1024 * 1024;
+const RUST_SUMMARY_START = /(?:^|\n)test result:/g;
+const RUST_FOOTER_NAME = /^ {4}([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)(?![\s\S])/;
+const RUST_FAILURE_COUNT = /^test result: FAILED\. [0-9]{1,10} passed; ([1-9][0-9]{0,9}) failed; [0-9]{1,10} ignored; [0-9]{1,10} measured; [0-9]{1,10} filtered out(?:; finished in [0-9]{1,10}\.[0-9]{2}s)?(?![\s\S])/;
+
+function previousRustFooterLine(text, start) {
+  if (start <= 0 || text[start - 1] !== '\n') return null;
+  const end = start - 1;
+  const previous = end === 0 ? 0 : text.lastIndexOf('\n', end - 1) + 1;
+  if (end - previous > 101) return null; // four spaces, 96 ASCII bytes, optional CR
+  return { start: previous, value: text.slice(previous, end).replace(/\r$/, '') };
+}
+
+function rustFooterNames(text, summaryStart) {
+  const next = text.indexOf('\n', summaryStart);
+  const end = next === -1 ? text.length : next;
+  if (end - summaryStart > 200) return null;
+  const summary = RUST_FAILURE_COUNT.exec(text.slice(summaryStart, end).replace(/\r$/, ''));
+  const count = Number(summary?.[1]);
+  if (!summary || count > MAX_RUST_FOOTER_NAMES) return null;
+  let line = previousRustFooterLine(text, summaryStart);
+  if (line?.value !== '') return null;
+  const all = new Set();
+  for (let index = 0; index < count; index++) {
+    line = previousRustFooterLine(text, line.start);
+    const name = line && RUST_FOOTER_NAME.exec(line.value)?.[1];
+    if (!name || name.length > 96 || all.has(name)) return null;
+    all.add(name);
+  }
+  return previousRustFooterLine(text, line.start)?.value === 'failures:' ? [...all].sort() : null;
+}
+
+function reportedRustTestCases(text) {
+  if (typeof text !== 'string' || text.length > MAX_RUST_SCAN_CHARS) return '';
+  // Earlier banners, progress rows and even whole footers can occur inside a
+  // captured panic. Never fall back to them if the final footer is unusable.
+  // Separation excludes stderr; it does not authenticate arbitrary stdout.
+  let lastSummary = -1;
+  for (const marker of text.matchAll(RUST_SUMMARY_START)) {
+    lastSummary = marker.index + (marker[0][0] === '\n' ? 1 : 0);
+  }
+  const names = lastSummary === -1 ? null : rustFooterNames(text, lastSummary);
+  if (!names?.length) return '';
+  const more = names.length > MAX_RUST_FAILURE_NAMES ? ' (more omitted)' : '';
+  return `; reported Rust test cases: ${names.slice(0, MAX_RUST_FAILURE_NAMES).join(', ')}${more}`;
+}
+
 // Successful exit is necessary but not sufficient for a project-test PASS.
 // Return a positive observable execution count, 0 for a recognized zero-test
 // run, or null when the runner output cannot prove that any test executed.
@@ -141,10 +190,12 @@ export function executeCommandPlan(plan, exec) {
   if (result?.ok) return successfulPlanResult(plan, result, exec, label, command);
   const output = clippedOutput(result?.out);
   const suffix = output ? ` — ${output}` : '';
+  const cases = plan.lang === 'rust' && plan.operation === 'test' && result?.code === 101
+    ? reportedRustTestCases(result.rawStdout) : '';
   return {
     lang: plan.lang,
     status: FAIL,
     category: APPLICABLE,
-    detail: `${label}: ${command} FAIL (exit ${result?.code ?? 'unavailable'})${suffix}`,
+    detail: `${label}: ${command} FAIL (exit ${result?.code ?? 'unavailable'})${suffix}${cases}`,
   };
 }

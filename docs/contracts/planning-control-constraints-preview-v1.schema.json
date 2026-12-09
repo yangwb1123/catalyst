@@ -1,0 +1,458 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/planning-control-constraints-preview-v1.schema.json",
+  "title": "ForgeOS planning control constraints preview v1",
+  "description": "Replayable lower bounds for workflows, engineering checks, reviewers and human approval, with an inert intake-to-implementation lifecycle topology.",
+  "$comment": "This schema validates only the decoded report. Independently invoke Go planningconstraints.Replay to reconstruct both upstream projections and verify exact input bindings, capture ancestry, artifact and report digests, declared identities, and canonical bytes. Shape or replay does not prove source-tree equivalence, effective materiality, currentness, authenticated independent review, applicability or approval. These dependencies and waves preview ordering only; they do not run gates, select a workflow, perform an Assessment Join, authorize or make work execution-ready.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "assessment_join_status",
+    "authorization_decision",
+    "canonicalization",
+    "change_id",
+    "execution_ready",
+    "freshness_status",
+    "g3_eligible",
+    "obligations",
+    "prerequisites",
+    "project_id",
+    "report_sha256",
+    "requires_investigation",
+    "run_id",
+    "source_envelope_sha256",
+    "source_manifest_sha256",
+    "source_snapshot_sha256",
+    "topology"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.planning-control-constraints-preview/v1"},
+    "assessment_join_status": {"const": "not_performed"},
+    "authorization_decision": {"const": "none"},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "change_id": {"$ref": "#/$defs/changeIdentifier"},
+    "execution_ready": {"const": false},
+    "freshness_status": {"const": "unknown"},
+    "g3_eligible": {"const": false},
+    "obligations": {"$ref": "#/$defs/obligations"},
+    "prerequisites": {"$ref": "#/$defs/prerequisites"},
+    "project_id": {"$ref": "#/$defs/identifier"},
+    "report_sha256": {"$ref": "#/$defs/sha256"},
+    "requires_investigation": {"const": true},
+    "run_id": {"$ref": "#/$defs/identifier"},
+    "source_envelope_sha256": {"$ref": "#/$defs/sha256"},
+    "source_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "source_snapshot_sha256": {"$ref": "#/$defs/sha256"},
+    "topology": {"$ref": "#/$defs/topology"}
+  },
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "report_digest_domain": "forgeos.governance.planning-control-constraints-preview.v1",
+    "report_digest_preimage": "The whole report with only report_sha256 set to the empty string."
+  },
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {"type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"},
+    "changeIdentifier": {"type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[a-z0-9][a-z0-9._:-]*(?![\\s\\S])"},
+    "policyWitness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bytes", "content_sha256", "entry_sha256", "path", "path_sha256"],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 1048576},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"type": "string", "minLength": 1, "maxLength": 160},
+        "path_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "obligations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend_policy_proof",
+        "effective_materiality",
+        "engineering_gates",
+        "highest_known_risk",
+        "human_approval",
+        "independent_risk_review",
+        "minimum_materiality",
+        "minimum_workflow",
+        "proof_obligations",
+        "required_reviewers",
+        "required_workflows",
+        "scope",
+        "separation_of_duties",
+        "workflow_policy_proof"
+      ],
+      "properties": {
+        "backend_policy_proof": {
+          "$ref": "#/$defs/policyWitness",
+          "properties": {
+            "content_sha256": {"const": "c395aada1fe81343c0c25c9d3554282560f00bf90d6609b09468dead17d726be"},
+            "path": {"const": ".agent/engineering/backend-decision-gates.yml"}
+          }
+        },
+        "effective_materiality": {"const": "unknown"},
+        "engineering_gates": {"type": "array", "uniqueItems": true, "maxItems": 16, "items": {"enum": ["arch", "build", "complexity", "lint", "security", "test"]}},
+        "highest_known_risk": {"enum": ["unknown", "low", "medium", "high", "critical"]},
+        "human_approval": {"$ref": "#/$defs/humanApproval"},
+        "independent_risk_review": {"$ref": "#/$defs/independentRiskReview"},
+        "minimum_materiality": {"enum": ["", "L0", "L1", "L2", "L3", "L4"]},
+        "minimum_workflow": {"enum": ["", "W0_direct", "W1_standard", "W2_assured", "W3_systemic"]},
+        "proof_obligations": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 16,
+          "items": {
+            "enum": [
+              "architecture_decision",
+              "changed_scope",
+              "command_evidence",
+              "governance_validation",
+              "impact_report",
+              "operator_evidence",
+              "regression_evidence",
+              "release_boundary_evidence",
+              "review_verdict",
+              "rollback_plan",
+              "structural_gate"
+            ]
+          }
+        },
+        "required_reviewers": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 16,
+          "items": {"enum": ["architect", "cto", "performance-engineer", "qa", "release-engineer", "reviewer", "security-engineer"]}
+        },
+        "required_workflows": {"type": "array", "uniqueItems": true, "maxItems": 16, "items": {"enum": ["build", "deploy", "design", "discover", "evolve", "review"]}},
+        "scope": {"const": "known_lower_bound_only"},
+        "separation_of_duties": {"$ref": "#/$defs/separationOfDuties"},
+        "workflow_policy_proof": {
+          "$ref": "#/$defs/policyWitness",
+          "properties": {
+            "content_sha256": {"const": "7a6c497143759e4095846f88689a3b1b031399c100dfcdf88ea32d26667b3d21"},
+            "path": {"const": ".agent/engineering/workflow-profiles.yml"}
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "minimum_materiality": {"const": ""},
+            "minimum_workflow": {"const": ""},
+            "engineering_gates": {"const": []},
+            "proof_obligations": {"const": []},
+            "required_reviewers": {"const": []},
+            "required_workflows": {"const": []}
+          }
+        },
+        {
+          "properties": {
+            "minimum_materiality": {"const": "L0"},
+            "minimum_workflow": {"const": "W0_direct"},
+            "engineering_gates": {"const": ["build", "lint"]},
+            "proof_obligations": {"const": ["changed_scope", "command_evidence", "governance_validation", "structural_gate"]},
+            "required_reviewers": {"const": []},
+            "required_workflows": {"const": ["build"]}
+          }
+        },
+        {
+          "properties": {
+            "minimum_materiality": {"const": "L1"},
+            "minimum_workflow": {"const": "W1_standard"},
+            "engineering_gates": {"const": ["build", "complexity", "lint", "test"]},
+            "proof_obligations": {"const": ["changed_scope", "command_evidence", "governance_validation", "regression_evidence", "review_verdict", "structural_gate"]},
+            "required_reviewers": {"const": ["qa", "reviewer"]},
+            "required_workflows": {"const": ["build"]}
+          }
+        },
+        {
+          "properties": {
+            "minimum_materiality": {"const": "L2"},
+            "minimum_workflow": {"const": "W2_assured"},
+            "engineering_gates": {"const": ["arch", "build", "complexity", "lint", "security", "test"]},
+            "proof_obligations": {
+              "const": [
+                "changed_scope",
+                "command_evidence",
+                "governance_validation",
+                "impact_report",
+                "regression_evidence",
+                "review_verdict",
+                "rollback_plan",
+                "structural_gate"
+              ]
+            },
+            "required_reviewers": {"const": ["architect", "qa", "reviewer", "security-engineer"]},
+            "required_workflows": {"const": ["build", "design", "discover", "review"]}
+          }
+        },
+        {
+          "properties": {
+            "minimum_materiality": {"enum": ["L3", "L4"]},
+            "minimum_workflow": {"const": "W3_systemic"},
+            "engineering_gates": {"const": ["arch", "build", "complexity", "lint", "security", "test"]},
+            "proof_obligations": {
+              "const": [
+                "architecture_decision",
+                "changed_scope",
+                "command_evidence",
+                "governance_validation",
+                "impact_report",
+                "operator_evidence",
+                "regression_evidence",
+                "release_boundary_evidence",
+                "review_verdict",
+                "rollback_plan",
+                "structural_gate"
+              ]
+            },
+            "required_reviewers": {"const": ["architect", "cto", "performance-engineer", "qa", "release-engineer", "reviewer", "security-engineer"]},
+            "required_workflows": {"const": ["build", "deploy", "design", "discover", "evolve", "review"]}
+          }
+        }
+      ],
+      "allOf": [
+        {
+          "if": {"properties": {"highest_known_risk": {"enum": ["high", "critical"]}}},
+          "then": {
+            "allOf": [
+              {"properties": {"human_approval": {"properties": {"reasons": {"contains": {"const": "declared_high_or_critical_hazard"}}}}}},
+              {"properties": {"independent_risk_review": {"properties": {"reasons": {"contains": {"const": "declared_high_or_critical_hazard"}}}}}}
+            ]
+          },
+          "else": {
+            "allOf": [
+              {"properties": {"human_approval": {"properties": {"reasons": {"not": {"contains": {"const": "declared_high_or_critical_hazard"}}}}}}},
+              {"properties": {"independent_risk_review": {"properties": {"reasons": {"not": {"contains": {"const": "declared_high_or_critical_hazard"}}}}}}}
+            ]
+          }
+        },
+        {
+          "if": {"properties": {"minimum_materiality": {"enum": ["L2", "L3", "L4"]}}},
+          "then": {"properties": {"human_approval": {"properties": {"reasons": {"contains": {"const": "workflow_policy_floor"}}}}}},
+          "else": {"properties": {"human_approval": {"properties": {"reasons": {"not": {"contains": {"const": "workflow_policy_floor"}}}}}}}
+        },
+        {
+          "if": {"properties": {"minimum_materiality": {"enum": ["L3", "L4"]}}},
+          "then": {
+            "allOf": [
+              {"properties": {"independent_risk_review": {"properties": {"reasons": {"contains": {"const": "materiality_floor"}}}}}},
+              {"properties": {"separation_of_duties": {"properties": {"requirement": {"const": "required"}}}}}
+            ]
+          },
+          "else": {
+            "allOf": [
+              {"properties": {"independent_risk_review": {"properties": {"reasons": {"not": {"contains": {"const": "materiality_floor"}}}}}}},
+              {"properties": {"separation_of_duties": {"properties": {"requirement": {"const": "undetermined"}}}}}
+            ]
+          }
+        }
+      ]
+    },
+    "humanApproval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_status", "reasons", "requirement"],
+      "properties": {
+        "evidence_status": {"const": "not_evaluated"},
+        "reasons": {"enum": [[], ["declared_high_or_critical_hazard"], ["workflow_policy_floor"], ["declared_high_or_critical_hazard", "workflow_policy_floor"]]},
+        "requirement": {"enum": ["required", "undetermined"]}
+      },
+      "if": {"properties": {"reasons": {"const": []}}},
+      "then": {"properties": {"requirement": {"const": "undetermined"}}},
+      "else": {"properties": {"requirement": {"const": "required"}}}
+    },
+    "independentRiskReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reasons", "requirement"],
+      "properties": {
+        "reasons": {"enum": [[], ["declared_high_or_critical_hazard"], ["materiality_floor"], ["declared_high_or_critical_hazard", "materiality_floor"]]},
+        "requirement": {"enum": ["required", "undetermined"]}
+      },
+      "if": {"properties": {"reasons": {"const": []}}},
+      "then": {"properties": {"requirement": {"const": "undetermined"}}},
+      "else": {"properties": {"requirement": {"const": "required"}}}
+    },
+    "separationOfDuties": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["identity_status", "requirement"],
+      "properties": {"identity_status": {"enum": ["unverified", "declared_identity_conflict"]}, "requirement": {"enum": ["required", "undetermined"]}}
+    },
+    "prerequisites": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assessment_artifact_sha256",
+        "assessment_report_sha256",
+        "context_package_raw_sha256",
+        "context_sha256",
+        "context_source_tree_sha256",
+        "context_tree_alignment",
+        "design_bindings_sha256",
+        "design_manifest_raw_sha256",
+        "graph_status",
+        "planning_artifact_sha256",
+        "planning_report_sha256",
+        "shared_document_binding"
+      ],
+      "properties": {
+        "assessment_artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "assessment_report_sha256": {"$ref": "#/$defs/sha256"},
+        "context_package_raw_sha256": {"$ref": "#/$defs/sha256"},
+        "context_sha256": {"$ref": "#/$defs/sha256"},
+        "context_source_tree_sha256": {"$ref": "#/$defs/sha256"},
+        "context_tree_alignment": {"const": "unknown"},
+        "design_bindings_sha256": {"$ref": "#/$defs/sha256"},
+        "design_manifest_raw_sha256": {"$ref": "#/$defs/sha256"},
+        "graph_status": {"enum": ["not_observed", "index_not_bound_to_capture", "source_bound_partial_only"]},
+        "planning_artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "planning_report_sha256": {"$ref": "#/$defs/sha256"},
+        "shared_document_binding": {"const": "matched_captured_raw_files"}
+      }
+    },
+    "topology": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodes", "scope", "status", "waves"],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "minItems": 18,
+          "maxItems": 18,
+          "items": false,
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/lifecycleNode",
+              "properties": {"depends_on": {"const": []}, "id": {"const": "step:00:intake_routing"}, "kind": {"const": "lifecycle_step"}}
+            },
+            {
+              "$ref": "#/$defs/lifecycleNode",
+              "properties": {
+                "depends_on": {"const": ["step:00:intake_routing"]},
+                "id": {"const": "join:planning_authorization"},
+                "kind": {"const": "control_plane_join"}
+              }
+            },
+            {
+              "$ref": "#/$defs/lifecycleNode",
+              "properties": {"depends_on": {"const": ["join:planning_authorization"]}, "id": {"const": "gate:G0"}, "kind": {"const": "lifecycle_gate"}}
+            },
+            {
+              "$ref": "#/$defs/lifecycleNode",
+              "properties": {"depends_on": {"const": ["gate:G0"]}, "id": {"const": "step:01:requirement_baseline"}, "kind": {"const": "lifecycle_step"}}
+            },
+            {
+              "$ref": "#/$defs/lifecycleNode",
+              "properties": {"depends_on": {"const": ["step:01:requirement_baseline"]}, "id": {"const": "gate:G1"}, "kind": {"const": "lifecycle_gate"}}
+            },
+            {
+              "$ref": "#/$defs/designSlotNode",
+              "properties": {"depends_on": {"const": ["gate:G1"]}, "id": {"const": "slot:02"}, "kind": {"const": "design_slot_check"}}
+            },
+            {
+              "$ref": "#/$defs/designSlotNode",
+              "properties": {"depends_on": {"const": ["slot:02"]}, "id": {"const": "slot:03"}, "kind": {"const": "design_slot_check"}}
+            },
+            {
+              "$ref": "#/$defs/designSlotNode",
+              "properties": {"depends_on": {"const": ["slot:02"]}, "id": {"const": "slot:04"}, "kind": {"const": "design_slot_check"}}
+            },
+            {
+              "$ref": "#/$defs/lifecycleNode",
+              "properties": {"depends_on": {"const": ["slot:02", "slot:03", "slot:04"]}, "id": {"const": "gate:G2"}, "kind": {"const": "lifecycle_gate"}}
+            },
+            {
+              "$ref": "#/$defs/designSlotNode",
+              "properties": {"depends_on": {"const": ["gate:G2"]}, "id": {"const": "slot:05"}, "kind": {"const": "design_slot_check"}}
+            },
+            {
+              "$ref": "#/$defs/designSlotNode",
+              "properties": {"depends_on": {"const": ["slot:04", "slot:05"]}, "id": {"const": "slot:06"}, "kind": {"const": "design_slot_check"}}
+            },
+            {
+              "$ref": "#/$defs/designSlotNode",
+              "properties": {"depends_on": {"const": ["slot:03", "slot:04", "slot:05", "slot:06"]}, "id": {"const": "slot:07"}, "kind": {"const": "design_slot_check"}}
+            },
+            {
+              "$ref": "#/$defs/lifecycleNode",
+              "properties": {
+                "depends_on": {"const": ["slot:02", "slot:03", "slot:04", "slot:05", "slot:06", "slot:07"]},
+                "id": {"const": "join:assessment"},
+                "kind": {"const": "control_plane_join"}
+              }
+            },
+            {
+              "$ref": "#/$defs/lifecycleNode",
+              "properties": {"depends_on": {"const": ["join:assessment"]}, "id": {"const": "gate:G3"}, "kind": {"const": "lifecycle_gate"}}
+            },
+            {
+              "$ref": "#/$defs/lifecycleNode",
+              "properties": {"depends_on": {"const": ["gate:G3"]}, "id": {"const": "step:08:plan_finalization"}, "kind": {"const": "lifecycle_step"}}
+            },
+            {
+              "$ref": "#/$defs/lifecycleNode",
+              "properties": {"depends_on": {"const": ["step:08:plan_finalization"]}, "id": {"const": "join:authorization"}, "kind": {"const": "control_plane_join"}}
+            },
+            {
+              "$ref": "#/$defs/lifecycleNode",
+              "properties": {"depends_on": {"const": ["join:authorization"]}, "id": {"const": "gate:G4"}, "kind": {"const": "lifecycle_gate"}}
+            },
+            {
+              "$ref": "#/$defs/lifecycleNode",
+              "properties": {"depends_on": {"const": ["gate:G4"]}, "id": {"const": "step:09:implementation_entry"}, "kind": {"const": "lifecycle_step"}}
+            }
+          ]
+        },
+        "scope": {"const": "intake_to_implementation_entry"},
+        "status": {"const": "not_evaluated"},
+        "waves": {
+          "const": [
+            ["step:00:intake_routing"],
+            ["join:planning_authorization"],
+            ["gate:G0"],
+            ["step:01:requirement_baseline"],
+            ["gate:G1"],
+            ["slot:02"],
+            ["slot:03", "slot:04"],
+            ["gate:G2"],
+            ["slot:05"],
+            ["slot:06"],
+            ["slot:07"],
+            ["join:assessment"],
+            ["gate:G3"],
+            ["step:08:plan_finalization"],
+            ["join:authorization"],
+            ["gate:G4"],
+            ["step:09:implementation_entry"]
+          ]
+        }
+      }
+    },
+    "lifecycleNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["depends_on", "id", "kind", "status"],
+      "properties": {"depends_on": {"type": "array"}, "id": {"type": "string"}, "kind": {"type": "string"}, "status": {"const": "not_evaluated"}}
+    },
+    "designSlotNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declared_design_status", "depends_on", "id", "kind", "status"],
+      "properties": {
+        "declared_design_status": {"enum": ["present", "declared_not_applicable", "unknown"]},
+        "depends_on": {"type": "array"},
+        "id": {"type": "string"},
+        "kind": {"type": "string"},
+        "status": {"const": "not_evaluated"}
+      }
+    }
+  }
+}

@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/planning-control-constraints-preview-v3.schema.json",
+  "title": "ForgeOS planning control constraints preview v3",
+  "description": "Inert v2 planning constraints with an additive event-consumer evidence obligation derived from the same captured HTTP prescan.",
+  "$comment": "Validate the decoded shape with the local frozen contract resources registered under their canonical IDs. Invoke Go planningconstraints.ReplayV3 for exact capture, operation and prescan identity, endpoint and path derivation, row ordering, and canonical report seal. Shape and replay do not establish actual consumers, event support, delivery, eligibility, approval, or execution readiness.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "assessment_join_status", "authorization_decision", "canonicalization", "change_id",
+    "execution_ready", "freshness_status", "frontend_floor", "g3_eligible", "obligations", "prerequisites",
+    "project_id", "report_sha256", "requires_investigation", "run_id", "source_envelope_sha256",
+    "source_manifest_sha256", "source_snapshot_sha256", "topology"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.planning-control-constraints-preview/v3"},
+    "assessment_join_status": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/assessment_join_status"},
+    "authorization_decision": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/authorization_decision"},
+    "canonicalization": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/canonicalization"},
+    "change_id": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/change_id"},
+    "execution_ready": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/execution_ready"},
+    "freshness_status": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/freshness_status"},
+    "frontend_floor": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/frontend_floor"},
+    "g3_eligible": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/g3_eligible"},
+    "obligations": {"$ref": "#/$defs/obligations"},
+    "prerequisites": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/prerequisites"},
+    "project_id": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/project_id"},
+    "report_sha256": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/report_sha256"},
+    "requires_investigation": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/requires_investigation"},
+    "run_id": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/run_id"},
+    "source_envelope_sha256": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/source_envelope_sha256"},
+    "source_manifest_sha256": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/source_manifest_sha256"},
+    "source_snapshot_sha256": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/source_snapshot_sha256"},
+    "topology": {"$ref": "planning-control-constraints-preview-v2.schema.json#/properties/topology"}
+  },
+  "allOf": [
+    {"$ref": "planning-control-constraints-preview-v2.schema.json#/allOf/0"},
+    {"$ref": "planning-control-constraints-preview-v2.schema.json#/allOf/1"},
+    {"$ref": "planning-control-constraints-preview-v2.schema.json#/allOf/2"},
+    {"$ref": "planning-control-constraints-preview-v2.schema.json#/allOf/3"}
+  ],
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "report_digest_domain": "forgeos.governance.planning-control-constraints-preview.v3",
+    "report_digest_preimage": "The whole report with only report_sha256 set to the empty string.",
+    "bridge_identity": "artifact_sha256 hashes exact bridge wire bytes; report_sha256 is the separate bridge report seal."
+  },
+  "$defs": {
+    "obligations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend_policy_proof", "effective_materiality", "engineering_gates", "event_consumer_proof",
+        "highest_known_risk", "human_approval", "independent_risk_review", "minimum_materiality", "minimum_workflow",
+        "proof_obligations", "required_reviewers", "required_workflows", "scope", "separation_of_duties", "workflow_policy_proof"
+      ],
+      "properties": {
+        "backend_policy_proof": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/backend_policy_proof"},
+        "effective_materiality": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/effective_materiality"},
+        "engineering_gates": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/engineering_gates"},
+        "event_consumer_proof": {"$ref": "#/$defs/eventConsumerProof"},
+        "highest_known_risk": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/highest_known_risk"},
+        "human_approval": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/human_approval"},
+        "independent_risk_review": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/independent_risk_review"},
+        "minimum_materiality": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/minimum_materiality"},
+        "minimum_workflow": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/minimum_workflow"},
+        "proof_obligations": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/proof_obligations"},
+        "required_reviewers": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/required_reviewers"},
+        "required_workflows": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/required_workflows"},
+        "scope": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/scope"},
+        "separation_of_duties": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/separation_of_duties"},
+        "workflow_policy_proof": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/properties/workflow_policy_proof"}
+      },
+      "oneOf": [
+        {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/oneOf/0"},
+        {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/oneOf/1"},
+        {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/oneOf/2"},
+        {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/oneOf/3"},
+        {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/oneOf/4"}
+      ],
+      "allOf": [
+        {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/allOf/0"},
+        {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/allOf/1"},
+        {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations/allOf/2"}
+      ]
+    },
+    "eventConsumerProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actual_consumer_status", "bridge", "declared_consumers", "delivery_status", "event_support_status",
+        "required_evidence", "scope", "status", "unknown_reason_codes"
+      ],
+      "properties": {
+        "actual_consumer_status": {"const": "not_observed"},
+        "bridge": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/bridgeIdentity"}]},
+        "declared_consumers": {
+          "type": "array", "maxItems": 96, "uniqueItems": true,
+          "items": {"$ref": "#/$defs/declaredConsumer"}
+        },
+        "delivery_status": {"const": "not_observed"},
+        "event_support_status": {"const": "unknown"},
+        "required_evidence": {"oneOf": [{"const": []}, {"$ref": "#/$defs/selectedRequiredEvidence"}]},
+        "scope": {"const": "selected_declared_receive_paths_only"},
+        "status": {"enum": ["not_selected", "unknown", "declared_publisher_link_observed", "declared_cross_surface_paths_observed"]},
+        "unknown_reason_codes": {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": {"type": "string"}}
+      },
+      "if": {"properties": {"status": {"const": "not_selected"}}},
+      "then": {
+        "properties": {
+          "bridge": {"type": "null"},
+          "declared_consumers": {"const": []},
+          "required_evidence": {"const": []},
+          "unknown_reason_codes": {"const": ["event_consumer_evidence_not_selected"]}
+        }
+      },
+      "else": {
+        "properties": {
+          "bridge": {"$ref": "#/$defs/bridgeIdentity"},
+          "required_evidence": {"$ref": "#/$defs/selectedRequiredEvidence"}
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "status": {"const": "unknown"}, "declared_consumers": {"const": []},
+              "unknown_reason_codes": {"enum": [
+                ["declared_event_sender_not_bound_to_selected_route_and_seed", "no_declared_receive_target_observed", "runtime_event_delivery_not_observed", "system_impact_not_established"],
+                ["declared_native_http_call_not_observed", "no_declared_receive_target_observed", "runtime_event_delivery_not_observed", "system_impact_not_established"],
+                ["explicit_publish_association_not_observed", "no_declared_receive_target_observed", "runtime_event_delivery_not_observed", "system_impact_not_established"]
+              ]}
+            }
+          },
+          {
+            "properties": {
+              "status": {"const": "declared_publisher_link_observed"}, "declared_consumers": {"const": []},
+              "unknown_reason_codes": {"const": ["no_bound_downstream_event_path_observed", "no_declared_receive_target_observed", "runtime_event_delivery_not_observed", "system_impact_not_established"]}
+            }
+          },
+          {
+            "properties": {"status": {"const": "declared_cross_surface_paths_observed"}},
+            "if": {"properties": {"declared_consumers": {"const": []}}},
+            "then": {"properties": {"unknown_reason_codes": {"const": ["no_declared_receive_target_observed", "runtime_event_delivery_not_observed", "system_impact_not_established"]}}},
+            "else": {"properties": {"unknown_reason_codes": {"const": ["runtime_event_delivery_not_observed", "system_impact_not_established"]}}}
+          }
+        ]
+      }
+    },
+    "bridgeIdentity": {"$ref": "source-bound-http-event-impact-paths-v1.schema.json#/$defs/nativeIdentity"},
+    "selectedRequiredEvidence": {
+      "const": ["actual_consumer_identity", "delivery_observation", "idempotency", "observability", "ordering", "outbox", "registry_binding", "replay", "schema_compatibility"]
+    },
+    "declaredConsumer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declared_role", "distance", "edge_ids", "endpoint", "node_id", "status"],
+      "properties": {
+        "declared_role": {"$ref": "source-bound-declared-event-impact-paths-v1.schema.json#/$defs/role"},
+        "distance": {"$ref": "source-bound-declared-event-impact-paths-v1.schema.json#/$defs/path/properties/distance"},
+        "edge_ids": {"$ref": "source-bound-declared-event-impact-paths-v1.schema.json#/$defs/path/properties/edge_ids"},
+        "endpoint": {"$ref": "source-bound-event-topology-prescan-v1.schema.json#/$defs/observedEndpoint"},
+        "node_id": {"$ref": "source-bound-declared-event-impact-paths-v1.schema.json#/$defs/nodeID"},
+        "status": {"const": "unknown"}
+      }
+    }
+  }
+}

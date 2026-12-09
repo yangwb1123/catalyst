@@ -1,6 +1,10 @@
+use reqwest::StatusCode;
 use serde_json::Value;
 
-use super::super::{RemoteError, execution_consent_preview, validation};
+use super::super::{
+    RemoteError, execution_consent_mutation::GrantExecutionConsentRequest,
+    execution_consent_preview, validation,
+};
 
 impl super::RemoteClient {
     /// Reads the owner-bound execution profile preview exactly as a GET. The
@@ -20,5 +24,35 @@ impl super::RemoteClient {
             .await?;
         execution_consent_preview::validate_response(&response, conversation_id)?;
         Ok(response)
+    }
+
+    pub(in crate::remote_command) async fn grant_execution_consent(
+        &self,
+        conversation_id: &str,
+        idempotency_key: &str,
+        request: &GrantExecutionConsentRequest,
+    ) -> Result<(StatusCode, Value), RemoteError> {
+        validation::validate_conversation_id(conversation_id)?;
+        self.send_json_with_status(
+            self.http
+                .post(self.execution_consent_preview_url(conversation_id)?)
+                .header("Idempotency-Key", idempotency_key)
+                .json(request),
+        )
+        .await
+    }
+
+    pub(in crate::remote_command) async fn revoke_execution_consent(
+        &self,
+        grant_id: &str,
+        idempotency_key: &str,
+    ) -> Result<(StatusCode, Value), RemoteError> {
+        validation::validate_entity_id(grant_id, "execution consent grant")?;
+        self.send_json_with_status(
+            self.http
+                .delete(self.execution_consent_revoke_url(grant_id)?)
+                .header("Idempotency-Key", idempotency_key),
+        )
+        .await
     }
 }

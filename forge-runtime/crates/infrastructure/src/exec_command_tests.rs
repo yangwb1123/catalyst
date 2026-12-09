@@ -118,7 +118,7 @@ async fn runtime_invocation_uses_local_target_and_keeps_tool_output_shape() {
 }
 
 #[test]
-fn local_adapter_rejects_a_nonlocal_target_declaration() {
+fn local_adapter_rejects_target_descriptor_drift() {
     let root = TempDir::new().expect("temporary workspace");
     let target = LocalExecutionTarget::new(ExecCommandTool::new(root.path()).expect("tool"));
     let invocation = ToolInvocationRef {
@@ -128,12 +128,12 @@ fn local_adapter_rejects_a_nonlocal_target_declaration() {
         tool_started_sequence: 9,
     };
     let mut attempt =
-        crate::runtime_domain::execution::fabric::ExecutionAttempt::local_process(invocation);
-    attempt.target_ref.target_id = "device-1".into();
+        crate::runtime_domain::execution::fabric::ExecutionAttemptV2::local_process(invocation);
+    attempt.target.adapter_version = "other".into();
 
     let error = target
         .validate_attempt(&attempt)
-        .expect_err("local-only adapter rejects other target IDs");
+        .expect_err("local-only adapter rejects another adapter version");
     assert_eq!(error.code, "unsupported_execution_target");
 }
 
@@ -148,7 +148,7 @@ fn local_adapter_rejects_unverified_artifact_refs() {
         tool_started_sequence: 10,
     };
     let mut attempt =
-        crate::runtime_domain::execution::fabric::ExecutionAttempt::local_process(invocation);
+        crate::runtime_domain::execution::fabric::ExecutionAttemptV2::local_process(invocation);
     attempt
         .input_artifacts
         .push(crate::runtime_domain::execution::fabric::ArtifactRef {
@@ -186,14 +186,27 @@ fn local_target_binds_observation_to_attempt_without_claiming_verification() {
         )
         .expect("local execution succeeds");
     let evidence = evidence.expect("attempt evidence is bound");
+    let evidence = serde_json::to_value(evidence).expect("evidence serializes");
 
-    assert_eq!(evidence.attempt_ref.run_id, "run-1");
-    assert_eq!(evidence.attempt_ref.tool_started_sequence, 9);
-    assert_eq!(evidence.target_ref.target_id, "local");
-    assert_eq!(evidence.observation.exit_code, Some(0));
+    assert_eq!(evidence["v"], 2);
+    assert_eq!(evidence["source"], "local_process_observation");
+    assert_eq!(evidence["attempt"]["attempt_ref"]["run_id"], "run-1");
     assert_eq!(
-        evidence.source,
-        crate::runtime_domain::execution::fabric::ExecutionEvidenceSource::LocalProcessObservation
+        evidence["attempt"]["attempt_ref"]["tool_started_sequence"],
+        9
+    );
+    assert_eq!(
+        evidence["attempt"]["target"]["target_ref"]["target_id"],
+        "local"
+    );
+    assert_eq!(
+        evidence["attempt"]["target"]["adapter_id"],
+        "forge.exec_command.local"
+    );
+    assert!(evidence["observation"].get("exit_code").is_none());
+    assert_eq!(
+        evidence["observation"]["rendered_output_digest"]["algorithm"],
+        "sha256"
     );
     assert!(output.content.contains("stdout:\nok"));
 }

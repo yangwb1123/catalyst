@@ -155,7 +155,7 @@ impl SseDecoder {
                 item_id,
                 name,
                 arguments,
-            } => self.emit_call(&item_id, name, &arguments)?,
+            } => self.emit_call(&item_id, name.as_deref(), &arguments)?,
             StreamEvent::Completed { response } => self.complete(response, output)?,
             StreamEvent::Incomplete { response } => self.incomplete(response, output)?,
             StreamEvent::Failed { response } => {
@@ -259,21 +259,21 @@ impl SseDecoder {
     fn emit_call(
         &mut self,
         item_id: &str,
-        name: String,
+        name: Option<&str>,
         arguments: &str,
     ) -> Result<(), ProviderError> {
         let pending = self
             .calls
             .remove(item_id)
             .ok_or_else(|| protocol_error("function arguments lacked an output item"))?;
-        if pending.name != name {
+        if name.is_some_and(|name| name != pending.name.as_str()) {
             return Err(protocol_error("function name changed during streaming"));
         }
         let arguments = serde_json::from_str(arguments)
             .map_err(|_| protocol_error("function arguments were not valid JSON"))?;
         let call = ToolCall {
             id: pending.call_id,
-            name,
+            name: pending.name,
             arguments,
         };
         let completed = CompletedCall {

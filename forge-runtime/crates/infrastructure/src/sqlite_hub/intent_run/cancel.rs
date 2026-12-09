@@ -6,8 +6,8 @@ use crate::runtime_domain::{
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::{
-    bound_run, conflict, corrupt, replay, run_key, run_read, run_write, source, timestamp,
-    unavailable, validate_selection,
+    bound_run, conflict, corrupt, inspection, replay, run_write, source, timestamp, unavailable,
+    validate_selection,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -151,15 +151,13 @@ fn inspect_binding(
     source: &source::IntentSource,
 ) -> Result<Option<RunInspection>, RunStoreError> {
     let Some((run_id, created_at)) = bound_run(transaction, &request.intent_id)? else {
-        if run_read::find_run_by_key(transaction, &run_key(&request.intent_id))?.is_some() {
-            return Err(corrupt("local intent Run exists without its binding"));
-        }
+        inspection::validate_run_key(transaction, &request.intent_id, None)?;
         return Ok(None);
     };
     if created_at < source.submitted_at {
         return Err(corrupt("intent Run preparation precedes its submission"));
     }
-    let inspection = run_read::inspect(transaction, &run_id).map_err(binding_error)?;
+    let inspection = inspection::inspect(transaction, &run_id).map_err(binding_error)?;
     let profile = LocalIntentRunProfile {
         v: LOCAL_INTENT_RUN_PROFILE_VERSION,
         profile_id: source.profile_id.clone(),

@@ -286,6 +286,15 @@ impl RemoteClient {
         Ok(url)
     }
 
+    pub(super) fn execution_consent_revoke_url(&self, grant_id: &str) -> Result<Url, RemoteError> {
+        let mut url = self.endpoint("/api/v1/execution-consents")?;
+        url.path_segments_mut()
+            .map_err(|()| RemoteError("Forge API endpoint is invalid".into()))?
+            .pop_if_empty()
+            .push(grant_id);
+        Ok(url)
+    }
+
     pub(super) fn execution_reconciliation_preview_url(
         &self,
         conversation_id: &str,

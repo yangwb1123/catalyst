@@ -4,7 +4,10 @@ use serde_json::Value;
 
 use crate::client_instance_session_scope;
 
-use super::{TuiState, io_error, json_text, scope_filter_label, scope_filter_matches};
+use super::{
+    PendingExecutionConsent, TuiState, io_error, json_text, scope_filter_label,
+    scope_filter_matches,
+};
 
 pub(crate) fn render<W: Write>(
     state: &TuiState,
@@ -16,6 +19,7 @@ pub(crate) fn render<W: Write>(
     render_selected_entry(state, writer)?;
     render_selected_history(state, writer)?;
     render_selected_run_observation(state, writer)?;
+    render_execution_consent_preview(state, writer)?;
     render_pagination(state, writer)?;
     render_pending_writes(state, writer)
 }
@@ -284,7 +288,42 @@ fn render_pending_writes<W: Write>(
         )
         .map_err(io_error)?;
     }
+    if let Some(pending) = &state.pending_execution_consent {
+        let target = match pending {
+            PendingExecutionConsent::Grant(grant) => {
+                format!("grant for {}", json_text(&grant.conversation_id))
+            }
+            PendingExecutionConsent::Revoke(revoke) => {
+                format!("revoke for {}", json_text(&revoke.grant_id))
+            }
+        };
+        writeln!(writer, "  Execution-consent {target} is unconfirmed; enter retry to resend the identical request and idempotency key.\n")
+            .map_err(io_error)?;
+    }
     Ok(())
+}
+
+fn render_execution_consent_preview<W: Write>(
+    state: &TuiState,
+    writer: &mut W,
+) -> Result<(), super::super::super::RemoteError> {
+    let Some(preview) = state.execution_consent_preview.as_ref() else {
+        return Ok(());
+    };
+    if state.selected_id.as_deref() != Some(preview.conversation_id.as_str()) {
+        return Ok(());
+    }
+    writeln!(writer, "  Confirmable execution-consent preview:").map_err(io_error)?;
+    writeln!(
+        writer,
+        "    conversation={} project={} profile={} profile_sha256={} maximum_ttl_ms={}",
+        json_text(&preview.conversation_id),
+        json_text(&preview.project_id),
+        json_text(&preview.profile_id),
+        preview.profile_sha256,
+        preview.maximum_ttl_ms
+    )
+    .map_err(io_error)
 }
 
 const HELP_TEXT: &str = concat!(
@@ -296,6 +335,8 @@ const HELP_TEXT: &str = concat!(
     " [--confirm SHA256] | runs [--before TIME RUN_ID] | timeline RUN_ID [AFTER_SEQUENCE|--resume] |",
     " run-observed RUN_ID | run-intents [--before TIME INTENT_ID] | run-intents timeline INTENT_ID ",
     "[AFTER_SEQUENCE|--resume] | run-intents submit TEXT | execution-consent-preview | ",
+    "execution-consent-grant --expires-at-ms MS --confirm-execution-profile | ",
+    "execution-consent-revoke GRANT_ID | ",
     "lifecycle-registry show | inventory read | inventory read-v2 | inventory show-converged | ",
     "client-instances session-view | client-instances resource-view | client-instances ",
     "show-converged | inventory show --input FILE | inventory persistence-preview --input FILE | ",
@@ -343,9 +384,11 @@ const HELP_TEXT: &str = concat!(
     "`timeline INTENT_ID --resume` reuses only the exact in-process session/intent cursor and never ",
     "creates a Run; submit stores a consent-checked inert receipt and never starts a Run or selects ",
     "a device. The execution-consent preview reads only the server-resolved ",
-    "project/profile/digest/maximum TTL for the selected session; it grants no consent, creates no ",
-    "Run, selects no device, acquires no lease, reserves no capacity, dispatches no command, and ",
-    "contacts no Runner. Placement, session-observation, session-bound Runner receipt, ",
+    "project/profile/digest/maximum TTL for the selected session. Grant consumes only that stored ",
+    "preview plus an explicit expiry and confirmation; revoke consumes one exact grant ID. Both ",
+    "send at most one mutation, retain the same key for explicit retry, and treat replay as a ",
+    "historical receipt. They create no Run, select no device, acquire no lease, reserve no ",
+    "capacity, dispatch no command, and contact no Runner. Placement, session-observation, session-bound Runner receipt, ",
     "lease/fencing, execution-lease checkpoint, client-instance/session-view, ",
     "client-instance-resource-view, and session Runner receipt-history previews are local or ",
     "authenticated stateless read-only value checks; receipt-history reduction rejects unknown, ",

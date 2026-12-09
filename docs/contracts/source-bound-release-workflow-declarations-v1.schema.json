@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-bound-release-workflow-declarations-v1.schema.json",
+  "title": "ForgeOS source-bound release workflow declarations v1",
+  "description": "Partial lexical planning declarations from the fixed Deploy workflow source. No deployment, environment, approval, external application, artifact existence, or freshness is observed.",
+  "$comment": "This schema checks decoded wire shape only. Mandatory Go Replay takes exact expected bytes, strict original ADR-0070 production and the exact raw workflow preimage, binds the regular fixed-path entry, reconstructs lexical declarations, and compares canonical bytes. Schema cannot verify source membership, digest validity, or range ordering, containment or token identity. Deploy planning is not execution, approval or deployment evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "approval_status", "atomic", "canonicalization", "declarations_sha256",
+    "deployment_environment_coverage", "deployment_status", "external_application_status",
+    "freshness_status", "output_existence_status", "profile", "project_id",
+    "release_workflow_coverage", "run_id", "source", "system_knowledge_status", "workflow"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.source-bound-release-workflow-declarations/v1"},
+    "approval_status": {"const": "not_observed"},
+    "atomic": {"const": false},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "declarations_sha256": {"$ref": "#/$defs/sha256"},
+    "deployment_environment_coverage": {"const": "not_observed"},
+    "deployment_status": {"const": "not_observed"},
+    "external_application_status": {"const": "not_observed"},
+    "freshness_status": {"const": "unknown"},
+    "output_existence_status": {"const": "not_observed"},
+    "profile": {"const": "forgeos-closed-deploy-planning-workflow-v1"},
+    "project_id": {"$ref": "#/$defs/identifier"},
+    "release_workflow_coverage": {"const": "partial"},
+    "run_id": {"$ref": "#/$defs/identifier"},
+    "source": {"$ref": "#/$defs/sourceEvidence"},
+    "system_knowledge_status": {"const": "unknown"},
+    "workflow": {"$ref": "#/$defs/workflow"}
+  },
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 32768,
+    "digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "declarations_digest_domain": "forgeos.governance.source-bound-release-workflow-declarations.v1",
+    "declarations_digest_preimage": "The entire compact canonical projection with only declarations_sha256 set to the empty string.",
+    "source_digest_semantics": "Content SHA-256 covers the raw workflow source bytes. Other source digests are copied from the bound ADR-0070 production and keep their domains."
+  },
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"
+    },
+    "sourceEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "bytes", "content_sha256", "entry_sha256", "envelope_sha256", "manifest_sha256",
+        "path", "path_sha256", "snapshot_sha256"
+      ],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 65536},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "envelope_sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"const": ".agent/workflows/deploy.yml"},
+        "path_sha256": {"$ref": "#/$defs/sha256"},
+        "snapshot_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "byteRange": {
+      "description": "Zero-based half-open interval in the exact raw YAML preimage, not a Unicode string index.",
+      "type": "object", "additionalProperties": false, "required": ["end_byte", "start_byte"],
+      "properties": {
+        "end_byte": {"type": "integer", "minimum": 1, "maximum": 65536},
+        "start_byte": {"type": "integer", "minimum": 0, "maximum": 65535}
+      },
+      "$comment": "Replay verifies start < end, source.bytes containment and exact token/value binding. The expression span includes its source quotes."
+    },
+    "sourceText": {
+      "type": "object", "additionalProperties": false, "required": ["range", "value"],
+      "properties": {"range": {"$ref": "#/$defs/byteRange"}, "value": {"type": "string"}}
+    },
+    "sourceTrue": {
+      "type": "object", "additionalProperties": false, "required": ["range", "value"],
+      "properties": {"range": {"$ref": "#/$defs/byteRange"}, "value": {"const": true}}
+    },
+    "loopback": {
+      "type": "object", "additionalProperties": false, "required": ["action", "target_phase"],
+      "properties": {
+        "action": {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "loop_back"}}},
+        "target_phase": {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "release-planning"}}}
+      }
+    },
+    "phase": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "agent", "emits", "feeds_forward", "model_tier", "name", "on_fail", "readonly",
+        "required_gates", "required_gates_range"
+      ],
+      "properties": {
+        "agent": {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "release-engineer"}}},
+        "emits": {"type": "array"},
+        "feeds_forward": {},
+        "model_tier": {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "sonnet"}}},
+        "name": {"$ref": "#/$defs/sourceText"},
+        "on_fail": {},
+        "readonly": {"$ref": "#/$defs/sourceTrue"},
+        "required_gates": {"const": []},
+        "required_gates_range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "planningPhase": {
+      "$ref": "#/$defs/phase",
+      "properties": {
+        "emits": {
+          "minItems": 4,
+          "prefixItems": [
+            {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "docs/release/release-manifest.yml"}}},
+            {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "docs/release/deployment-plan.md"}}},
+            {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "docs/release/deployment-runbook.md"}}},
+            {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "docs/release/go-no-go-checklist.md"}}}
+          ],
+          "items": false
+        },
+        "feeds_forward": {"$ref": "#/$defs/sourceTrue"},
+        "name": {"properties": {"value": {"const": "release-planning"}}},
+        "on_fail": {"type": "null"}
+      }
+    },
+    "validationPhase": {
+      "$ref": "#/$defs/phase",
+      "properties": {
+        "emits": {
+          "minItems": 1,
+          "prefixItems": [
+            {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "docs/release/deployment-validation.md"}}}
+          ],
+          "items": false
+        },
+        "feeds_forward": {"type": "null"},
+        "name": {"properties": {"value": {"const": "release-plan-validation"}}},
+        "on_fail": {"$ref": "#/$defs/loopback"}
+      }
+    },
+    "humanGate": {
+      "description": "Declared literal predicate and transitions, not a gate evaluation.",
+      "type": "object", "additionalProperties": false,
+      "required": ["durable_wait", "expression", "human_approval", "next_stage", "on_rejected", "type"],
+      "properties": {
+        "durable_wait": {"$ref": "#/$defs/sourceTrue"},
+        "expression": {
+          "$ref": "#/$defs/sourceText",
+          "properties": {"value": {"const": "external_apply_evidence_verified_by_human == true"}}
+        },
+        "human_approval": {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "required"}}},
+        "next_stage": {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "evolve"}}},
+        "on_rejected": {"$ref": "#/$defs/loopback"},
+        "type": {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "human_gate"}}}
+      }
+    },
+    "workflow": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "output_binding_contract", "phases", "readonly", "stage", "stop_condition"],
+      "properties": {
+        "id": {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "deploy"}}},
+        "output_binding_contract": {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "local_digest_v1"}}},
+        "phases": {
+          "type": "array", "minItems": 2,
+          "prefixItems": [{"$ref": "#/$defs/planningPhase"}, {"$ref": "#/$defs/validationPhase"}],
+          "items": false
+        },
+        "readonly": {"$ref": "#/$defs/sourceTrue"},
+        "stage": {"$ref": "#/$defs/sourceText", "properties": {"value": {"const": "deploy"}}},
+        "stop_condition": {"$ref": "#/$defs/humanGate"}
+      }
+    }
+  }
+}

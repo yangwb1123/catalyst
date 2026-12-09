@@ -1,7 +1,7 @@
 use std::{error::Error, io, path::PathBuf, sync::Arc};
 
 use crate::{
-    agent_run_limits, agent_workspace,
+    agent_response_schema, agent_run_limits, agent_workspace,
     args::Args,
     human_event_sink::HumanEventSink,
     run_provider,
@@ -11,9 +11,9 @@ use crate::{
         RuntimeError,
     },
     runtime_domain::{
-        BeginRun, BeginRunDisposition, CURRENT_AGENT_TOOLSET_VERSION, Cancellation, Capability,
-        RUN_STORE_VERSION, RunExecution, RunInspection, RunLimits, RunOutcome, RunProvider,
-        RunRecord, RunRecoveryState, RunRequest, RunResult,
+        AgentResponseSchemaConfig, BeginRun, BeginRunDisposition, CURRENT_AGENT_TOOLSET_VERSION,
+        Cancellation, Capability, RUN_STORE_VERSION, RunExecution, RunInspection, RunLimits,
+        RunOutcome, RunProvider, RunRecord, RunRecoveryState, RunRequest, RunResult,
     },
     state_path::{
         canonical_project, hub_database_path, idempotency_key, unique_id, unix_time_millis,
@@ -103,6 +103,7 @@ pub struct StartOptions<'a> {
     pub allowed_read_paths: &'a [String],
     pub mode: StartMode,
     pub model: Option<&'a str>,
+    pub response_format: Option<&'a AgentResponseSchemaConfig>,
     pub max_output_tokens: u32,
     pub output: StartOutput,
     pub max_turns: u32,
@@ -125,13 +126,7 @@ pub async fn start(args: &Args, options: StartOptions<'_>) -> Result<RunOutcome,
     if prepared.disposition == BeginRunDisposition::Replayed {
         return reconcile_terminal(&prepared);
     }
-    let (tools, allowed_capabilities) =
-        agent_workspace::runtime_tools(&prepared.run.execution, prepared.agent_workspace.as_ref())?;
-    let workspace_factory = agent_workspace::runtime_factory(
-        &prepared.run.execution,
-        prepared.agent_workspace.clone(),
-    )?;
-    let runtime = AgentRuntime::new(provider, tools, workspace_factory);
+    let (runtime, allowed_capabilities) = runtime_for_prepared(&prepared, provider)?;
     let request = runtime_request(&prepared, allowed_capabilities);
     let result = execute_runtime(
         &runtime,
@@ -151,6 +146,20 @@ pub async fn start(args: &Args, options: StartOptions<'_>) -> Result<RunOutcome,
             .into()),
         },
     }
+}
+
+fn runtime_for_prepared(
+    prepared: &PreparedRun,
+    provider: Arc<dyn crate::runtime_domain::ModelProvider>,
+) -> Result<(AgentRuntime, Vec<Capability>), Box<dyn Error>> {
+    let execution = &prepared.run.execution;
+    let (tools, allowed_capabilities) =
+        agent_workspace::runtime_tools(execution, prepared.agent_workspace.as_ref())?;
+    let workspace_factory =
+        agent_workspace::runtime_factory(execution, prepared.agent_workspace.clone())?;
+    let runtime = AgentRuntime::new(provider, tools, workspace_factory);
+    let runtime = agent_response_schema::configure_runtime(runtime, execution)?;
+    Ok((runtime, allowed_capabilities))
 }
 
 /// Explicitly resumes one incomplete durable Run from its last committed
@@ -282,6 +291,14 @@ pub(crate) fn execution_for_opened(
     options: &StartOptions<'_>,
     agent_workspace: Option<&CapStdAgentWorkspace>,
 ) -> Result<RunExecution, RuntimeError> {
+    if let Some(schema) = options.response_format {
+        if !matches!(options.mode, StartMode::Agent(_)) {
+            return Err(RuntimeError::ResponseSchema);
+        }
+        schema
+            .validate()
+            .map_err(|_| RuntimeError::ResponseSchema)?;
+    }
     #[cfg(not(unix))]
     agent_workspace::ensure_dev_supported(matches!(
         options.mode,
@@ -295,13 +312,7 @@ pub(crate) fn execution_for_opened(
     };
     Ok(RunExecution {
         provider: match options.mode {
-            StartMode::Agent(access) => RunProvider::OpenAiAgent {
-                endpoint: run_provider::endpoint(),
-                model: options.model.unwrap_or(run_provider::DEFAULT_MODEL).into(),
-                dev: access == AgentAccess::Dev,
-                toolset_version: CURRENT_AGENT_TOOLSET_VERSION,
-                workspace_identity,
-            },
+            StartMode::Agent(access) => agent_provider(options, access, workspace_identity),
             StartMode::Live => RunProvider::OpenAiResponses {
                 endpoint: run_provider::endpoint(),
                 model: options.model.unwrap_or(run_provider::DEFAULT_MODEL).into(),
@@ -314,6 +325,34 @@ pub(crate) fn execution_for_opened(
         allowed_read_paths,
         limits: run_limits(options),
     })
+}
+
+fn agent_provider(
+    options: &StartOptions<'_>,
+    access: AgentAccess,
+    workspace_identity: Option<crate::runtime_domain::WorkspaceIdentity>,
+) -> RunProvider {
+    let endpoint = run_provider::endpoint();
+    let model = options.model.unwrap_or(run_provider::DEFAULT_MODEL).into();
+    let dev = access == AgentAccess::Dev;
+    let toolset_version = CURRENT_AGENT_TOOLSET_VERSION;
+    match options.response_format {
+        Some(response_format) => RunProvider::OpenAiAgentJsonSchema {
+            endpoint,
+            model,
+            dev,
+            toolset_version,
+            workspace_identity,
+            response_format: response_format.clone(),
+        },
+        None => RunProvider::OpenAiAgent {
+            endpoint,
+            model,
+            dev,
+            toolset_version,
+            workspace_identity,
+        },
+    }
 }
 
 fn system_prompt(options: &StartOptions<'_>, workspace_read_enabled: bool) -> &'static str {
@@ -404,6 +443,9 @@ fn persisted_resume_prompt(
     }
 }
 
+#[cfg(test)]
+#[path = "run_response_schema_tests.rs"]
+mod response_schema_tests;
 #[cfg(test)]
 #[path = "run_command_tests.rs"]
 mod tests;

@@ -5,7 +5,7 @@ use super::path_attr::{skip_non_code, skip_trivia, take_identifier};
 use sha2::{Digest, Sha256};
 
 const RUN_STORE: &str = "crates/domain/src/run_store.rs";
-const RUN_STORE_SHA256: &str = "3e1dcec4391811039c9816fe6429790fef1adc63020a0b71455fc6dbdaa517fa";
+const RUN_STORE_SHA256: &str = "4af61077e81a4d28a515eebec28b94b9837f52e480b1b40673e34b27f6623b51";
 const REMOTE_LOGIN: &str = "crates/interfaces/src/remote_command/remote_login.rs";
 const REMOTE_LOGIN_SHA256: &str =
     "34702b7f0a14c3afefcdffe9839267ea3a4d1698d36e0a82bdc72ad54f472aeb";

@@ -28,6 +28,24 @@ import {
   REGISTRY_V39_SHARED_OWNER_FILES,
 } from './decision-capsule-structural-replay-v38-projection.mjs';
 import {
+  REGISTRY_V40_ADDED_FILES, REGISTRY_V40_SHARED_OWNER_FILES,
+} from './change-intake-orchestration-v39-projection.mjs';
+import {
+  REGISTRY_V41_ADDED_FILES, REGISTRY_V41_SHARED_OWNER_FILES,
+} from './authorized-transaction-spec-unsigned-projection-v40-projection.mjs';
+import {
+  REGISTRY_V42_ADDED_FILES, REGISTRY_V42_SHARED_OWNER_FILES,
+} from './proposal-bound-grant-request-v41-projection.mjs';
+import {
+  REGISTRY_V43_ADDED_FILES, REGISTRY_V43_SHARED_OWNER_FILES,
+} from './grant-request-set-v42-projection.mjs';
+import {
+  REGISTRY_V44_ADDED_FILES, REGISTRY_V44_SHARED_OWNER_FILES,
+} from './planning-capability-owner-graph-snapshot-v43-projection.mjs';
+import {
+  REGISTRY_V45_ADDED_FILES, REGISTRY_V45_SHARED_OWNER_FILES,
+} from './transaction-preflight-source/v44-projection.mjs';
+import {
   DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES,
 } from './decision-capsule-structural-replay-copy-fragment.mjs';
 import {
@@ -45,9 +63,18 @@ const UPGRADE_ADDED_FILES = [
   ...KERNEL_OPERATIONAL_REFERENCE_EXPECTED_FILES,
   ...KERNEL_DECISION_REFERENCE_EXPECTED_FILES,
   ...DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES,
+  ...REGISTRY_V40_ADDED_FILES,
+  ...REGISTRY_V41_ADDED_FILES,
+  ...REGISTRY_V42_ADDED_FILES,
+  ...REGISTRY_V43_ADDED_FILES,
+  ...REGISTRY_V44_ADDED_FILES, ...REGISTRY_V45_ADDED_FILES,
 ];
 const UPGRADE_CHANGED_FILES = [...new Set([
   ...REGISTRY_V37_OWNER_FILES, ...REGISTRY_V39_SHARED_OWNER_FILES,
+  ...REGISTRY_V40_SHARED_OWNER_FILES,
+  ...REGISTRY_V41_SHARED_OWNER_FILES, ...REGISTRY_V42_SHARED_OWNER_FILES,
+  ...REGISTRY_V43_SHARED_OWNER_FILES,
+  ...REGISTRY_V44_SHARED_OWNER_FILES, ...REGISTRY_V45_SHARED_OWNER_FILES,
 ])].filter((relative) => !UPGRADE_ADDED_FILES.includes(relative));
 
 function initializedProject(t, prefix, name) {
@@ -153,7 +180,7 @@ test('bytes, mode, links, package, detector, ledger and parity residue fail clos
     'copies_go_rust_or_runtime_registration: true',
   ));
   assert.throws(() => assertKernelOperationalReferenceProjection(target),
-    /frozen Registry v39 pin/);
+    /frozen Registry v45 pin/);
   restoreExact(target, POLICY);
 
   for (const relative of [
@@ -167,7 +194,7 @@ test('bytes, mode, links, package, detector, ledger and parity residue fail clos
   }
 });
 
-test('real Registry v36 projection upgrades through v39 and is idempotent', (t) => {
+test('real Registry v36 projection upgrades through v45 and is idempotent', (t) => {
   const target = initializedProject(t, 'kernel-operational-v36-',
     'kernel-operational-v36');
   seedRegistryV36Projection(target);

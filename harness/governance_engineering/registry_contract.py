@@ -6,9 +6,11 @@ from governance_contract import ContractError, read_bounded_file
 from local_go_package_impact_prescan_contract import (
     validate_golden_fixture as validate_impact_golden_fixture,
 )
-
+from .planning_capability_owner_graph_snapshot_candidate import POLICY_PIN_TARGETS as OWNER_GRAPH_PIN_TARGETS
+from .registry_version import ACTIVE_POLICY_SHA256, ACTIVE_REGISTRY_VERSION, PREFLIGHT_POLICY_KEY, PREFLIGHT_RUNTIME_BINDING_SUFFIX
+from .transaction_preflight_governance import PIN_TARGETS as PREFLIGHT_PIN_TARGETS
 POLICY_RELATIVE = "engineering/governance-contracts.yml"
-POLICY_SHA256 = "bdd9034e83572ae0cb269a9de918df2021025580b7382b8825571335af6d1bac"
+POLICY_SHA256 = ACTIVE_POLICY_SHA256
 POLICY_HEADER = {
     "status": "active_contract",
     "runtime_binding": (
@@ -17,8 +19,7 @@ POLICY_HEADER = {
         "and_knowledge_update_proposal_contract_only_"
         "authenticated_bootstrap_"
         "repo_read_grant_issuance_authenticated_bootstrap_repo_read_execution_"
-        "artifact_command_"
-        "evolve_locator_adapters_local_gate_"
+        "artifact_command_evolve_locator_adapters_local_gate_"
         "command_evolve_locator_and_go_package_dependency_graph_producers_shadow"
         "_local_go_package_impact_prescan_graph_snapshot_partial_projector_and_"
         "proposed_adr_v2_capability_registry_exact_resolver_and_planning_"
@@ -44,9 +45,19 @@ POLICY_HEADER = {
         "with_source_only_python_distribution_and_catalyst_repository_only_go_"
         "and_rust_parity_and_proposed_decision_capsule_structural_replay_core_"
         "v1_structural_candidate_with_source_only_python_distribution_and_"
-        "catalyst_repository_only_go_and_rust_parity"
-    ),
-    "version": 39,
+        "catalyst_repository_only_go_and_rust_parity_and_portable_change_"
+        "intake_orchestration_exact_work_intent_v1_validation_skill_and_"
+        "proposed_authorized_transaction_spec_unsigned_projection_v1_"
+        "structural_candidate_with_source_only_python_distribution_and_"
+        "catalyst_repository_only_go_and_rust_parity_and_proposed_proposal_"
+        "bound_grant_request_v1_structural_binding_candidate_with_source_only_"
+        "python_distribution_and_catalyst_repository_only_go_and_rust_parity_"
+        "and_proposed_grant_request_set_v1_structural_aggregation_candidate_"
+        "with_source_only_python_distribution_and_catalyst_repository_only_go_"
+        "and_rust_parity_and_proposed_planning_capability_owner_partial_graph_snapshot_"
+        "v1_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_parity"
+    ) + PREFLIGHT_RUNTIME_BINDING_SUFFIX,
+    "version": ACTIVE_REGISTRY_VERSION,
     "completion_authority": "forge_accept",
 }
 POLICY_FIELDS = {
@@ -81,6 +92,11 @@ POLICY_FIELDS = {
     "kernel_operational_reference_core_v1_candidate_contract",
     "kernel_decision_reference_core_v1_candidate_contract",
     "decision_capsule_structural_replay_core_v1_candidate_contract",
+    "authorized_transaction_spec_unsigned_projection_v1_candidate_contract",
+    "proposal_bound_grant_request_v1_candidate_contract",
+    "grant_request_set_v1_candidate_contract",
+    "planning_capability_owner_graph_snapshot_v1_candidate_contract",
+    "change_intake_orchestration_portable_validation", PREFLIGHT_POLICY_KEY,
     "canonical_refs", "contract_pins", "reference_implementations",
     "non_capabilities",
 }
@@ -108,6 +124,8 @@ PIN_TARGETS = {
         "skills/knowledge-graph-curation/references/package-manifest.json",
     "change_impact_cost_risk_package_manifest_sha256":
         "skills/change-impact-cost-risk/references/package-manifest.json",
+    "change_intake_orchestration_package_manifest_sha256":
+        "skills/change-intake-orchestration/references/package-manifest.json",
     "capability_grant_schema_sha256": "docs/contracts/capability-grant-v1.schema.json",
     "capability_grant_golden_fixture_sha256":
         "docs/contracts/fixtures/capability-grant-v1.json",
@@ -248,6 +266,25 @@ PIN_TARGETS = {
         "docs/contracts/fixtures/decision-capsule-structural-replay-v1.json",
     "decision_capsule_structural_replay_core_v1_decision_sha256":
         "docs/adr/ADR-0092-decision-capsule-structural-replay-core-v1.md",
+    "authorized_transaction_spec_unsigned_projection_v1_schema_sha256":
+        "docs/contracts/authorized-transaction-spec-unsigned-projection-v1.schema.json",
+    "authorized_transaction_spec_unsigned_projection_v1_golden_fixture_sha256":
+        "docs/contracts/fixtures/authorized-transaction-spec-unsigned-projection-v1.json",
+    "authorized_transaction_spec_unsigned_projection_v1_decision_sha256":
+        "docs/adr/ADR-0132-unsigned-authorized-transaction-spec-structural-projection-v1.md",
+    "proposal_bound_grant_request_v1_schema_sha256":
+        "docs/contracts/proposal-bound-grant-request-v1.schema.json",
+    "proposal_bound_grant_request_v1_golden_fixture_sha256":
+        "docs/contracts/fixtures/proposal-bound-grant-request-v1.json",
+    "proposal_bound_grant_request_v1_decision_sha256":
+        "docs/adr/ADR-0134-proposal-bound-grant-request-structural-binding-v1.md",
+    "grant_request_set_v1_schema_sha256":
+        "docs/contracts/grant-request-set-v1.schema.json",
+    "grant_request_set_v1_golden_fixture_sha256":
+        "docs/contracts/fixtures/grant-request-set-v1.json",
+    "grant_request_set_v1_decision_sha256":
+        "docs/adr/ADR-0136-grant-request-set-proposal-bound-structural-aggregation-v1.md",
+    **OWNER_GRAPH_PIN_TARGETS, **PREFLIGHT_PIN_TARGETS,
 }
 
 IMPACT_PRESCAN_RESULT = (

@@ -8,6 +8,17 @@ use super::{
     run_with_io,
 };
 
+#[path = "execution_consent/grant.rs"]
+mod grant;
+#[path = "execution_consent/projection.rs"]
+mod projection;
+#[path = "execution_consent/recovery.rs"]
+mod recovery;
+#[path = "execution_consent/revoke.rs"]
+mod revoke;
+#[path = "execution_consent/support.rs"]
+mod support;
+
 #[tokio::test]
 async fn remote_tui_execution_consent_preview_uses_selected_session_and_gets_metadata_only() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

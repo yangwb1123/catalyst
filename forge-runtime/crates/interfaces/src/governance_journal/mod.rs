@@ -9,13 +9,14 @@ use std::{
 use forge_runtime_infrastructure::SqliteHubStore;
 
 mod output;
+mod provenance_output;
 pub use output::{GovernanceJournalOutput, write_output};
 
 use crate::{
     args::{Args, GovernanceCommand, GovernanceJournalCommand},
     runtime_application::{
-        AppendGovernanceRecordBatchInput, GovernanceRecordJournalService,
-        GovernanceSemanticViewService,
+        AppendGovernanceRecordBatchInput, GovernanceClaimProvenanceService,
+        GovernanceRecordJournalService, GovernanceSemanticViewService,
     },
     runtime_domain::{
         GovernanceRecordListFilter, GovernanceSemanticListFilter, GovernanceValidationJobFilter,
@@ -27,6 +28,7 @@ use output::{
     AppendReceiptView, ConflictListView, InspectionListView, InspectionView,
     SemanticAssessmentView, StructuralHeadView, ValidationJobListView,
 };
+use provenance_output::ProvenanceView;
 
 pub fn execute(
     args: &Args,
@@ -39,6 +41,9 @@ pub fn execute(
             record_id,
             include_record,
         } => show(args, record_id, *include_record),
+        GovernanceJournalCommand::Provenance { claim_record_id } => {
+            provenance(args, claim_record_id)
+        }
         GovernanceJournalCommand::List {
             record_kind,
             aggregate_id,
@@ -106,6 +111,24 @@ fn show(
     let inspection = service.inspect(record_id, include_record)?;
     Ok(GovernanceJournalOutput::Inspection(InspectionView::from(
         inspection,
+    )))
+}
+
+fn provenance(
+    args: &Args,
+    claim_record_id: &str,
+) -> Result<GovernanceJournalOutput, Box<dyn Error>> {
+    GovernanceClaimProvenanceService::preflight(claim_record_id)?;
+    let state_dir = args
+        .state_dir
+        .as_deref()
+        .filter(|path| !path.as_os_str().is_empty())
+        .ok_or("governance journal provenance requires explicit --state-dir DIR")?;
+    let database = hub_database_path(Some(state_dir))?;
+    let store = Arc::new(SqliteHubStore::open_existing_current_read_only(database)?);
+    let value = GovernanceClaimProvenanceService::new(store).inspect(claim_record_id)?;
+    Ok(GovernanceJournalOutput::Provenance(Box::new(
+        ProvenanceView::new(value),
     )))
 }
 

@@ -1,6 +1,6 @@
 use crate::runtime_domain::{
-    LocalIntentPreparation, LocalIntentSelection, LocalIntentSummary, OwnedRunStatus,
-    OwnedRunSummary, PendingRunIntent, RunStoreError,
+    LocalIntentPreparation, LocalIntentSelection, LocalIntentSummary, MAX_RUN_EVENT_JSON_BYTES,
+    OwnedRunStatus, OwnedRunSummary, PendingRunIntent, RunStoreError,
 };
 use crate::sqlite_hub::{owned_run_read, run_error_from_hub};
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -18,12 +18,13 @@ pub(super) fn project(
     let binding = bound_run(transaction, &selection.intent_id)?;
     let run = if let Some((run_id, prepared_at)) = &binding {
         bound_read::validate(transaction, selection, source, run_id, *prepared_at)?;
+        let maximum_source_bytes = source_byte_limit(*source_bytes);
         let Some(summary) = owned_run_read::bounded_run_summary(
             transaction,
             &source.conversation_id,
             run_id,
             source_bytes,
-            MAX_SOURCE_EVENT_BYTES,
+            maximum_source_bytes,
         )
         .map_err(run_error_from_hub)?
         else {
@@ -53,6 +54,16 @@ pub(super) fn project(
         prepared_at_ms,
         cancelled_at_ms,
     }))
+}
+
+fn source_byte_limit(source_bytes: usize) -> usize {
+    // One valid durable event may exceed the usual aggregate page budget.
+    // Unprepared rows charge no bytes; later bound payloads use the normal cap.
+    if source_bytes == 0 {
+        MAX_RUN_EVENT_JSON_BYTES
+    } else {
+        MAX_SOURCE_EVENT_BYTES
+    }
 }
 
 fn validate_unprepared(

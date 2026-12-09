@@ -38,6 +38,12 @@ pub(super) fn parse_frame(
     }
     let mut value: serde_json::Value = serde_json::from_str(&data.join("\n"))
         .map_err(|_| protocol_error("SSE data was not a valid typed event"))?;
+    if value.get("type").and_then(serde_json::Value::as_str)
+        == Some("response.function_call_arguments.done")
+        && value.get("name").is_some_and(|name| !name.is_string())
+    {
+        return Err(protocol_error("SSE data was not a valid typed event"));
+    }
     redact_json_strings(&mut value, secret);
     let event: StreamEvent = serde_json::from_value(value)
         .map_err(|_| protocol_error("SSE data was not a valid typed event"))?;
@@ -66,7 +72,7 @@ pub(super) enum StreamEvent {
     #[serde(rename = "response.function_call_arguments.done")]
     FunctionArgumentsDone {
         item_id: String,
-        name: String,
+        name: Option<String>,
         arguments: String,
     },
     #[serde(rename = "response.completed")]

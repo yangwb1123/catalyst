@@ -1,0 +1,4 @@
+interface:
+  display_name: "Change Intake Orchestration"
+  short_description: "Validate exact sealed WorkIntent v1 bytes"
+  default_prompt: "Use $change-intake-orchestration to validate this exact sealed WorkIntent v1 declaration without authoring, repair, authority, routing, or execution claims."

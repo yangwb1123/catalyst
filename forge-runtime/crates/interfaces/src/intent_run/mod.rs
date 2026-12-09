@@ -20,13 +20,15 @@ use serde_json::{Value, json};
 
 use crate::{
     agent_workspace,
-    args::{Args, RunCommand},
+    args::{Args, IntentQueueCommand, RunCommand},
     state_path::{canonical_project, hub_database_path},
 };
 
 const MAX_PROFILE_FILE_BYTES: u64 = 65_537;
 const MAX_OWNER_FILE_BYTES: u64 = 4_096;
 mod dispatch;
+mod explanation;
+mod failure;
 mod queue;
 pub(crate) use dispatch::execute_run;
 
@@ -44,7 +46,20 @@ pub(crate) fn execute(args: &Args, command: &RunCommand) -> ExitCode {
     match result.and_then(|output| write_output(&output, args.json)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("local intent operation failed: {error}");
+            if matches!(
+                command,
+                RunCommand::IntentQueue(IntentQueueCommand::Explain { .. })
+            ) {
+                eprintln!(
+                    "local intent explanation failed: {}",
+                    failure::error_code(error.as_ref())
+                );
+            } else {
+                eprintln!(
+                    "local intent operation failed: {}",
+                    failure::error_code(error.as_ref())
+                );
+            }
             ExitCode::FAILURE
         }
     }
@@ -73,7 +88,7 @@ fn prepare(
     owner_path: &Path,
     profile_path: &Path,
 ) -> Result<Value, Box<dyn Error>> {
-    let setup = load_setup(args, intent_id, owner_path, profile_path)?;
+    let setup = select_setup(args, owner_path, profile_path)?.open(intent_id)?;
     let prepared = IntentRunService::new(setup.store.clone()).prepare(&setup.request)?;
     preparation_output(setup.store, &prepared)
 }
@@ -84,12 +99,18 @@ struct IntentSetup {
     request: PrepareIntentRun,
 }
 
-fn load_setup(
+struct SelectedIntentSetup {
+    database: PathBuf,
+    workspace: PathBuf,
+    owner: ConversationOwner,
+    profile: LocalIntentRunProfile,
+}
+
+fn select_setup(
     args: &Args,
-    intent_id: &str,
     owner_path: &Path,
     profile_path: &Path,
-) -> Result<IntentSetup, Box<dyn Error>> {
+) -> Result<SelectedIntentSetup, Box<dyn Error>> {
     let profile = read_profile(profile_path)?;
     let owner = read_owner(owner_path)?;
     let selected = args
@@ -103,23 +124,31 @@ fn load_setup(
     if !database.is_file() {
         return Err("local intent execution requires an existing Hub".into());
     }
-    let store = Arc::new(SqliteHubStore::open(database)?);
-    let project = HubService::new(store.clone())
-        .global_snapshot()?
-        .projects
-        .into_iter()
-        .find(|project| project.path == workspace)
-        .ok_or("selected Project is not registered in this Hub")?;
-    Ok(IntentSetup {
-        store,
+    Ok(SelectedIntentSetup {
+        database,
         workspace,
-        request: PrepareIntentRun {
-            owner,
-            intent_id: intent_id.into(),
-            project_id: project.id,
-            profile,
-        },
+        owner,
+        profile,
     })
+}
+
+impl SelectedIntentSetup {
+    fn open(self, intent_id: &str) -> Result<IntentSetup, Box<dyn Error>> {
+        let store = Arc::new(SqliteHubStore::open(self.database)?);
+        let project = HubService::new(store.clone())
+            .project_by_path(&self.workspace)?
+            .ok_or("selected Project is not registered in this Hub")?;
+        Ok(IntentSetup {
+            store,
+            workspace: self.workspace,
+            request: PrepareIntentRun {
+                owner: self.owner,
+                intent_id: intent_id.into(),
+                project_id: project.id,
+                profile: self.profile,
+            },
+        })
+    }
 }
 
 fn preparation_output(

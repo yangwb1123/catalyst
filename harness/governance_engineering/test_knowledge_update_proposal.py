@@ -15,6 +15,7 @@ HARNESS = Path(__file__).resolve().parents[1]
 if str(HARNESS) not in sys.path:
     sys.path.insert(0, str(HARNESS))
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.knowledge_update_proposal import (
     FIXTURE_RELATIVE, KNOWLEDGE_UPDATE_PROPOSAL, PROMOTION_MARKERS,
     fixture_issues, promotion_issues, registry_issues, schema_issues,
@@ -31,7 +32,7 @@ class KnowledgeUpdateProposalGovernanceTest(unittest.TestCase):
 
     def test_registry_freezes_accepted_contract_only_boundary(self):
         path, data = self.policy()
-        self.assertEqual(data["version"], 39)
+        self.assertEqual(data["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(data["knowledge_update_proposal"],
                          KNOWLEDGE_UPDATE_PROPOSAL)
         self.assertEqual(data["scope"]["shipped_contract_only_kinds"], [

@@ -7,8 +7,9 @@ use serde_json::Value;
 
 use crate::{
     runtime_domain::{
-        AgentTool, Cancellation, Capability, ToolContext, ToolError, ToolFuture, ToolOutput,
-        ToolSpec,
+        AgentTool, Cancellation, Capability, ToolContext, ToolError, ToolExecutionFuture,
+        ToolFuture, ToolOutput, ToolSpec,
+        execution::fabric::{ToolInvocationRef, WorkspaceReadToolName},
     },
     workspace_discovery::{
         IncompleteReason, MAX_TOOL_OUTPUT_BYTES, WalkDirective, WalkOptions, WalkStats,
@@ -129,6 +130,19 @@ impl AgentTool for SearchTextTool {
             .await
             .map_err(|error| ToolError::new("search_task_failed", error.to_string()))?
         })
+    }
+
+    fn execute_with_invocation_evidence(
+        &self,
+        arguments: Value,
+        context: ToolContext,
+        invocation: ToolInvocationRef,
+    ) -> ToolExecutionFuture<'_> {
+        crate::workspace_read_evidence::attach(
+            self.execute(arguments, context),
+            invocation,
+            WorkspaceReadToolName::SearchText,
+        )
     }
 }
 

@@ -63,3 +63,16 @@ pub trait GovernanceRecordJournalStore: Send + Sync {
     /// Returns a structured corruption or availability error without partially rebuilding.
     fn rebuild_governance_structural_heads(&self) -> Result<usize, HubStoreError>;
 }
+/// Reads exact stored claim evidence without advancing the journal.
+pub trait GovernanceClaimProvenanceStore: Send + Sync {
+    /// Returns the bounded provenance graph for one immutable claim record.
+    ///
+    /// # Errors
+    ///
+    /// Returns a structured error for invalid input, missing records, corrupt
+    /// evidence, or an unavailable checkpointed store.
+    fn inspect_governance_claim_provenance(
+        &self,
+        claim_record_id: &str,
+    ) -> Result<super::GovernanceClaimProvenance, HubStoreError>;
+}

@@ -39,6 +39,11 @@ import { assertLegacyGovernanceReadImportScaffold } from './legacy-governance-re
 import { assertKernelOperationalReferenceScaffold } from './kernel-operational-reference-upgrade-verification.mjs';
 import { assertKernelDecisionReferenceScaffold } from './kernel-decision-reference-upgrade-verification.mjs';
 import { assertDecisionCapsuleStructuralReplayScaffold } from './decision-capsule-structural-replay-upgrade-verification.mjs';
+import { assertChangeIntakeOrchestrationScaffold } from './change-intake-orchestration-upgrade-verification.mjs';
+import { assertAuthorizedTransactionSpecUnsignedProjectionScaffold } from './authorized-transaction-spec-unsigned-projection-upgrade-verification.mjs';
+import { assertProposalBoundGrantRequestScaffold } from './proposal-bound-grant-request-upgrade-verification.mjs';
+import { assertGrantRequestSetScaffold } from './grant-request-set-upgrade-verification.mjs';
+import { assertPlanningOwnerGraphScaffold } from './planning-capability-owner-graph-snapshot-upgrade-verification.mjs';
 // This test is two levels below the repository root; the integrity walk starts
 // at the real harness directory and includes this scaffold sub-package.
 const SCAFFOLD_DIR = dirname(fileURLToPath(import.meta.url));
@@ -183,6 +188,11 @@ test('forge-init scaffolds COMPLETE governance and the project is ACCEPTED', (t)
   assertKernelOperationalReferenceScaffold(target);
   assertKernelDecisionReferenceScaffold(target);
   assertDecisionCapsuleStructuralReplayScaffold(target);
+  assertChangeIntakeOrchestrationScaffold(target);
+  assertAuthorizedTransactionSpecUnsignedProjectionScaffold(target);
+  assertProposalBoundGrantRequestScaffold(target);
+  assertGrantRequestSetScaffold(target);
+  assertPlanningOwnerGraphScaffold(target);
   // (3) the generated CI gate runs `forge accept` (acceptance.mjs).
   assert.match(
     readFileSync(join(target, '.github', 'workflows', 'forge.yml'), 'utf8'),

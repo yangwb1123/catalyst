@@ -6,6 +6,7 @@ import hashlib
 import json
 import stat
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from architecture_decision_record_v2 import (
     ContractError as ADRContractError,
     validate_document_file,
@@ -258,7 +259,7 @@ LIFECYCLE_NON_CAPABILITY = (
 DETECTOR = {
     "argv": ["python3", CHECKER, "--golden", "repo_root"],
     "positive": (
-        "test_registry_is_v39_scope_neutral_lifecycle_candidate_and_go_evidence"
+        "test_registry_is_v44_scope_neutral_lifecycle_candidate_and_go_evidence"
     ),
     "negative": (
         "test_scope_route_authority_go_distribution_and_pin_drift_fail_closed"
@@ -291,8 +292,8 @@ def _mapping(value):
     return value if isinstance(value, dict) else {}
 def registry_issues(data, path):
     issues = []
-    if data.get("version") != 39:
-        issues.append(f"{path}: lifecycle candidate requires Registry v39")
+    if data.get("version") != ACTIVE_REGISTRY_VERSION:
+        issues.append(f"{path}: lifecycle candidate requires Registry v{ACTIVE_REGISTRY_VERSION}")
     expected_blocks = {
         "authenticated_adr_approval_v1_go_authority_evidence": GO_AUTHORITY_EVIDENCE,
         "authenticated_adr_lifecycle_v1_candidate_contract": LIFECYCLE_CANDIDATE_CONTRACT,

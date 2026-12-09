@@ -93,6 +93,18 @@ pub enum RemoteCommand {
         instance_id: Option<String>,
         instance_view: Option<String>,
     },
+    ExecutionConsentGrant {
+        conversation_id: String,
+        expected_project_id: String,
+        expected_profile_id: String,
+        expected_profile_sha256: String,
+        expires_at_ms: u64,
+        instance_id: Option<String>,
+        instance_view: Option<String>,
+    },
+    ExecutionConsentRevoke {
+        grant_id: String,
+    },
     ExecutionReconciliationPreview {
         input: String,
     },

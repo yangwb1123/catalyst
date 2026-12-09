@@ -1,8 +1,11 @@
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use crate::runtime_domain::governance_contract::{MAX_ARRAY_ITEMS, MAX_RECORD_SET_BYTES};
-use crate::runtime_domain::{GovernanceRecordKind, HubStoreError};
+use crate::runtime_domain::{
+    GovernanceRecordKind, HubStoreError, MAX_GOVERNANCE_RECORD_IDEMPOTENCY_KEY_BYTES,
+    MAX_GOVERNANCE_RECORD_IDENTIFIER_BYTES,
+};
 
+mod bounds;
 use super::error;
 
 const METADATA_COLUMNS: &str =
@@ -176,32 +179,24 @@ pub(super) fn find_record_by_identity(
 pub(super) fn records_for_batch(
     connection: &Connection,
     batch_id: &str,
+    before_payload: impl FnOnce(usize, usize) -> Result<(), HubStoreError>,
 ) -> Result<Vec<RawRecord>, HubStoreError> {
+    // All callers use a read or write transaction. Inspect physical sizes in
+    // that same image before preparing any payload-revealing query.
+    let (count, bytes) = bounds::batch_footprint(connection, batch_id)?;
+    before_payload(count, bytes)?;
     let sql = format!(
         "SELECT {REVEALED_COLUMNS}{RECORD_JOIN}
-         WHERE r.batch_id=?1 ORDER BY r.batch_ordinal ASC"
+         WHERE r.batch_id=?1 ORDER BY r.batch_ordinal ASC LIMIT ?2"
     );
     let mut statement = connection.prepare(&sql).map_err(error::read)?;
-    let mapped = statement
-        .query_map([batch_id], |row| raw_record(row, true))
-        .map_err(error::read)?;
-    let mut records = Vec::new();
-    let mut bytes = 0_usize;
-    for raw in mapped {
-        let raw = raw.map_err(error::read)?;
-        let record_bytes =
-            error::stored_usize(raw.canonical_record_bytes, "canonical record byte count")?;
-        bytes = bytes
-            .checked_add(record_bytes)
-            .ok_or_else(|| error::corrupt("stored batch byte count overflowed"))?;
-        if records.len() == MAX_ARRAY_ITEMS || bytes > MAX_RECORD_SET_BYTES {
-            return Err(error::corrupt(
-                "stored governance batch exceeds exact bounds",
-            ));
-        }
-        records.push(raw);
-    }
-    Ok(records)
+    statement
+        .query_map(params![batch_id, bounds::batch_row_limit()], |row| {
+            raw_record(row, true)
+        })
+        .map_err(error::read)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(error::read)
 }
 
 pub(super) fn list_records(
@@ -391,11 +386,11 @@ pub(super) fn replace_heads_from_rebuild(connection: &Connection) -> Result<usiz
 
 fn raw_batch(row: &Row<'_>) -> rusqlite::Result<RawBatch> {
     Ok(RawBatch {
-        batch_id: row.get(0)?,
+        batch_id: bounds::text(row, 0, MAX_GOVERNANCE_RECORD_IDENTIFIER_BYTES)?,
         journal_version: row.get(1)?,
-        idempotency_key: row.get(2)?,
-        request_sha256: row.get(3)?,
-        record_set_sha256: row.get(4)?,
+        idempotency_key: bounds::text(row, 2, MAX_GOVERNANCE_RECORD_IDEMPOTENCY_KEY_BYTES)?,
+        request_sha256: bounds::blob(row, 3, 32)?,
+        record_set_sha256: bounds::blob(row, 4, 32)?,
         record_count: row.get(5)?,
         record_set_bytes: row.get(6)?,
         appended_at_ms: row.get(7)?,
@@ -403,21 +398,24 @@ fn raw_batch(row: &Row<'_>) -> rusqlite::Result<RawBatch> {
 }
 
 pub(super) fn raw_record(row: &Row<'_>, reveal: bool) -> rusqlite::Result<RawRecord> {
+    let canonical_record_bytes = row.get(7)?;
     Ok(RawRecord {
-        record_id: row.get(0)?,
-        batch_id: row.get(1)?,
+        record_id: bounds::text(row, 0, MAX_GOVERNANCE_RECORD_IDENTIFIER_BYTES)?,
+        batch_id: bounds::text(row, 1, MAX_GOVERNANCE_RECORD_IDENTIFIER_BYTES)?,
         batch_ordinal: row.get(2)?,
-        record_kind: row.get(3)?,
-        aggregate_id: row.get(4)?,
+        record_kind: bounds::text(row, 3, "EvidenceRecord".len())?,
+        aggregate_id: bounds::text(row, 4, MAX_GOVERNANCE_RECORD_IDENTIFIER_BYTES)?,
         sequence: row.get(5)?,
-        canonical_sha256: row.get(6)?,
-        canonical_record_bytes: row.get(7)?,
+        canonical_sha256: bounds::blob(row, 6, 32)?,
+        canonical_record_bytes,
         created_at_unix_ms: row.get(8)?,
         appended_at_ms: row.get(9)?,
         batch_version: row.get(10)?,
         batch_appended_at_ms: row.get(11)?,
         batch_record_count: row.get(12)?,
-        canonical_record_blob: reveal.then(|| row.get(13)).transpose()?,
+        canonical_record_blob: reveal
+            .then(|| bounds::record_blob(row, 13, canonical_record_bytes))
+            .transpose()?,
     })
 }
 

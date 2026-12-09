@@ -30,6 +30,24 @@ import {
   REGISTRY_V39_SHARED_OWNER_FILES,
 } from './decision-capsule-structural-replay-v38-projection.mjs';
 import {
+  REGISTRY_V40_ADDED_FILES, REGISTRY_V40_SHARED_OWNER_FILES,
+} from './change-intake-orchestration-v39-projection.mjs';
+import {
+  REGISTRY_V41_ADDED_FILES, REGISTRY_V41_SHARED_OWNER_FILES,
+} from './authorized-transaction-spec-unsigned-projection-v40-projection.mjs';
+import {
+  REGISTRY_V42_ADDED_FILES, REGISTRY_V42_SHARED_OWNER_FILES,
+} from './proposal-bound-grant-request-v41-projection.mjs';
+import {
+  REGISTRY_V43_ADDED_FILES, REGISTRY_V43_SHARED_OWNER_FILES,
+} from './grant-request-set-v42-projection.mjs';
+import {
+  REGISTRY_V44_ADDED_FILES, REGISTRY_V44_SHARED_OWNER_FILES,
+} from './planning-capability-owner-graph-snapshot-v43-projection.mjs';
+import {
+  REGISTRY_V45_ADDED_FILES, REGISTRY_V45_SHARED_OWNER_FILES,
+} from './transaction-preflight-source/v44-projection.mjs';
+import {
   assertRegistryV36Projection, seedRegistryV36Projection,
 } from './kernel-operational-reference-v36-projection.mjs';
 import {
@@ -148,7 +166,7 @@ test('bytes, mode, links, package, detector, ledger and parity residue fail clos
     readFileSync(policyPath), Buffer.from('\n# unpinned drift\n'),
   ]));
   assert.throws(() => assertKernelDecisionReferenceProjection(target),
-    /frozen Registry v39 pin/);
+    /frozen Registry v45 pin/);
   restoreExact(target, POLICY);
 
   for (const relative of [
@@ -162,7 +180,7 @@ test('bytes, mode, links, package, detector, ledger and parity residue fail clos
   }
 });
 
-test('real Registry v37 projection upgrades through v39 and is idempotent', (t) => {
+test('real Registry v37 projection upgrades through v45 and is idempotent', (t) => {
   const target = initializedProject(t, 'kernel-decision-v37-', 'kernel-decision-v37');
   seedRegistryV37Projection(target);
   assertRegistryV37Projection(target, SOURCE_ROOT);
@@ -172,9 +190,18 @@ test('real Registry v37 projection upgrades through v39 and is idempotent', (t) 
   const added = [
     ...KERNEL_DECISION_REFERENCE_EXPECTED_FILES,
     ...DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES,
+    ...REGISTRY_V40_ADDED_FILES,
+    ...REGISTRY_V41_ADDED_FILES,
+    ...REGISTRY_V42_ADDED_FILES,
+    ...REGISTRY_V43_ADDED_FILES,
+    ...REGISTRY_V44_ADDED_FILES, ...REGISTRY_V45_ADDED_FILES,
   ];
-  const changed = REGISTRY_V39_SHARED_OWNER_FILES.filter(
-    (relative) => !added.includes(relative));
+  const changed = [...new Set([
+    ...REGISTRY_V39_SHARED_OWNER_FILES, ...REGISTRY_V40_SHARED_OWNER_FILES,
+    ...REGISTRY_V41_SHARED_OWNER_FILES, ...REGISTRY_V42_SHARED_OWNER_FILES,
+    ...REGISTRY_V43_SHARED_OWNER_FILES,
+    ...REGISTRY_V44_SHARED_OWNER_FILES, ...REGISTRY_V45_SHARED_OWNER_FILES,
+  ])].filter((relative) => !added.includes(relative));
   assert.deepEqual([...result.drift.added].sort(), [...added].sort());
   assert.deepEqual([...result.drift.changed].sort(), [...changed].sort());
   for (const relative of [

@@ -191,6 +191,17 @@ detectors:
       positive: { path: skills/change-impact-cost-risk/tests/test_package_integrity.py, contains: test_valid_closed_package }
       negative: { path: skills/change-impact-cost-risk/tests/test_package_integrity.py, contains: test_missing_descriptor_primitives_fail_closed }
 
+  - id: governance.change_intake_orchestration_portable_package
+    version: 1.0.0
+    state: shadow
+    rule_refs: [TRUTH-002, SEC-001]
+    implementation: { argv: [python3, -I, -B, skills/change-intake-orchestration/scripts/check_package.py], cwd: repo_root, shell: false }
+    invocation: { owner: operator, adapter: standalone.changeIntakeOrchestrationPortablePackage, acceptance_criterion: null, load_bearing: false }
+    fail_closed: true
+    tests:
+      positive: { path: skills/change-intake-orchestration/tests/test_package_integrity.py, contains: test_valid_closed_package }
+      negative: { path: skills/change-intake-orchestration/tests/test_package_integrity.py, contains: test_missing_descriptor_primitives_fail_closed }
+
   - id: aadm.cognitive_atom_projection
     version: 1.0.0
     state: shadow
@@ -422,7 +433,7 @@ detectors:
       load_bearing: false
     fail_closed: true
     tests:
-      positive: { path: harness/governance_engineering/test_work_intent_candidate.py, contains: test_registry_is_v39_scope_neutral_candidate_only }
+      positive: { path: harness/governance_engineering/test_work_intent_candidate.py, contains: test_registry_is_v44_scope_neutral_candidate_only }
       negative: { path: harness/governance_engineering/test_work_intent_candidate.py, contains: test_scope_route_authority_and_pin_drift_fail_closed }
 
   - id: governance.authenticated_adr_approval_v1_candidate
@@ -440,7 +451,7 @@ detectors:
       load_bearing: false
     fail_closed: true
     tests:
-      positive: { path: harness/governance_engineering/test_authenticated_adr_approval_candidate.py, contains: test_registry_is_v39_scope_neutral_structural_candidate_only }
+      positive: { path: harness/governance_engineering/test_authenticated_adr_approval_candidate.py, contains: test_registry_is_v44_scope_neutral_structural_candidate_only }
       negative: { path: harness/governance_engineering/test_authenticated_adr_approval_candidate.py, contains: test_scope_route_authority_and_pin_drift_fail_closed }
 
   - id: governance.authenticated_adr_lifecycle_v1_candidate
@@ -458,7 +469,7 @@ detectors:
       load_bearing: false
     fail_closed: true
     tests:
-      positive: { path: harness/governance_engineering/test_authenticated_adr_lifecycle_candidate.py, contains: test_registry_is_v39_scope_neutral_lifecycle_candidate_and_go_evidence }
+      positive: { path: harness/governance_engineering/test_authenticated_adr_lifecycle_candidate.py, contains: test_registry_is_v44_scope_neutral_lifecycle_candidate_and_go_evidence }
       negative: { path: harness/governance_engineering/test_authenticated_adr_lifecycle_candidate.py, contains: test_scope_route_authority_go_distribution_and_pin_drift_fail_closed }
 
   - id: governance.bootstrap_grant_issuance_contract
@@ -620,7 +631,7 @@ detectors:
       load_bearing: false
     fail_closed: true
     tests:
-      positive: { path: harness/governance_engineering/test_legacy_governance_read_import_candidate.py, contains: test_registry_is_v39_scope_neutral_unverified_candidate }
+      positive: { path: harness/governance_engineering/test_legacy_governance_read_import_candidate.py, contains: test_registry_is_v44_scope_neutral_unverified_candidate }
       negative: { path: harness/governance_engineering/test_legacy_governance_read_import_candidate.py, contains: test_scope_argv_authority_and_distribution_drift_fail_closed }
 
   - id: governance.kernel_operational_reference_core_v1_candidate
@@ -638,7 +649,7 @@ detectors:
       load_bearing: false
     fail_closed: true
     tests:
-      positive: { path: harness/governance_engineering/test_kernel_operational_reference_candidate.py, contains: test_registry_is_v39_scope_neutral_structural_candidate }
+      positive: { path: harness/governance_engineering/test_kernel_operational_reference_candidate.py, contains: test_registry_is_v44_scope_neutral_structural_candidate }
       negative: { path: harness/governance_engineering/test_kernel_operational_reference_candidate.py, contains: test_scope_argv_authority_and_distribution_drift_fail_closed }
 
   - id: governance.kernel_decision_reference_core_v1_candidate
@@ -656,7 +667,7 @@ detectors:
       load_bearing: false
     fail_closed: true
     tests:
-      positive: { path: harness/governance_engineering/test_kernel_decision_reference_candidate.py, contains: test_registry_is_v39_scope_neutral_structural_candidate }
+      positive: { path: harness/governance_engineering/test_kernel_decision_reference_candidate.py, contains: test_registry_is_v44_scope_neutral_structural_candidate }
       negative: { path: harness/governance_engineering/test_kernel_decision_reference_candidate.py, contains: test_scope_argv_authority_and_distribution_drift_fail_closed }
 
   - id: governance.decision_capsule_structural_replay_core_v1_candidate
@@ -674,5 +685,77 @@ detectors:
       load_bearing: false
     fail_closed: true
     tests:
-      positive: { path: harness/governance_engineering/test_decision_capsule_structural_replay_candidate.py, contains: test_registry_is_v39_scope_neutral_structural_candidate }
+      positive: { path: harness/governance_engineering/test_decision_capsule_structural_replay_candidate.py, contains: test_registry_is_v44_scope_neutral_structural_candidate }
       negative: { path: harness/governance_engineering/test_decision_capsule_structural_replay_candidate.py, contains: test_scope_argv_authority_completion_and_distribution_drift_fail_closed }
+
+  - id: governance.authorized_transaction_spec_unsigned_projection_v1_candidate
+    version: 1.0.0
+    state: shadow
+    rule_refs: [TRUTH-001, TRUTH-002]
+    implementation:
+      argv: [python3, harness/authorized_transaction_spec_contract_check.py, --golden, .]
+      cwd: repo_root
+      shell: false
+    invocation:
+      owner: operator
+      adapter: standalone.authorizedTransactionSpecUnsignedProjectionV1PinnedGolden
+      acceptance_criterion: null
+      load_bearing: false
+    fail_closed: true
+    tests:
+      positive: { path: harness/governance_engineering/test_authorized_transaction_spec_unsigned_projection_candidate.py, contains: test_registry_is_v44_scope_neutral_unsigned_projection_candidate }
+      negative: { path: harness/governance_engineering/test_authorized_transaction_spec_unsigned_projection_candidate.py, contains: test_scope_argv_authority_completion_and_distribution_drift_fail_closed }
+
+  - id: governance.proposal_bound_grant_request_v1_candidate
+    version: 1.0.0
+    state: shadow
+    rule_refs: [TRUTH-001, TRUTH-002]
+    implementation:
+      argv: [python3, harness/proposal_bound_grant_request_contract_check.py, --golden, .]
+      cwd: repo_root
+      shell: false
+    invocation:
+      owner: operator
+      adapter: standalone.proposalBoundGrantRequestV1PinnedGolden
+      acceptance_criterion: null
+      load_bearing: false
+    fail_closed: true
+    tests:
+      positive: { path: harness/governance_engineering/test_proposal_bound_grant_request_candidate.py, contains: test_registry_is_v44_scope_neutral_proposal_binding_candidate }
+      negative: { path: harness/governance_engineering/test_proposal_bound_grant_request_candidate.py, contains: test_scope_argv_authority_completion_and_distribution_drift_fail_closed }
+
+  - id: governance.grant_request_set_v1_candidate
+    version: 1.0.0
+    state: shadow
+    rule_refs: [TRUTH-001, TRUTH-002]
+    implementation:
+      argv: [python3, harness/grant_request_set_contract_check.py, --golden, .]
+      cwd: repo_root
+      shell: false
+    invocation:
+      owner: operator
+      adapter: standalone.grantRequestSetV1PinnedGolden
+      acceptance_criterion: null
+      load_bearing: false
+    fail_closed: true
+    tests:
+      positive: { path: harness/governance_engineering/test_grant_request_set_candidate.py, contains: test_registry_is_v44_scope_neutral_narrow_repository_slice_candidate }
+      negative: { path: harness/governance_engineering/test_grant_request_set_candidate.py, contains: test_scope_argv_authority_completion_and_distribution_drift_fail_closed }
+
+  - id: governance.planning_capability_owner_graph_snapshot_v1_candidate
+    version: 1.0.0
+    state: shadow
+    rule_refs: [TRUTH-001, TRUTH-002]
+    implementation:
+      argv: [python3, harness/planning_capability_owner_graph_snapshot_contract_check.py, --golden, .]
+      cwd: repo_root
+      shell: false
+    invocation:
+      owner: operator
+      adapter: standalone.planningCapabilityOwnerGraphSnapshotV1PinnedGolden
+      acceptance_criterion: null
+      load_bearing: false
+    fail_closed: true
+    tests:
+      positive: { path: harness/governance_engineering/test_planning_capability_owner_graph_snapshot_candidate.py, contains: test_registry_is_v44_scope_neutral_narrow_repository_slice_candidate }
+      negative: { path: harness/governance_engineering/test_planning_capability_owner_graph_snapshot_candidate.py, contains: test_scope_argv_authority_completion_and_distribution_drift_fail_closed }

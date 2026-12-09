@@ -1,5 +1,6 @@
 mod append_validation;
 mod model;
+mod provenance;
 mod semantic_view;
 mod store;
 mod validation;
@@ -11,8 +12,9 @@ pub use append_validation::{
     validate_governance_stored_record_relations,
 };
 pub use model::*;
+pub use provenance::*;
 pub use semantic_view::*;
-pub use store::GovernanceRecordJournalStore;
+pub use store::{GovernanceClaimProvenanceStore, GovernanceRecordJournalStore};
 pub use validation::is_governance_record_identifier;
 pub use validation::{
     governance_record_append_request_sha256, governance_record_set_sha256,

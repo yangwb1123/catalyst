@@ -99,6 +99,29 @@ fn a_busy_execution_slot_never_prepares_or_starts_an_intent() {
 }
 
 #[test]
+fn a_busy_execution_slot_rejects_before_opening_the_hub() {
+    let fixture = Fixture::new(60_000);
+    let guard = fixture.store().try_acquire_run_execution_guard().unwrap();
+    let writer = rusqlite::Connection::open(fixture.state.join("hub.sqlite3")).unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    // A read-write Hub open would contend with this SQLite writer before
+    // discovering the run guard. The losing CLI must not reach that open.
+    let output = execute(&fixture);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        std::str::from_utf8(&output.stderr).unwrap(),
+        "intent execution failed: conflict\n"
+    );
+
+    drop(writer);
+    fixture.assert_no_run();
+    drop(guard);
+    assert_eq!(json_output(&execute(&fixture))["state"], "completed");
+}
+
+#[test]
 fn cancelled_intents_never_dispatch_and_terminal_replay_is_nonzero() {
     let fixture = Fixture::new(60_000);
     json_output(&queue_command(&fixture, "cancel-intent", &[]));
@@ -155,7 +178,7 @@ fn competing_cli_executions_release_the_intent_at_most_once() {
         .filter(|out| out.status.success())
         .map(json_output)
         .collect();
-    assert!(!successful.is_empty());
+    assert!(!successful.is_empty(), "competing executions: {outputs:?}");
     assert_eq!(
         successful
             .iter()

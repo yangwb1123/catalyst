@@ -7,7 +7,14 @@ use rusqlite::params;
 
 #[path = "intent_queue/fixture.rs"]
 mod fixture;
+#[path = "intent_queue/latest_event_budget.rs"]
+mod latest_event_budget;
+#[path = "intent_queue/pagination_cost.rs"]
+mod pagination_cost;
 use fixture::{Fixture, select};
+
+#[path = "intent_run/explanation.rs"]
+mod explanation;
 
 #[test]
 fn queue_is_scoped_to_owner_project_and_current_conversation_ownership() {

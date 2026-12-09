@@ -1,0 +1,303 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-bound-declared-event-impact-paths-v1.schema.json",
+  "title": "ForgeOS source-bound declared event impact paths v1",
+  "description": "Selected declaration paths reconstructed from an exact bounded source capture: a native event registry binding, and optionally an explicitly declared within-application receive-to-send handoff. These are not transport, execution, runtime consumer, delivery, or system impact observations.",
+  "$comment": "Resolve schema references offline from the frozen local event-topology resource. Mandatory Go ReplayDeclaredEventPaths independently rebinds the bounded capture and exact selected source preimages, reconstructs each native report, verifies content/path/entry/range membership and association identities, and recomputes each reachable shortest witness. Shape validation does not prove canonical bytes, digest preimages, source completeness/currentness, ordering, identity or reference equality, aggregate bounds across arrays, range containment, path connectivity or shortest-path tie breaking. No empty traversal is a no-impact verdict. Neither shape nor replay confers G3, policy, or execution authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "actual_consumer_status", "api_version", "atomic", "authority", "canonicalization", "documents",
+    "edges", "event_support_status", "freshness_status", "g3_eligible", "handoffs", "nodes", "project_id",
+    "report_sha256", "requires_investigation", "routes", "run_id", "seeds", "source_envelope_sha256",
+    "source_manifest_sha256", "source_snapshot_sha256", "system_impact_status", "traversal_scope"
+  ],
+  "properties": {
+    "actual_consumer_status": {"const":"not_observed"},
+    "api_version": {"const":"forgeos.governance.source-bound-declared-event-impact-paths/v1"},
+    "atomic": {"const":false},
+    "authority": {"const":"none"},
+    "canonicalization": {"const":"forgeos.canonical-json/v1"},
+    "documents": {"type":"array","maxItems":32,"uniqueItems":true,"items":{"$ref":"#/$defs/documentEvidence"}},
+    "edges": {"type":"array","maxItems":96,"uniqueItems":true,"items":{"$ref":"#/$defs/edge"}},
+    "event_support_status": {"const":"unknown"},
+    "freshness_status": {"const":"unknown"},
+    "g3_eligible": {"const":false},
+    "handoffs": {"$ref":"#/$defs/handoffEvidence"},
+    "nodes": {"type":"array","maxItems":144,"uniqueItems":true,"items":{"$ref":"#/$defs/endpointEvidence"}},
+    "project_id": {"$ref":"#/$defs/identifier"},
+    "report_sha256": {"$ref":"#/$defs/sha256"},
+    "requires_investigation": {"const":true},
+    "routes": {"type":"array","minItems":1,"maxItems":8,"uniqueItems":true,"items":{"$ref":"#/$defs/route"}},
+    "run_id": {"$ref":"#/$defs/identifier"},
+    "seeds": {"type":"array","minItems":1,"maxItems":8,"uniqueItems":true,"items":{"$ref":"#/$defs/seed"}},
+    "source_envelope_sha256": {"$ref":"#/$defs/sha256"},
+    "source_manifest_sha256": {"$ref":"#/$defs/sha256"},
+    "source_snapshot_sha256": {"$ref":"#/$defs/sha256"},
+    "system_impact_status": {"const":"unknown"},
+    "traversal_scope": {"const":"selected_bound_declarations_only"}
+  },
+  "allOf": [
+    {
+      "if": {"properties":{"documents":{"maxItems":0}}},
+      "then": {
+        "properties": {
+          "edges": {"maxItems":0},
+          "nodes": {"maxItems":0},
+          "routes": {"items":{"properties":{"consumer_roles":{"items":{"properties":{"reason_code":{"const":"sender_operation_not_observed"}}}}}}},
+          "seeds": {"items":{"properties":{"status":{"const":"seed_not_observed"}}}}
+        }
+      }
+    },
+    {
+      "if": {"properties":{"edges":{"maxItems":0}}},
+      "then": {
+        "properties": {
+          "handoffs": {"properties":{"checks":{"items":{"properties":{"status":{"const":"unknown"}}}}}},
+          "routes": {"items":{"properties":{"consumer_roles":{"items":{"properties":{"status":{"const":"unknown"}}}}}}},
+          "seeds": {"items":{"properties":{"paths":{"maxItems":0}}}}
+        }
+      }
+    }
+  ],
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "report_digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "report_digest_domain": "forgeos.governance.source-bound-declared-event-impact-paths.v1",
+    "report_digest_preimage": "The entire canonical report with only report_sha256 set to empty.",
+    "handoff_identity_domain": "forgeos.governance.declared-application-handoff.identity.v1",
+    "evidence_digest_semantics": "Native artifact SHA-256 hashes the exact native wire. Native report SHA-256 is its separate v1 domain seal. Source and association ranges address exact captured preimage bytes, not decoded string indexes."
+  },
+  "$defs": {
+    "sha256": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/sha256"},
+    "identifier": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/identifier"},
+    "selector": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/endpointSelector"},
+    "asyncIdentifier": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/asyncIdentifier"},
+    "endpointEvidence": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/endpointEvidence"},
+    "nodeID": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/declarationID"},
+    "bindingID": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/bindingID"},
+    "role": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/role"},
+    "transportID": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/transportID"},
+    "registryEvidence": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/registryEvidence"},
+    "registryPath": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/registryPath"},
+    "handoffID": {"type":"string","minLength":93,"maxLength":93,"pattern":"^declared-application-handoff-[0-9a-f]{64}(?![\\s\\S])"},
+    "handoffPath": {"$ref":"#/$defs/registryPath","pattern":"\\.json(?![\\s\\S])"},
+    "handoffProof": {"$ref":"#/$defs/registryEvidence","properties":{"path":{"$ref":"#/$defs/handoffPath"}}},
+    "documentEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["application_id","artifact_sha256","source"],
+      "properties": {
+        "application_id": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/asyncURN"},
+        "artifact_sha256": {"$ref":"#/$defs/sha256"},
+        "source": {"$ref":"#/$defs/documentProof"}
+      }
+    },
+    "documentProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bytes","content_sha256","end_byte","entry_sha256","path","path_sha256","start_byte"],
+      "properties": {
+        "bytes": {"type":"integer","minimum":1,"maximum":524288},
+        "content_sha256": {"$ref":"#/$defs/sha256"},
+        "end_byte": {"type":"integer","minimum":1,"maximum":524288},
+        "entry_sha256": {"$ref":"#/$defs/sha256"},
+        "path": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/documentPath"},
+        "path_sha256": {"$ref":"#/$defs/sha256"},
+        "start_byte": {"const":0}
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["association","edge_id","from_node_id","relation","to_node_id"],
+      "properties": {
+        "association": {"$ref":"#/$defs/registryEvidence"},
+        "edge_id": {"oneOf":[{"$ref":"#/$defs/bindingID"},{"$ref":"#/$defs/handoffID"}]},
+        "from_node_id": {"$ref":"#/$defs/nodeID"},
+        "relation": {"enum":["declared_event_binding","declared_application_handoff"]},
+        "role": {"$ref":"#/$defs/role"},
+        "to_node_id": {"$ref":"#/$defs/nodeID"}
+      },
+      "if": {"properties":{"relation":{"const":"declared_event_binding"}}},
+      "then": {"required":["role"],"properties":{"edge_id":{"$ref":"#/$defs/bindingID"}}},
+      "else": {
+        "not": {"required":["role"]},
+        "properties": {"association":{"$ref":"#/$defs/handoffProof"},"edge_id":{"$ref":"#/$defs/handoffID"}}
+      }
+    },
+    "handoffEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["binding","checks","selected_path","status"],
+      "properties": {
+        "binding": {"oneOf":[{"type":"null"},{"$ref":"#/$defs/handoffProof"}]},
+        "checks": {"type":"array","maxItems":32,"uniqueItems":true,"items":{"$ref":"#/$defs/handoffCheck"}},
+        "selected_path": {"oneOf":[{"const":""},{"$ref":"#/$defs/handoffPath"}]},
+        "status": {"enum":["captured_declaration","unknown"]}
+      },
+      "if": {"properties":{"status":{"const":"captured_declaration"}}},
+      "then": {"properties":{"binding":{"$ref":"#/$defs/handoffProof"},"selected_path":{"$ref":"#/$defs/handoffPath"}}},
+      "else": {"properties":{"binding":{"type":"null"},"checks":{"maxItems":0}}}
+    },
+    "handoffCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edge_id","from","reason_code","status","to"],
+      "properties": {
+        "edge_id": {"oneOf":[{"const":""},{"$ref":"#/$defs/handoffID"}]},
+        "from": {"$ref":"#/$defs/selector"},
+        "reason_code": {
+          "enum": [
+            "declared_application_handoff", "handoff_source_operation_not_observed", "handoff_source_action_not_receive",
+            "handoff_target_operation_not_observed", "handoff_target_action_not_send"
+          ]
+        },
+        "status": {"enum":["declared_match","unknown"]},
+        "to": {"$ref":"#/$defs/selector"}
+      },
+      "if": {"properties":{"status":{"const":"declared_match"}}},
+      "then": {"properties":{"edge_id":{"$ref":"#/$defs/handoffID"},"reason_code":{"const":"declared_application_handoff"}}},
+      "else": {"properties":{"edge_id":{"const":""},"reason_code":{"not":{"const":"declared_application_handoff"}}}}
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "consumer_roles","declared_transport_id","event_name","native_artifact_sha256","native_report_sha256",
+        "registry","selected_registry_path","sender","sender_node_id"
+      ],
+      "properties": {
+        "consumer_roles": {"type":"array","minItems":1,"maxItems":64,"uniqueItems":true,"items":{"$ref":"#/$defs/routeRole"}},
+        "declared_transport_id": {"oneOf":[{"const":""},{"$ref":"#/$defs/transportID"}]},
+        "event_name": {"oneOf":[{"const":""},{"$ref":"#/$defs/asyncIdentifier"}]},
+        "native_artifact_sha256": {"$ref":"#/$defs/sha256"},
+        "native_report_sha256": {"$ref":"#/$defs/sha256"},
+        "registry": {"oneOf":[{"type":"null"},{"$ref":"#/$defs/registryEvidence"}]},
+        "selected_registry_path": {"oneOf":[{"const":""},{"$ref":"#/$defs/registryPath"}]},
+        "sender": {"$ref":"#/$defs/selector"},
+        "sender_node_id": {"oneOf":[{"const":""},{"$ref":"#/$defs/nodeID"}]}
+      },
+      "allOf": [
+        {"if":{"properties":{"selected_registry_path":{"const":""}}},"then":{"properties":{"registry":{"type":"null"}}}},
+        {
+          "if": {"properties":{"sender_node_id":{"const":""}}},
+          "then": {"$ref":"#/$defs/routeSenderUnknown"},
+          "else": {"$ref":"#/$defs/routeSenderObserved"}
+        }
+      ]
+    },
+    "routeSenderUnknown": {
+      "properties": {"event_name":{"const":""},"declared_transport_id":{"const":""}},
+      "oneOf": [
+        {"properties":{"consumer_roles":{"items":{"properties":{"reason_code":{"const":"sender_operation_not_observed"}}}}}},
+        {"properties":{"consumer_roles":{"items":{"properties":{"reason_code":{"const":"sender_action_not_send"}}}}}}
+      ]
+    },
+    "routeSenderObserved": {
+      "properties": {"event_name":{"$ref":"#/$defs/asyncIdentifier"}},
+      "oneOf": [
+        {
+          "properties": {
+            "registry": {"type":"null"},
+            "declared_transport_id": {"const":""},
+            "consumer_roles": {"items":{"properties":{"reason_code":{"const":"registry_not_observed"}}}}
+          }
+        },
+        {
+          "properties": {
+            "registry": {"$ref":"#/$defs/registryEvidence"},
+            "declared_transport_id": {"const":""},
+            "consumer_roles": {"items":{"properties":{"reason_code":{"const":"registry_sender_or_event_does_not_match_selection"}}}}
+          }
+        },
+        {
+          "properties": {
+            "registry": {"$ref":"#/$defs/registryEvidence"},
+            "declared_transport_id": {"$ref":"#/$defs/transportID"},
+            "consumer_roles": {
+              "items": {
+                "properties": {
+                  "reason_code": {
+                    "enum": [
+                      "receiver_binding_not_declared", "receiver_operation_not_observed", "receiver_action_not_receive",
+                      "receiver_same_application", "receiver_channel_or_schema_mismatch", "declared_event_binding"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "routeRole": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edge_id","reason_code","receiver_node_id","role","status"],
+      "properties": {
+        "edge_id": {"oneOf":[{"const":""},{"$ref":"#/$defs/bindingID"}]},
+        "reason_code": {
+          "enum": [
+            "sender_operation_not_observed", "sender_action_not_send", "registry_not_observed",
+            "registry_sender_or_event_does_not_match_selection", "receiver_binding_not_declared",
+            "receiver_operation_not_observed", "receiver_action_not_receive", "receiver_same_application",
+            "receiver_channel_or_schema_mismatch", "declared_event_binding"
+          ]
+        },
+        "receiver_node_id": {"oneOf":[{"const":""},{"$ref":"#/$defs/nodeID"}]},
+        "role": {"$ref":"#/$defs/role"},
+        "status": {"enum":["declared_match","unknown"]}
+      },
+      "if": {"properties":{"status":{"const":"declared_match"}}},
+      "then": {
+        "properties": {
+          "edge_id": {"$ref":"#/$defs/bindingID"},
+          "reason_code": {"const":"declared_event_binding"},
+          "receiver_node_id": {"$ref":"#/$defs/nodeID"}
+        }
+      },
+      "else": {
+        "properties": {"edge_id":{"const":""},"reason_code":{"not":{"const":"declared_event_binding"}}},
+        "if": {
+          "properties": {"reason_code":{"enum":["receiver_action_not_receive","receiver_same_application","receiver_channel_or_schema_mismatch"]}}
+        },
+        "then": {"properties":{"receiver_node_id":{"$ref":"#/$defs/nodeID"}}},
+        "else": {"properties":{"receiver_node_id":{"const":""}}}
+      }
+    },
+    "seed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoint","node_id","paths","status"],
+      "properties": {
+        "endpoint": {"$ref":"#/$defs/selector"},
+        "node_id": {"oneOf":[{"const":""},{"$ref":"#/$defs/nodeID"}]},
+        "paths": {"type":"array","maxItems":96,"uniqueItems":true,"items":{"$ref":"#/$defs/path"}},
+        "status": {"enum":["seed_not_observed","no_bound_path_observed","declared_paths_observed"]}
+      },
+      "oneOf": [
+        {"properties":{"status":{"const":"seed_not_observed"},"node_id":{"const":""},"paths":{"maxItems":0}}},
+        {"properties":{"status":{"const":"no_bound_path_observed"},"node_id":{"$ref":"#/$defs/nodeID"},"paths":{"maxItems":0}}},
+        {"properties":{"status":{"const":"declared_paths_observed"},"node_id":{"$ref":"#/$defs/nodeID"},"paths":{"minItems":1}}}
+      ]
+    },
+    "path": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["distance","edge_ids","target_node_id"],
+      "properties": {
+        "distance": {"type":"integer","minimum":1,"maximum":96},
+        "edge_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 96,
+          "uniqueItems": true,
+          "items": {"oneOf":[{"$ref":"#/$defs/bindingID"},{"$ref":"#/$defs/handoffID"}]}
+        },
+        "target_node_id": {"$ref":"#/$defs/nodeID"}
+      }
+    }
+  }
+}

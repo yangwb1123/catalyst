@@ -132,6 +132,63 @@ the Run, cursor, events, and bound Prompt inside one deferred SQLite snapshot;
 a concurrent atomic append is therefore observed either wholly before or
 wholly after an inspection.
 
+## Borrowed payload reads
+
+The general SQLite Run reader checks execution JSON (64 KiB), cursor JSON
+(4 MiB), and event JSON (2 MiB) against their existing byte limits while the
+payload is still borrowed from the SQLite row. Accepted JSON is decoded from
+that borrowed text without first copying the complete JSON document into a
+Rust `String`. Event count and cumulative encoded-byte limits are checked
+before decoding the next event. The ordered journal query reads at most 8,193
+rows, including one sentinel for the existing 8,192-event limit; it never
+silently returns a truncated valid inspection.
+
+The shared readers cover Run identity/key lookup and listing, cursor reads,
+exact event reads, and full inspection, including the parent Run inspected
+for branch lineage. Bound Prompt validation compares borrowed UTF-8 text to
+the already-decoded `run_started` Prompt without copying the database Prompt.
+It adds no new general Prompt limit: valid historical Runs with Prompts larger
+than the local Intent admission limit remain readable when their existing Run
+event limits and integrity checks are satisfied.
+
+Text-only column semantics and the existing within-limit UTF-8 error mapping
+are preserved. An oversized malformed UTF-8 JSON payload now fails its size
+check first as corrupt state. Full journal, cursor, Prompt and lineage integrity
+validation still follows; rejected reads neither repair nor rewrite stored
+data. The inspection snapshot, schema and public Run API remain unchanged.
+
+These are bounds on selected JSON source bytes and journal rows, not on SQLite
+internal allocation, total process memory, metadata fields, I/O or elapsed
+time. Decoded values still allocate, and child/parent inspections and lists
+can retain multiple bounded records. Other write/seed Prompt-loading paths
+retain their existing behavior. See
+[ADR-0124](../adr/ADR-0124-borrowed-run-payload-reads-v1.md).
+
+## Bounded payload encoding
+
+Run writes serialize execution configuration, events and semantic cursors
+through an internal bounded JSON writer. The writer stops with the existing
+size-conflict error when the next encoded bytes would exceed 64 KiB for
+execution, 2 MiB for an event or 4 MiB for a cursor. Its retained encoded byte
+length never exceeds the selected limit. A document exactly at its limit is
+accepted. These limits count UTF-8 JSON bytes, including escaping and envelope
+fields, rather than only the original string content.
+
+Accepted JSON keeps the same serde encoding and field order. Existing error
+entities and size messages, per-event/count/total-journal validation order,
+and exact committed-event replay remain unchanged. An exact replay is checked
+before candidate encoding or new-event capacity checks. A rejected write does
+not change durable events, cursor or journal byte count; atomic Prompt/Run seed
+operations retain their transaction rollback behavior.
+
+This caps the encoded output retained by the writer and stops further serde
+traversal after overflow. It does not cap caller-owned inputs, serializer or
+allocator internals, semantic cursor mutation, SQLite memory, overall process
+memory or elapsed time. Source input and Prompt-loading behavior retain their
+existing contracts. No schema, public API, limit increase, automatic retry or
+execution authority is introduced. See
+[ADR-0125](../adr/ADR-0125-bounded-run-payload-encoding-v1.md).
+
 ## Persistence-first event delivery
 
 The runtime composes the SQLite journal ahead of its downstream JSONL sink:

@@ -13,6 +13,7 @@ HARNESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS))
 
 import governance_engineering_check as governance
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from agent_engineering.support import engineering, make_temp_repo, replace_once
 
 
@@ -31,7 +32,7 @@ class GoDependencyProducerGovernanceTest(unittest.TestCase):
 
     def test_registry_freezes_exact_v11_shipped_producer(self):
         _, data = self.policy()
-        self.assertEqual(data["version"], 39)
+        self.assertEqual(data["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(
             data["local_go_package_dependency_graph_observation_producer"],
             governance.LOCAL_GO_PACKAGE_DEPENDENCY_GRAPH_OBSERVATION_PRODUCER,

@@ -1,4 +1,5 @@
 mod agent_command;
+mod agent_response_schema;
 mod agent_run_limits;
 mod agent_workspace;
 mod args;
@@ -139,6 +140,7 @@ async fn run_started(args: &Args, command: &args::RunCommand) -> ExitCode {
             allowed_read_paths,
             mode,
             model: model.as_deref(),
+            response_format: None,
             max_output_tokens: *max_output_tokens,
             output: run_command::StartOutput::JsonLines,
             max_turns: 4,
@@ -333,12 +335,7 @@ async fn run_agent(args: &Args, agent_args: &args::AgentArgs) -> ExitCode {
         }
         Err(error) => {
             if args.json {
-                let code = error
-                    .downcast_ref::<agent_command::AgentExecutionError>()
-                    .map_or(
-                        "agent_setup_failed",
-                        agent_command::AgentExecutionError::code,
-                    );
+                let code = agent_command::error_code(error.as_ref());
                 eprintln!(
                     "{}",
                     serde_json::json!({"type": "agent_failed", "code": code})

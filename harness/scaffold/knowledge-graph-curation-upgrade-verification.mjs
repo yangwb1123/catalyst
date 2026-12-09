@@ -149,7 +149,7 @@ export function assertNoRuntimeOrAuthorityInstall(target) {
   }
   const registry = readFileSync(
     join(target, '.agent', 'engineering', 'governance-contracts.yml'), 'utf8');
-  assert.match(registry, /^version: 39$/m);
+  assert.match(registry, /^version: 45$/m);
   assert.match(registry, /^knowledge_graph_curation_portable_projection:$/m);
 }
 

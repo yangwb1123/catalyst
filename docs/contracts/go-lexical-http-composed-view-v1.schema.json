@@ -1,0 +1,334 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/go-lexical-http-composed-view-v1.schema.json",
+  "title": "ForgeOS Go lexical HTTP composed view v1",
+  "description": "Authority-free lexical evidence for one declared project and selected Go module. The unchanged ADR-0066 envelope is embedded as unpadded Base64URL; the independently identified HTTP overlay is not a GraphSnapshot v1 wire.",
+  "$comment": "Schema is necessary, not sufficient. Go ReplayComposite reconstructs the original ADR-0066 envelope from the exact ADR-0053 observation and source byte preimages, verifies bound evidence and recomputes all identities, SHA-256 digests, sorting, cross-references and coverage counts. It compares canonical UTF-8 JSON byte-for-byte, rejecting duplicate keys, alternate encodings and noncanonical ordering. Schema does not prove project or base-graph membership, source roles or byte ranges, unique identity or coverage arithmetic. The view does not attest build selection, runtime dispatch, installed HTTP behavior, schemas, test execution or outcomes, freshness, system completeness or change impact.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "adr_0053_production_sha256", "api_version", "base_envelope_base64url", "base_envelope_sha256",
+    "base_snapshot_sha256", "canonicalization", "composed_view_sha256", "freshness_status", "overlay_coverage",
+    "overlay_coverage_sha256", "overlay_edge_set_sha256", "overlay_edges", "overlay_epistemic_status", "overlay_node_set_sha256",
+    "overlay_nodes", "project_id", "route_anchors", "system_knowledge_status", "test_references",
+    "unknown_reason_codes", "unresolved_method_partitions"
+  ],
+  "properties": {
+    "adr_0053_production_sha256": {"$ref": "#/$defs/hash"},
+    "api_version": {"const": "forgeos.governance.go-lexical-http-composed-view/v1"},
+    "base_envelope_base64url": {
+      "description": "Exact ADR-0066 envelope bytes encoded as canonical, unpadded Base64URL. Go replay verifies decoded bytes and pad bits.",
+      "type": "string", "minLength": 2, "maxLength": 100663296, "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])"
+    },
+    "base_envelope_sha256": {"$ref": "#/$defs/hash"},
+    "base_snapshot_sha256": {"$ref": "#/$defs/hash"},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "composed_view_sha256": {"$ref": "#/$defs/hash"},
+    "freshness_status": {"const": "unknown"},
+    "overlay_coverage": {
+      "type": "array", "minItems": 3, "items": false,
+      "prefixItems": [
+        {"$ref": "#/$defs/apiCoverage"},
+        {"$ref": "#/$defs/symbolCoverage"},
+        {"$ref": "#/$defs/testCoverage"}
+      ]
+    },
+    "overlay_coverage_sha256": {"$ref": "#/$defs/hash"},
+    "overlay_edge_set_sha256": {"$ref": "#/$defs/hash"},
+    "overlay_edges": {"type": "array", "maxItems": 65536, "items": {"$ref": "#/$defs/edge"}},
+    "overlay_epistemic_status": {"const": "derived"},
+    "overlay_node_set_sha256": {"$ref": "#/$defs/hash"},
+    "overlay_nodes": {"type": "array", "maxItems": 32768, "items": {"$ref": "#/$defs/node"}},
+    "project_id": {"$ref": "#/$defs/projectID"},
+    "route_anchors": {"type": "array", "maxItems": 2048, "items": {"$ref": "#/$defs/routeAnchor"}},
+    "system_knowledge_status": {"const": "unknown"},
+    "test_references": {"type": "array", "maxItems": 4096, "items": {"$ref": "#/$defs/testReference"}},
+    "unknown_reason_codes": {"$ref": "#/$defs/unknownReasons"},
+    "unresolved_method_partitions": {"type": "array", "maxItems": 2048, "items": {"$ref": "#/$defs/methodGap"}}
+  },
+  "if": {"properties": {"unresolved_method_partitions": {"minItems": 1}}},
+  "then": {"properties": {"overlay_coverage": {"prefixItems": [{"properties": {"reason_codes": {"minItems": 2}}}]}}},
+  "else": {"properties": {"overlay_coverage": {"prefixItems": [{"properties": {"reason_codes": {"maxItems": 1}}}]}}},
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "digest_domains": {
+      "composed_view_sha256": "forgeos.governance.go-lexical-http-composed-view.v1",
+      "overlay_coverage_sha256": "forgeos.governance.go-lexical-http-overlay-coverage.v1",
+      "overlay_edge_set_sha256": "forgeos.governance.go-lexical-http-overlay-edge-set.v1",
+      "overlay_node_set_sha256": "forgeos.governance.go-lexical-http-overlay-node-set.v1"
+    },
+    "composed_view_preimage": "Complete canonical view with only composed_view_sha256 set to the empty string.",
+    "overlay_seal_preimage": "Object with item_count and items; items is the corresponding complete wire array (nodes by node_id, edges by edge_id, coverage in fixed surface order).",
+    "base_digest_semantics": "ADR-0066 base digests retain their original definitions."
+  },
+  "$defs": {
+    "hash": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "baseNodeID": {"type": "string", "minLength": 75, "maxLength": 75, "pattern": "^graph-node-[0-9a-f]{64}$"},
+    "overlayNodeID": {"type": "string", "minLength": 82, "maxLength": 82, "pattern": "^http-overlay-node-[0-9a-f]{64}$"},
+    "overlayEdgeID": {"type": "string", "minLength": 82, "maxLength": 82, "pattern": "^http-overlay-edge-[0-9a-f]{64}$"},
+    "projectID": {"type": "string", "maxLength": 160, "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"},
+    "text": {
+      "type": "string", "minLength": 1, "maxLength": 16384,
+      "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]"},
+      "$comment": "Schema maxLength counts code points. Go additionally checks valid UTF-8 and byte and aggregate bounds."
+    },
+    "cleanRelativePath": {
+      "$ref": "#/$defs/text",
+      "pattern": "^(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))[^/\\\\]+(?:/[^/\\\\]+)*(?![\\s\\S])"
+    },
+    "repoPath": {
+      "$ref": "#/$defs/cleanRelativePath",
+      "not": {"pattern": "^(?:[a-zA-Z]:|\\.(?:[gG][iI][tT]|[fF][oO][rR][gG][eE])(?:/|(?![\\s\\S])))"}
+    },
+    "modulePath": {
+      "$ref": "#/$defs/text",
+      "pattern": "^(?![-.])(?!(?:[^/]+/)*\\.)(?!.*\\.\\.)(?!.*\\.(?:/|(?![\\s\\S])))[A-Za-z0-9_.~+\\-]+(?:/[A-Za-z0-9_.~+\\-]+)*(?![\\s\\S])",
+      "$comment": "Go also excludes Windows-reserved import components and short-name aliases."
+    },
+    "relativeDirectory": {"anyOf": [{"const": "."}, {"$ref": "#/$defs/cleanRelativePath"}]},
+    "goKeyword": {"enum": [
+      "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "for",
+      "func", "go", "goto", "if", "import", "interface", "map", "package", "range", "return",
+      "select", "struct", "switch", "type", "var"
+    ]},
+    "packageName": {
+      "$ref": "#/$defs/text", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])", "not": {"$ref": "#/$defs/goKeyword"}
+    },
+    "goIdentifier": {
+      "$ref": "#/$defs/text", "pattern": "^(?:[A-Za-z_]|[^\\u0000-\\u007f])(?:[A-Za-z0-9_]|[^\\u0000-\\u007f])*(?![\\s\\S])",
+      "not": {"$ref": "#/$defs/goKeyword"},
+      "$comment": "The Go parser validates the identifier's Unicode letter and digit categories."
+    },
+    "lexicalPackagePath": {
+      "$ref": "#/$defs/modulePath",
+      "description": "Module path joined to the source directory; Go replay checks its exact spelling and package anchor."
+    },
+    "constructorName": {
+      "$ref": "#/$defs/goIdentifier", "maxLength": 160,
+      "$comment": "The producer and selector additionally enforce the 160 UTF-8 byte limit."
+    },
+    "constructorPackage": {"$ref": "#/$defs/lexicalPackagePath", "maxLength": 512},
+    "httpMethod": {"enum": ["CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"]},
+    "muxPath": {
+      "type": "string", "minLength": 1, "maxLength": 512,
+      "pattern": "^/(?!(?:[A-Za-z0-9_.~\\-]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[A-Za-z0-9_.~\\-]+(?:/[A-Za-z0-9_.~\\-]+)*/?)?(?![\\s\\S])"
+    },
+    "reasonUnprovenMethod": {"const": "request_method_partition_not_proven"},
+    "unknownReasons": {
+      "type": "array", "minItems": 5, "uniqueItems": true, "items": false,
+      "prefixItems": [
+        {"const": "dynamic_dispatch_and_selected_build_not_observed"},
+        {"const": "freshness_and_system_coverage_unknown"},
+        {"const": "http_api_schema_not_observed"},
+        {"const": "system_change_impact_not_assessed"},
+        {"const": "test_execution_result_and_coverage_not_observed"},
+        {"enum": ["unsupported_or_ambiguous_lexical_source", "upstream_lexical_observation_has_diagnostics"]},
+        {"const": "upstream_lexical_observation_has_diagnostics"}
+      ]
+    },
+    "evidence": {
+      "description": "A zero-based half-open byte range in the exact preimage for a repository-relative source path. Go requires start_byte < end_byte and verifies file membership, digest and bounds against that preimage.",
+      "type": "object", "additionalProperties": false,
+      "required": ["content_sha256", "end_byte", "path", "start_byte"],
+      "properties": {
+        "content_sha256": {"$ref": "#/$defs/hash"},
+        "end_byte": {"type": "integer", "minimum": 1, "maximum": 524288},
+        "path": {"$ref": "#/$defs/repoPath", "pattern": "\\.go(?![\\s\\S])"},
+        "start_byte": {"type": "integer", "minimum": 0, "maximum": 524287}
+      }
+    },
+    "sourceRanges": {
+      "type": "array", "minItems": 1, "maxItems": 16384, "items": {"$ref": "#/$defs/evidence"},
+      "$comment": "Go replay enforces source range uniqueness, canonical ordering and aggregate limits."
+    },
+    "node": {
+      "type": "object", "additionalProperties": false,
+      "required": ["identity_profile", "node_id", "node_type", "project_id", "qualified_name_components", "source_ranges"],
+      "properties": {
+        "identity_profile": {"type": "string"},
+        "node_id": {"$ref": "#/$defs/overlayNodeID"},
+        "node_type": {"enum": ["api", "symbol", "test"]},
+        "project_id": {"$ref": "#/$defs/projectID"},
+        "qualified_name_components": {"type": "array"},
+        "source_ranges": {"$ref": "#/$defs/sourceRanges"}
+      },
+      "oneOf": [
+        {"properties": {
+          "identity_profile": {"const": "go-serve-mux-lexical-operation-v1"},
+          "node_type": {"const": "api"},
+          "qualified_name_components": {
+            "description": "Module path, module-relative directory, package name, constructor name, method, literal mux pattern.",
+            "minItems": 6, "items": false,
+            "prefixItems": [{"$ref": "#/$defs/modulePath"}, {"$ref": "#/$defs/relativeDirectory"}, {"$ref": "#/$defs/packageName"},
+              {"$ref": "#/$defs/goIdentifier"}, {"$ref": "#/$defs/httpMethod"}, {"$ref": "#/$defs/muxPath"}]
+          }
+        }},
+        {"properties": {
+          "identity_profile": {"const": "go-package-function-lexical-v1"},
+          "node_type": {"const": "symbol"},
+          "qualified_name_components": {"$ref": "#/$defs/functionComponents"}
+        }},
+        {"properties": {
+          "identity_profile": {"const": "go-interface-method-declaration-lexical-v1"},
+          "node_type": {"const": "symbol"},
+          "qualified_name_components": {
+            "description": "Module path, module-relative directory, package name, interface name, method name.",
+            "minItems": 5, "items": false,
+            "prefixItems": [{"$ref": "#/$defs/modulePath"}, {"$ref": "#/$defs/relativeDirectory"}, {"$ref": "#/$defs/packageName"},
+              {"$ref": "#/$defs/goIdentifier"}, {"$ref": "#/$defs/goIdentifier"}]
+          }
+        }},
+        {"properties": {
+          "identity_profile": {"const": "go-test-function-lexical-v1"},
+          "node_type": {"const": "test"},
+          "qualified_name_components": {"$ref": "#/$defs/functionComponents", "prefixItems": [{}, {}, {}, {"pattern": "^Test"}]}
+        }}
+      ]
+    },
+    "functionComponents": {
+      "description": "Module path, module-relative directory, package name, function name.",
+      "type": "array", "minItems": 4, "items": false,
+      "prefixItems": [{"$ref": "#/$defs/modulePath"}, {"$ref": "#/$defs/relativeDirectory"}, {"$ref": "#/$defs/packageName"}, {"$ref": "#/$defs/goIdentifier"}]
+    },
+    "edge": {
+      "type": "object", "additionalProperties": false,
+      "required": ["category_axis", "edge_id", "from_node_id", "parallel_discriminator", "relation", "source_ranges", "source_role", "to_node_id"],
+      "properties": {
+        "category_axis": {"enum": ["static_source", "structural"]},
+        "edge_id": {"$ref": "#/$defs/overlayEdgeID"},
+        "from_node_id": {"type": "string"},
+        "parallel_discriminator": {"type": "string"},
+        "relation": {"enum": ["calls", "contains", "depends_on", "exposes", "implements"]},
+        "source_ranges": {"$ref": "#/$defs/sourceRanges"},
+        "source_role": {"enum": ["", "compile", "test"]},
+        "to_node_id": {"$ref": "#/$defs/overlayNodeID"}
+      },
+      "oneOf": [
+        {"properties": {
+          "relation": {"const": "calls"}, "category_axis": {"const": "static_source"}, "source_role": {"const": "compile"},
+          "from_node_id": {"$ref": "#/$defs/overlayNodeID"},
+          "parallel_discriminator": {"minLength": 98, "maxLength": 98, "pattern": "^go-lexical-call:http-overlay-node-[0-9a-f]{64}$"}
+        }},
+        {"properties": {
+          "relation": {"const": "contains"}, "category_axis": {"const": "structural"}, "source_role": {"const": ""},
+          "from_node_id": {"$ref": "#/$defs/baseNodeID"}, "parallel_discriminator": {"const": "lexical-declaration-in-module"}
+        }},
+        {"properties": {
+          "relation": {"const": "depends_on"}, "category_axis": {"const": "static_source"}, "source_role": {"const": "test"},
+          "from_node_id": {"$ref": "#/$defs/overlayNodeID"}, "parallel_discriminator": {"const": "lexical-httptest-request-reference"}
+        }},
+        {"properties": {
+          "relation": {"const": "exposes"}, "category_axis": {"const": "static_source"}, "source_role": {"const": "compile"},
+          "from_node_id": {"$ref": "#/$defs/baseNodeID"}, "parallel_discriminator": {"const": "literal-serve-mux-registration"}
+        }},
+        {"properties": {
+          "relation": {"const": "implements"}, "category_axis": {"const": "static_source"}, "source_role": {"const": "compile"},
+          "from_node_id": {"$ref": "#/$defs/overlayNodeID"}, "parallel_discriminator": {"const": "lexical-method-case"}
+        }}
+      ]
+    },
+    "routeAnchor": {
+      "type": "object", "additionalProperties": false,
+      "required": ["api_node_id", "base_package_node_id", "constructor_node_id", "handler_node_id", "selection"],
+      "properties": {
+        "api_node_id": {"$ref": "#/$defs/overlayNodeID"},
+        "base_package_node_id": {"$ref": "#/$defs/baseNodeID"},
+        "constructor_node_id": {"$ref": "#/$defs/overlayNodeID"},
+        "handler_node_id": {"$ref": "#/$defs/overlayNodeID"},
+        "selection": {
+          "type": "object", "additionalProperties": false,
+          "required": ["constructor_name", "constructor_package", "method", "mux_pattern"],
+          "properties": {
+            "constructor_name": {"$ref": "#/$defs/constructorName"}, "constructor_package": {"$ref": "#/$defs/constructorPackage"},
+            "method": {"$ref": "#/$defs/httpMethod"}, "mux_pattern": {"$ref": "#/$defs/muxPath"}
+          }
+        }
+      }
+    },
+    "testReference": {
+      "description": "A lexical reference from an observed test function and ADR-0066 test source-set; not a verified_by edge or statement about test execution, result or coverage.",
+      "type": "object", "additionalProperties": false,
+      "required": ["api_node_id", "base_test_source_set_node_id", "reference_edge_id", "request_helper", "request_source_range",
+        "request_target_literal", "request_target_shape", "test_definition", "test_function_node_id", "test_server"],
+      "properties": {
+        "api_node_id": {"$ref": "#/$defs/overlayNodeID"},
+        "base_test_source_set_node_id": {"$ref": "#/$defs/baseNodeID"},
+        "reference_edge_id": {"$ref": "#/$defs/overlayEdgeID"},
+        "request_helper": {"$ref": "#/$defs/evidence"},
+        "request_source_range": {"$ref": "#/$defs/evidence"},
+        "request_target_literal": {"$ref": "#/$defs/muxPath"},
+        "request_target_shape": {"enum": ["literal_path", "symbolic_local_suffix"]},
+        "test_definition": {"$ref": "#/$defs/evidence"},
+        "test_function_node_id": {"$ref": "#/$defs/overlayNodeID"},
+        "test_server": {"$ref": "#/$defs/evidence"}
+      },
+      "if": {"properties": {"request_target_shape": {"const": "symbolic_local_suffix"}}},
+      "then": {"properties": {"request_target_literal": {"pattern": "/(?![\\s\\S])"}}},
+      "$comment": "A symbolic reference supplies only its proven literal prefix, which ends in a slash. Go validates the source-level suffix and the correspondence to the route. A literal path may also end in a slash."
+    },
+    "functionSymbol": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "name", "package_path", "receiver"],
+      "properties": {
+        "kind": {"const": "function"}, "name": {"$ref": "#/$defs/goIdentifier"},
+        "package_path": {"$ref": "#/$defs/lexicalPackagePath"}, "receiver": {"const": ""}
+      }
+    },
+    "methodGap": {
+      "type": "object", "additionalProperties": false,
+      "required": ["base_package_node_id", "gap"],
+      "properties": {
+        "base_package_node_id": {"$ref": "#/$defs/baseNodeID"},
+        "gap": {
+          "type": "object", "additionalProperties": false,
+          "required": ["reason_code", "registration"],
+          "properties": {
+            "reason_code": {"$ref": "#/$defs/reasonUnprovenMethod"},
+            "registration": {
+              "type": "object", "additionalProperties": false,
+              "required": ["constructor", "handler", "mux_pattern", "source"],
+              "properties": {
+                "constructor": {
+                  "$ref": "#/$defs/functionSymbol",
+                  "properties": {"name": {"$ref": "#/$defs/constructorName"}, "package_path": {"$ref": "#/$defs/constructorPackage"}}
+                },
+                "handler": {"$ref": "#/$defs/functionSymbol"},
+                "mux_pattern": {"$ref": "#/$defs/muxPath"}, "source": {"$ref": "#/$defs/evidence"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "coverage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["overlay_edge_count", "overlay_node_count", "reason_codes", "status", "surface"],
+      "properties": {
+        "overlay_edge_count": {"type": "integer", "minimum": 0, "maximum": 65536},
+        "overlay_node_count": {"type": "integer", "minimum": 0, "maximum": 32768},
+        "reason_codes": {"type": "array", "minItems": 1},
+        "status": {"enum": ["not_observed", "partial"]},
+        "surface": {"enum": ["api_event_contract", "symbol_call_runtime", "test_verification"]}
+      },
+      "if": {"properties": {"overlay_edge_count": {"const": 0}, "overlay_node_count": {"const": 0}, "reason_codes": {"maxItems": 1}}},
+      "then": {"properties": {"status": {"const": "not_observed"}}},
+      "else": {"properties": {"status": {"const": "partial"}}}
+    },
+    "apiCoverage": {
+      "$ref": "#/$defs/coverage",
+      "properties": {
+        "surface": {"const": "api_event_contract"},
+        "reason_codes": {"prefixItems": [{"const": "http_api_schema_not_observed"}, {"$ref": "#/$defs/reasonUnprovenMethod"}], "items": false}
+      }
+    },
+    "symbolCoverage": {
+      "$ref": "#/$defs/coverage",
+      "properties": {"surface": {"const": "symbol_call_runtime"}, "reason_codes": {"const": ["runtime_dispatch_not_observed"]}}
+    },
+    "testCoverage": {
+      "$ref": "#/$defs/coverage",
+      "properties": {"surface": {"const": "test_verification"}, "reason_codes": {"const": ["test_execution_and_results_not_observed"]}}
+    }
+  }
+}

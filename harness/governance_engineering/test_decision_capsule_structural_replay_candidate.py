@@ -19,6 +19,7 @@ sys.path.insert(0, str(HARNESS_ROOT))
 
 from engineering_check_support import read_regular_file
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.decision_capsule_structural_replay_candidate import (
     ATTESTATIONS,
     CANONICAL_REFS,
@@ -66,8 +67,8 @@ class DecisionCapsuleStructuralReplayCandidateTest(unittest.TestCase):
         self.policy_path = self.agent / "engineering/governance-contracts.yml"
         self.policy = yaml.safe_load(self.policy_path.read_text(encoding="utf-8"))
 
-    def test_registry_is_v39_scope_neutral_structural_candidate(self):
-        self.assertEqual(39, self.policy["version"])
+    def test_registry_is_v44_scope_neutral_structural_candidate(self):
+        self.assertEqual(ACTIVE_REGISTRY_VERSION, self.policy["version"])
         self.assertEqual(CONTRACT, self.policy[
             "decision_capsule_structural_replay_core_v1_candidate_contract"])
         self.assertEqual([], registry_issues(self.policy, self.policy_path))

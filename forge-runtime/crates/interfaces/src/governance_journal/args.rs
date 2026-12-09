@@ -20,6 +20,9 @@ pub enum GovernanceJournalCommand {
         record_id: String,
         include_record: bool,
     },
+    Provenance {
+        claim_record_id: String,
+    },
     List {
         record_kind: Option<GovernanceRecordKind>,
         aggregate_id: Option<String>,
@@ -63,6 +66,7 @@ fn parse_journal(tokens: &mut VecDeque<String>) -> Result<GovernanceJournalComma
     match tokens.pop_front().as_deref() {
         Some("append") => parse_append(tokens),
         Some("show") => parse_show(tokens),
+        Some("provenance") => parse_provenance(tokens),
         Some("list") => parse_list(tokens),
         Some("head") => parse_head(tokens),
         Some("view") => parse_view(tokens),
@@ -99,6 +103,12 @@ fn parse_show(tokens: &mut VecDeque<String>) -> Result<GovernanceJournalCommand,
         record_id,
         include_record,
     })
+}
+
+fn parse_provenance(tokens: &mut VecDeque<String>) -> Result<GovernanceJournalCommand, String> {
+    let claim_record_id = next_value(tokens, "governance journal provenance CLAIM_RECORD_ID")?;
+    require_empty(tokens)?;
+    Ok(GovernanceJournalCommand::Provenance { claim_record_id })
 }
 
 fn parse_list(tokens: &mut VecDeque<String>) -> Result<GovernanceJournalCommand, String> {

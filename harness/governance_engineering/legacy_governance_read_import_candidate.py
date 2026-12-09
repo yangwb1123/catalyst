@@ -6,6 +6,7 @@ import json
 import os
 import stat
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from architecture_decision_record_v2 import (
     ContractError as ADRContractError,
     validate_document_bytes,
@@ -210,7 +211,7 @@ REFERENCE_IMPLEMENTATIONS = {
 }
 NON_CAPABILITY = (
     "ADR-0086/0087 only project caller-supplied legacy Memory and ADR bytes into "
-    "an unverified read-only view; Registry v39 supplies no stdin data, source "
+    "an unverified read-only view; Registry v44 supplies no stdin data, source "
     "authentication or completeness, confidence or status interpretation, conflict "
     "resolution, truth, currentness, instruction, acceptance, winner, persistence "
     "or runtime effect, adds no Skill, route, evaluator, producer, service or runtime "
@@ -221,7 +222,7 @@ DETECTOR_ID = "governance.legacy_governance_read_import_v1_candidate"
 DETECTOR = {
     "argv": ["python3", CHECKER],
     "adapter": "standalone.legacyGovernanceReadImportV1ExplicitStdin",
-    "positive": "test_registry_is_v39_scope_neutral_unverified_candidate",
+    "positive": "test_registry_is_v44_scope_neutral_unverified_candidate",
     "negative": "test_scope_argv_authority_and_distribution_drift_fail_closed",
 }
 DOCUMENT_MARKERS = {
@@ -245,8 +246,8 @@ def _mapping(value):
 
 def registry_issues(data, path):
     issues = []
-    if data.get("version") != 39:
-        issues.append(f"{path}: legacy read import requires Registry v39")
+    if data.get("version") != ACTIVE_REGISTRY_VERSION:
+        issues.append(f"{path}: legacy read import requires Registry v{ACTIVE_REGISTRY_VERSION}")
     if data.get("legacy") != LEGACY_POLICY:
         issues.append(f"{path}: legacy import policy drifted")
     if data.get("legacy_governance_read_import_v1_candidate_contract") != CONTRACT:

@@ -32,7 +32,7 @@ test('source-only verifier rejects full impact, cost, risk and authority state',
   const registryDir = join(target, '.agent', 'engineering');
   mkdirSync(registryDir, { recursive: true });
   writeFileSync(join(registryDir, 'governance-contracts.yml'),
-    'version: 39\nchange_impact_cost_risk_portable_projection:\n');
+    'version: 45\nchange_impact_cost_risk_portable_projection:\n');
 
   assert.doesNotThrow(() => assertNoChangeImpactCostRiskInstall(target));
   for (const name of [

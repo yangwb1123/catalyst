@@ -1,7 +1,7 @@
 use crate::tool::Capability;
 use crate::{
-    BeginRunBranch, BeginRunBranchResult, PromptRecord, RunInspection, RunLimits, RunLineageRecord,
-    RuntimeEvent, WorkspaceIdentity,
+    AgentResponseSchemaConfig, BeginRunBranch, BeginRunBranchResult, PromptRecord, RunInspection,
+    RunLimits, RunLineageRecord, RuntimeEvent, WorkspaceIdentity,
 };
 
 pub const RUN_STORE_VERSION: u16 = 1;
@@ -33,6 +33,14 @@ pub enum RunProvider {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         workspace_identity: Option<WorkspaceIdentity>,
     },
+    OpenAiAgentJsonSchema {
+        endpoint: String,
+        model: String,
+        dev: bool,
+        toolset_version: u16,
+        workspace_identity: Option<WorkspaceIdentity>,
+        response_format: AgentResponseSchemaConfig,
+    },
 }
 
 const fn legacy_agent_toolset_version() -> u16 {
@@ -51,12 +59,16 @@ impl RunExecution {
     #[must_use]
     pub fn allowed_capabilities(&self) -> Vec<Capability> {
         match &self.provider {
-            RunProvider::OpenAiAgent { dev: true, .. } => vec![
+            RunProvider::OpenAiAgent { dev: true, .. }
+            | RunProvider::OpenAiAgentJsonSchema { dev: true, .. } => vec![
                 Capability::WorkspaceRead,
                 Capability::WorkspaceWrite,
                 Capability::Process,
             ],
-            RunProvider::OpenAiAgent { dev: false, .. } => vec![Capability::WorkspaceRead],
+            RunProvider::OpenAiAgent { dev: false, .. }
+            | RunProvider::OpenAiAgentJsonSchema { dev: false, .. } => {
+                vec![Capability::WorkspaceRead]
+            }
             RunProvider::DeterministicRead { .. } | RunProvider::OpenAiResponses { .. }
                 if !self.allowed_read_paths.is_empty() =>
             {
@@ -70,7 +82,10 @@ impl RunExecution {
 
     #[must_use]
     pub fn is_agent(&self) -> bool {
-        matches!(&self.provider, RunProvider::OpenAiAgent { .. })
+        matches!(
+            &self.provider,
+            RunProvider::OpenAiAgent { .. } | RunProvider::OpenAiAgentJsonSchema { .. }
+        )
     }
 }
 

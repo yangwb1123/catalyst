@@ -49,12 +49,8 @@ pub fn validate_resume_workspace_identity(
     execution: &RunExecution,
     current: Option<&WorkspaceIdentity>,
 ) -> Result<(), RuntimeError> {
-    let RunProvider::OpenAiAgent {
-        toolset_version,
-        workspace_identity,
-        ..
-    } = &execution.provider
-    else {
+    validate_structured_agent_binding(execution)?;
+    let Some((toolset_version, workspace_identity)) = agent_binding(&execution.provider) else {
         return Ok(());
     };
     if ![LEGACY_AGENT_TOOLSET_VERSION, CURRENT_AGENT_TOOLSET_VERSION].contains(toolset_version) {
@@ -74,4 +70,41 @@ pub fn validate_resume_workspace_identity(
         ));
     }
     Ok(())
+}
+
+pub(crate) fn validate_structured_agent_binding(
+    execution: &RunExecution,
+) -> Result<(), RuntimeError> {
+    if let RunProvider::OpenAiAgentJsonSchema {
+        toolset_version,
+        response_format,
+        ..
+    } = &execution.provider
+    {
+        if *toolset_version != CURRENT_AGENT_TOOLSET_VERSION {
+            return Err(RuntimeError::Protocol(
+                "schema Agent requires the current toolset version".into(),
+            ));
+        }
+        response_format.validate().map_err(|_| {
+            RuntimeError::Protocol("persisted response schema configuration is invalid".into())
+        })?;
+    }
+    Ok(())
+}
+
+fn agent_binding(provider: &RunProvider) -> Option<(&u16, &Option<WorkspaceIdentity>)> {
+    match provider {
+        RunProvider::OpenAiAgent {
+            toolset_version,
+            workspace_identity,
+            ..
+        }
+        | RunProvider::OpenAiAgentJsonSchema {
+            toolset_version,
+            workspace_identity,
+            ..
+        } => Some((toolset_version, workspace_identity)),
+        _ => None,
+    }
 }

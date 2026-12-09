@@ -1,0 +1,27 @@
+{
+  "asyncapi": "3.0.0",
+  "id": "urn:forgeos:fixture:inventory",
+  "info": {"title": "Synthetic Inventory Fixture", "version": "1.0.0"},
+  "channels": {
+    "inventoryStatus": {
+      "address": "order.status.changed.v1",
+      "messages": {"notice": {"$ref": "#/components/messages/OrderStatusChanged"}}
+    }
+  },
+  "operations": {
+    "onOrderStatusChanged": {
+      "action": "receive",
+      "channel": {"$ref": "#/channels/inventoryStatus"},
+      "messages": [{"$ref": "#/channels/inventoryStatus/messages/notice"}]
+    }
+  },
+  "components": {
+    "messages": {
+      "OrderStatusChanged": {
+        "name": "OrderStatusChanged",
+        "contentType": "application/json",
+        "payload": {"additionalProperties":false,"properties":{"orderId":{"type":"string"},"status":{"enum":["pending","paid","shipped"]}},"required":["orderId","status"],"type":"object"}
+      }
+    }
+  }
+}

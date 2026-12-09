@@ -79,14 +79,159 @@ fn local_execution_evidence_survives_run_event_storage_and_recovery() {
     assert_persisted_execution_evidence(&inspection, &evidence);
 }
 
-fn assert_persisted_execution_evidence(inspection: &RunInspection, evidence: &ExecutionEvidence) {
-    assert!(matches!(
-        &inspection.events[5].kind,
+#[test]
+fn process_v2_evidence_round_trips_through_sqlite_without_private_content() {
+    let fixture = Fixture::new();
+    let call = ToolCall {
+        id: "process-v2-call".into(),
+        name: "exec_command".into(),
+        arguments: serde_json::json!({
+            "program": "private-program",
+            "argv": ["private-argument"]
+        }),
+    };
+    let evidence = ExecutionEvidence::local_process_v2(
+        ExecutionAttemptV2::local_process(invocation(&fixture, &call)),
+        "private process output",
+        false,
+    );
+    let inspection =
+        round_trip_evidence(&fixture, call, evidence.clone(), "private process output");
+
+    assert_persisted_execution_evidence(&inspection, &evidence);
+    assert_evidence_omits(
+        persisted_evidence(&inspection),
+        &[
+            "private-program",
+            "private-argument",
+            "private process output",
+        ],
+    );
+}
+
+#[test]
+fn workspace_read_v2_evidence_round_trips_through_sqlite_without_private_content() {
+    let fixture = Fixture::new();
+    let call = ToolCall {
+        id: "workspace-read-v2-call".into(),
+        name: "read_file".into(),
+        arguments: serde_json::json!({"path": "private-file.txt"}),
+    };
+    let evidence = ExecutionEvidence::local_workspace_read_v2(
+        invocation(&fixture, &call),
+        WorkspaceReadToolName::ReadFile,
+        "private file contents",
+        false,
+    );
+    let inspection = round_trip_evidence(&fixture, call, evidence.clone(), "private file contents");
+
+    assert_persisted_execution_evidence(&inspection, &evidence);
+    assert_evidence_omits(
+        persisted_evidence(&inspection),
+        &["private-file.txt", "private file contents"],
+    );
+}
+
+#[test]
+fn workspace_edit_v2_evidence_round_trips_through_sqlite_without_private_content() {
+    let fixture = Fixture::new();
+    let call = ToolCall {
+        id: "workspace-edit-v2-call".into(),
+        name: "edit_file".into(),
+        arguments: serde_json::json!({
+            "path": "private-file.txt",
+            "old_text": "private-old-text",
+            "new_text": "private-new-credential"
+        }),
+    };
+    let evidence = ExecutionEvidence::local_workspace_edit_v2(
+        invocation(&fixture, &call),
+        "private edit result",
+        false,
+    );
+    let inspection = round_trip_evidence(&fixture, call, evidence.clone(), "private edit result");
+
+    assert_persisted_execution_evidence(&inspection, &evidence);
+    assert_evidence_omits(
+        persisted_evidence(&inspection),
+        &[
+            "private-file.txt",
+            "private-old-text",
+            "private-new-credential",
+            "private edit result",
+        ],
+    );
+}
+
+fn invocation(fixture: &Fixture, call: &ToolCall) -> ToolInvocationRef {
+    ToolInvocationRef {
+        session_id: fixture.conversation_id.clone(),
+        run_id: "run-1".into(),
+        tool_call_id: call.id.clone(),
+        tool_started_sequence: 5,
+    }
+}
+
+fn round_trip_evidence(
+    fixture: &Fixture,
+    call: ToolCall,
+    evidence: ExecutionEvidence,
+    output: &str,
+) -> RunInspection {
+    fixture
+        .store
+        .begin_run(&fixture.begin("run-key"))
+        .expect("begin");
+    append_event(fixture, 1, run_started());
+    append_event(fixture, 2, current_user());
+    append_event(fixture, 3, RuntimeEventKind::TurnStarted { turn: 1 });
+    append_event(fixture, 4, assistant("observe", vec![call.clone()]));
+    append_event(
+        fixture,
+        5,
+        RuntimeEventKind::ToolStarted { call: call.clone() },
+    );
+    append_event(
+        fixture,
+        6,
         RuntimeEventKind::ToolFinished {
-            execution_evidence: Some(persisted),
-            ..
-        } if persisted == evidence
-    ));
+            call_id: call.id,
+            name: call.name,
+            output: output.into(),
+            is_error: false,
+            truncated: false,
+            execution_evidence: Some(evidence),
+        },
+    );
+    fixture
+        .store
+        .inspect_run("run-1")
+        .expect("inspect stored run")
+}
+
+fn persisted_evidence(inspection: &RunInspection) -> &ExecutionEvidence {
+    let RuntimeEventKind::ToolFinished {
+        execution_evidence: Some(evidence),
+        ..
+    } = &inspection.events[5].kind
+    else {
+        panic!("stored ToolFinished must retain execution evidence");
+    };
+    evidence
+}
+
+fn assert_evidence_omits(evidence: &ExecutionEvidence, forbidden: &[&str]) {
+    let encoded = serde_json::to_string(evidence).expect("evidence encodes");
+    for value in forbidden {
+        assert!(
+            !encoded.contains(value),
+            "evidence leaked forbidden content"
+        );
+    }
+}
+
+fn assert_persisted_execution_evidence(inspection: &RunInspection, evidence: &ExecutionEvidence) {
+    assert_eq!(persisted_evidence(inspection), evidence);
     assert!(matches!(
         inspection.resume_point(),
         Ok(RunResumePoint::CommitToolMessage { .. })
@@ -94,21 +239,17 @@ fn assert_persisted_execution_evidence(inspection: &RunInspection, evidence: &Ex
 }
 
 fn local_execution_evidence(session_id: &str) -> ExecutionEvidence {
-    ExecutionEvidence {
-        v: EXECUTION_FABRIC_ABI_VERSION,
-        attempt_ref: forge_runtime_domain::execution::fabric::AttemptRef {
+    ExecutionEvidence::legacy_local_process_v1(
+        AttemptRef {
             session_id: session_id.into(),
             run_id: "run-1".into(),
             tool_started_sequence: 5,
         },
-        target_ref: ExecutionTarget::local().target_ref,
-        source: ExecutionEvidenceSource::LocalProcessObservation,
-        observation: LocalProcessObservation {
-            exit_code: Some(0),
-            rendered_output_bytes: 2,
-            output_truncated: false,
-        },
-    }
+        ExecutionTarget::local().target_ref,
+        Some(0),
+        2,
+        false,
+    )
 }
 
 #[test]

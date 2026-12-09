@@ -41,6 +41,18 @@ import {
 import {
   DECISION_CAPSULE_STRUCTURAL_REPLAY_COPIED_FILES,
 } from './decision-capsule-structural-replay-copy-fragment.mjs';
+import {
+  CHANGE_INTAKE_ORCHESTRATION_COPIED_FILES,
+} from './change-intake-orchestration-copy-fragment.mjs';
+import {
+  AUTHORIZED_TRANSACTION_SPEC_UNSIGNED_PROJECTION_COPIED_FILES,
+} from './authorized-transaction-spec-unsigned-projection-copy-fragment.mjs';
+import {
+  PROPOSAL_BOUND_GRANT_REQUEST_COPIED_FILES,
+} from './proposal-bound-grant-request-copy-fragment.mjs';
+import { GRANT_REQUEST_SET_COPIED_FILES } from './grant-request-set-copy-fragment.mjs';
+import { PLANNING_OWNER_GRAPH_COPIED_FILES } from './planning-capability-owner-graph-snapshot-copy-fragment.mjs';
+import { TRANSACTION_PREFLIGHT_COPIED_FILES } from './transaction-preflight-source/copy-fragment.mjs';
 
 export {
   GOVERNANCE_DIRS,
@@ -69,6 +81,12 @@ export const COPIED_FILES = [
   ...KERNEL_OPERATIONAL_REFERENCE_COPIED_FILES,
   ...KERNEL_DECISION_REFERENCE_COPIED_FILES,
   ...DECISION_CAPSULE_STRUCTURAL_REPLAY_COPIED_FILES,
+  ...CHANGE_INTAKE_ORCHESTRATION_COPIED_FILES,
+  ...AUTHORIZED_TRANSACTION_SPEC_UNSIGNED_PROJECTION_COPIED_FILES,
+  ...PROPOSAL_BOUND_GRANT_REQUEST_COPIED_FILES,
+  ...GRANT_REQUEST_SET_COPIED_FILES,
+  ...PLANNING_OWNER_GRAPH_COPIED_FILES,
+  ...TRANSACTION_PREFLIGHT_COPIED_FILES,
 ];
 
 // Scaffold/upgrade-time sources are deliberately absent from generated
@@ -109,6 +127,30 @@ const SCAFFOLD_TOOL_FILES = [
   'forge-init-test-assets.mjs',
 ];
 const SLICE_TOOL_FILES = [
+  'transaction-preflight-source/copy-fragment.mjs',
+  'transaction-preflight-source/v44-owner-edits.mjs',
+  'transaction-preflight-source/v44-projection.mjs',
+  'test_transaction-preflight-source-upgrade.mjs',
+  'planning-capability-owner-graph-snapshot-copy-fragment.mjs',
+  'planning-capability-owner-graph-snapshot-upgrade-verification.mjs',
+  'planning-capability-owner-graph-snapshot-v43-projection.mjs',
+  'test_planning-capability-owner-graph-snapshot-upgrade-verification.mjs',
+  'grant-request-set-copy-fragment.mjs',
+  'grant-request-set-upgrade-verification.mjs',
+  'grant-request-set-v42-projection.mjs',
+  'test_grant-request-set-upgrade-verification.mjs',
+  'proposal-bound-grant-request-copy-fragment.mjs',
+  'proposal-bound-grant-request-upgrade-verification.mjs',
+  'proposal-bound-grant-request-v41-projection.mjs',
+  'test_proposal-bound-grant-request-upgrade-verification.mjs',
+  'authorized-transaction-spec-unsigned-projection-copy-fragment.mjs',
+  'authorized-transaction-spec-unsigned-projection-upgrade-verification.mjs',
+  'authorized-transaction-spec-unsigned-projection-v40-projection.mjs',
+  'test_authorized-transaction-spec-unsigned-projection-upgrade-verification.mjs',
+  'change-intake-orchestration-copy-fragment.mjs',
+  'change-intake-orchestration-upgrade-verification.mjs',
+  'change-intake-orchestration-v39-projection.mjs',
+  'test_change-intake-orchestration-upgrade-verification.mjs',
   'decision-capsule-structural-replay-copy-fragment.mjs',
   'decision-capsule-structural-replay-upgrade-verification.mjs',
   'decision-capsule-structural-replay-v38-projection.mjs',
@@ -192,6 +234,8 @@ const PLATFORM_CORE_REPOSITORY_ONLY_FILES = [
 ];
 
 export const HARNESS_NOT_COPIED = [
+  join('harness', 'governance_engineering', 'test_transaction_preflight_candidate.py'),
+  join('harness', 'governance_engineering', 'test_transaction_preflight_governance.py'),
   ...[...SLICE_TOOL_FILES, ...SCAFFOLD_TOOL_FILES]
     .map((name) => join('harness', 'scaffold', name)),
   ...PLATFORM_CORE_REPOSITORY_ONLY_FILES

@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-bound-delete-data-impact-v1.schema.json",
+  "title": "ForgeOS source-bound DELETE/data impact v1",
+  "description": "A bounded, non-authoritative match of an authored DELETE/data association between one native HTTP Go call path and one native SQLite table declaration. Runtime deletion, migration or test execution, PII, freshness and system impact are not established.",
+  "$comment": "Load referenced contract resources from the repository offline. Shape validation alone says nothing about capture identity, canonical bytes, digest preimages, exact source ranges, native report membership, path continuity, or duplicate object keys. Go Replay rebuilds both native reports and the explicit association from the original same-capture inputs and compares exact canonical bytes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "association", "atomic", "authorization", "canonicalization", "capture", "data",
+    "freshness_status", "http", "link", "migration_execution_status", "pii_status", "report_sha256",
+    "requires_investigation", "status", "system_impact_status", "test_execution_status", "unknown_reason_codes",
+    "unobserved_surfaces"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.source-bound-delete-data-impact/v1"},
+    "association": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/associationWitness"}]},
+    "atomic": {"const": false},
+    "authorization": {"const": "none"},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "capture": {"$ref": "source-bound-data-lifecycle-preview-v1.schema.json#/$defs/capture"},
+    "data": {"$ref": "#/$defs/nativeIdentity"},
+    "freshness_status": {"const": "unknown"},
+    "http": {"$ref": "#/$defs/nativeIdentity"},
+    "link": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/declaredLink"}]},
+    "migration_execution_status": {"const": "not_observed"},
+    "pii_status": {"const": "not_verified"},
+    "report_sha256": {"$ref": "#/$defs/sha256"},
+    "requires_investigation": {"const": true},
+    "status": {"enum": ["unknown", "declared_cross_surface_path_observed"]},
+    "system_impact_status": {"const": "unknown"},
+    "test_execution_status": {"const": "not_observed"},
+    "unknown_reason_codes": {"type": "array"},
+    "unobserved_surfaces": {"const": [
+      "api_behavior", "audit_behavior", "data_erasure", "deployed_schema", "query_filter", "rbac",
+      "restore_validation", "retention_execution", "ui_behavior"
+    ]}
+  },
+  "oneOf": [
+    {"$ref": "#/$defs/unselected"},
+    {"$ref": "#/$defs/unmatched"},
+    {"$ref": "#/$defs/observed"}
+  ],
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "report_digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "report_digest_domain": "forgeos.governance.source-bound-delete-data-impact.v1",
+    "report_digest_preimage": "The complete canonical report with only report_sha256 set to the empty string.",
+    "evidence_digest_semantics": "artifact_sha256 hashes the complete native artifact bytes; the separately reported native report_sha256 is the owning producer's domain seal."
+  },
+  "$defs": {
+    "sha256": {"$ref": "source-bound-data-lifecycle-preview-v1.schema.json#/$defs/sha256"},
+    "associationWitness": {
+      "$ref": "source-bound-data-lifecycle-preview-v1.schema.json#/$defs/sourceProof",
+      "properties": {
+        "bytes": {"maximum": 32768},
+        "path": {"pattern": "\\.json(?![\\s\\S])"}
+      }
+    },
+    "nativeIdentity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_sha256", "report_sha256"],
+      "properties": {
+        "artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "report_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "goTarget": {
+      "$ref": "declared-delete-data-association-v1.schema.json#/$defs/goTarget",
+      "properties": {
+        "definition": {"$ref": "source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/evidence"},
+        "node_id": {"$ref": "source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/overlayNodeID"}
+      }
+    },
+    "httpPrefix": {
+      "$ref": "source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/witnessPath",
+      "properties": {"steps": {"$ref": "source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/callSteps"}}
+    },
+    "table": {
+      "type": "object", "additionalProperties": false,
+      "required": ["asset_id", "name_range", "source_range", "sqlite"],
+      "properties": {
+        "asset_id": {"$ref": "declared-delete-data-association-v1.schema.json#/$defs/assetIdentifier"},
+        "name_range": {"$ref": "source-bound-data-lifecycle-preview-v1.schema.json#/$defs/byteRange"},
+        "source_range": {"$ref": "source-bound-data-lifecycle-preview-v1.schema.json#/$defs/byteRange"},
+        "sqlite": {
+          "$ref": "declared-delete-data-association-v1.schema.json#/$defs/sqliteLocator",
+          "properties": {
+            "path": {"$ref": "source-bound-data-lifecycle-preview-v1.schema.json#/$defs/rustPath"},
+            "table": {"$ref": "source-bound-data-lifecycle-preview-v1.schema.json#/$defs/nativeSQLIdentifier"}
+          }
+        }
+      }
+    },
+    "declaredLink": {
+      "type": "object", "additionalProperties": false,
+      "required": ["go_target", "http_prefix", "relation", "table", "test_references"],
+      "properties": {
+        "go_target": {"$ref": "#/$defs/goTarget"},
+        "http_prefix": {"$ref": "#/$defs/httpPrefix"},
+        "relation": {"const": "declared_delete_data_use"},
+        "table": {"$ref": "#/$defs/table"},
+        "test_references": {
+          "description": "Native lexical DELETE API references only; never an execution result, coverage assertion, or verified_by edge.",
+          "type": "array", "maxItems": 4096,
+          "items": {"$ref": "source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/testReference"}
+        }
+      }
+    },
+    "unselected": {
+      "properties": {
+        "association": {"type": "null"}, "link": {"type": "null"}, "status": {"const": "unknown"},
+        "unknown_reason_codes": {"const": [
+          "explicit_delete_data_association_not_selected", "runtime_delete_not_observed", "system_impact_not_established"
+        ]}
+      }
+    },
+    "unmatched": {
+      "properties": {
+        "association": {"$ref": "#/$defs/associationWitness"}, "link": {"type": "null"}, "status": {"const": "unknown"},
+        "unknown_reason_codes": {"enum": [
+          ["declared_data_target_not_observed", "runtime_delete_not_observed", "system_impact_not_established"],
+          ["declared_http_target_not_observed", "runtime_delete_not_observed", "system_impact_not_established"],
+          ["declared_data_target_not_observed", "declared_http_target_not_observed", "runtime_delete_not_observed", "system_impact_not_established"]
+        ]}
+      }
+    },
+    "observed": {
+      "properties": {
+        "association": {"$ref": "#/$defs/associationWitness"},
+        "link": {"$ref": "#/$defs/declaredLink"}, "status": {"const": "declared_cross_surface_path_observed"},
+        "unknown_reason_codes": {"const": ["runtime_delete_not_observed", "system_impact_not_established"]}
+      }
+    }
+  }
+}

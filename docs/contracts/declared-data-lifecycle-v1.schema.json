@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/declared-data-lifecycle-v1.schema.json",
+  "title": "ForgeOS captured data lifecycle declaration v1",
+  "description": "An authored asset label, SQLite migration selection, and optional column classifications. The declaration describes proposed review inputs, not database state, actual personal data, or authorization to change data.",
+  "$comment": "This schema checks JSON shape. The Go contract additionally requires exact compact canonical bytes, strictly sorted unique column names by raw spelling, an exact regular .json capture witness for the declaration, and matching Rust source and SQLite declaration proofs in the same capture. Object uniqueness does not enforce name-key uniqueness across two objects with different classifications. A shape-valid path, name, or classification is not a proven database or runtime fact.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["api_version", "asset_id", "columns", "migration"],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.declared-data-lifecycle/v1"},
+    "asset_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9._-]*(?![\\s\\S])"
+    },
+    "columns": {
+      "type": "array",
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/columnDeclaration"}
+    },
+    "migration": {"$ref": "#/$defs/migrationSelection"}
+  },
+  "$defs": {
+    "bareIdentifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])"
+    },
+    "columnDeclaration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["classification", "name"],
+      "properties": {
+        "classification": {"enum": ["personal_data", "not_personal_data", "unknown"]},
+        "name": {"$ref": "#/$defs/bareIdentifier"}
+      }
+    },
+    "migrationSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["constant", "path", "table"],
+      "properties": {
+        "constant": {
+          "$ref": "#/$defs/bareIdentifier",
+          "not": {"const": "_"},
+          "$comment": "The native Rust carrier also rejects reserved names and requires an exact named string constant."
+        },
+        "path": {"$ref": "#/$defs/sourcePath"},
+        "table": {"$ref": "#/$defs/bareIdentifier"}
+      }
+    },
+    "sourcePath": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}/)(?:[^/\\\\]+/){0,255}[^/\\\\]*\\.rs(?![\\s\\S])",
+      "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+      "$comment": "Replay enforces the full ADR-0070 path policy, bounded byte length, and literal case-sensitive regular-entry membership. No path is opened or normalized."
+    }
+  }
+}

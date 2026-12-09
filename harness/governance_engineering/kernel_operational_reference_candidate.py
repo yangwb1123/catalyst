@@ -1,5 +1,4 @@
 """ADR-0088/0089 Kernel operational reference candidate governance."""
-
 from __future__ import annotations
 
 import hashlib
@@ -7,6 +6,7 @@ import json
 import os
 import stat
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from architecture_decision_record_v2 import (
     ContractError as ADRContractError,
     validate_document_bytes,
@@ -201,7 +201,7 @@ REFERENCE_IMPLEMENTATIONS = {
 }
 NON_CAPABILITY = (
     "ADR-0088/0089 only validate exact caller-supplied Kernel operational "
-    "reference declarations and an acyclic closure; Registry v39 authenticates no "
+    "reference declarations and an acyclic closure; Registry v44 authenticates no "
     "principal, Grant, artifact content, source/context/environment/policy binding, "
     "authorization, permission, event append, persistence, transition, execution, "
     "outcome, completion, effect or usage measurement, adds no Skill, route, kind, "
@@ -213,7 +213,7 @@ DETECTOR_ID = "governance.kernel_operational_reference_core_v1_candidate"
 DETECTOR = {
     "argv": ["python3", CHECKER, "--golden", "."],
     "adapter": "standalone.kernelOperationalReferenceCoreV1PinnedGolden",
-    "positive": "test_registry_is_v39_scope_neutral_structural_candidate",
+    "positive": "test_registry_is_v44_scope_neutral_structural_candidate",
     "negative": "test_scope_argv_authority_and_distribution_drift_fail_closed",
 }
 
@@ -260,8 +260,8 @@ def _real_directory(repo_root, relative, label):
 
 def registry_issues(data, path):
     issues = []
-    if data.get("version") != 39:
-        issues.append(f"{path}: Kernel operational candidate requires Registry v39")
+    if data.get("version") != ACTIVE_REGISTRY_VERSION:
+        issues.append(f"{path}: Kernel operational candidate requires Registry v{ACTIVE_REGISTRY_VERSION}")
     if data.get("kernel_operational_reference_core_v1_candidate_contract") != CONTRACT:
         issues.append(f"{path}: Kernel operational candidate contract drifted")
     if data.get("scope") != EXPECTED_SCOPE:

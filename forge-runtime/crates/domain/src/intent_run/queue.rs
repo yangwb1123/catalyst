@@ -39,6 +39,27 @@ pub struct LocalIntentSummary {
     pub cancelled_at_ms: Option<u64>,
 }
 
+/// Historical diagnosis from one snapshot, never permission to execute or resume.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalIntentDiagnosis {
+    Unprepared,
+    Cancelled,
+    SeedOnly,
+    RecoveryRequired,
+    PendingToolEffect,
+    Terminal,
+}
+
+/// Metadata from the source observation and, when bound, its full Run journal.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalIntentExplanation {
+    pub intent: LocalIntentSummary,
+    pub diagnosis: LocalIntentDiagnosis,
+    pub journal_inspected: bool,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalIntentPage {

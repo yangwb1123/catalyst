@@ -1,6 +1,6 @@
 # First-party Dev Agent v1
 
-Status: implementation candidate; ADR-0108 remains Proposed and repository acceptance is pending
+Status: delivered local developer-preview slice; ADR-0108 remains Proposed/null
 
 ## Outcome
 
@@ -157,10 +157,44 @@ NUL outputs with the final terminal event while measuring stored JSON below 64 M
 These are per-Run and retained-history-output bounds, not a lifetime Hub quota. The default
 Project session and Hub can keep accumulating Prompt/Run rows and plaintext bytes. Causal-history
 integrity validation can do work proportional to the full Conversation before returning its
-16-record/512 KiB projection; Project binding, keyed replay, and session selection can likewise
-scan or materialize unbounded Hub collections. V1 provides no retention, pruning, disk quota, or
-fixed SQL/memory-work budget. Long-lived state therefore remains operator-managed and needs a
-separate quota/indexing contract before a production availability claim.
+16-record/512 KiB projection. Project and session selection use the exact indexed lookups
+described below; selected metadata fields retain their existing size semantics. V1 provides
+no retention, pruning, disk quota, or whole-operation SQL/memory-work budget. Long-lived state
+therefore remains operator-managed and needs a separate quota contract before a production
+availability claim.
+
+## Exact Project and session selection
+
+Keyed replay finds its registered Project by the workspace's canonical path and its
+Conversation by the existing Run's Conversation ID. Each lookup returns at most one
+metadata row using an existing unique index. Explicit `--session SESSION_ID` selection
+for a new task also reads just that Conversation. Unrelated Project, Group or session
+metadata is not decoded, so its corruption does not block selection of valid records.
+Malformed selected records still fail. The lookups do not load Prompt history or create
+missing entities; ordinary new-task registration and session creation retain their
+existing behavior.
+
+Replay still requires the selected Project ID to match the Run binding. An explicitly
+supplied session must equal the Run's original Conversation ID, and the Conversation
+must belong to that Project. Without `--session`, replay also requires the existing
+default title, `Forge Dev Agent`; explicitly selecting the original session permits its
+custom title. New explicit selection likewise rejects missing or foreign-scope sessions.
+These local same-user checks preserve support for Conversations with or without stored
+owner metadata. They are not owner authentication or a remote authorization interface.
+
+Selection remains separate from the atomic Prompt/Run seed transaction. The transaction
+retains its existing relationship and idempotency checks, and exact replay still never
+automatically resends a provider request. The lookup change does not make title or scope
+observations atomic with later execution, impose a metadata byte budget, or certify the
+health of the entire Hub. See
+[ADR-0122](../adr/ADR-0122-indexed-agent-project-session-selection-v1.md).
+
+Agent Prompt/Run preparation reports storage failures using fixed categories
+in both human and JSON error output. Stored decoder messages and their source
+chains are not displayed. Credential/model preflight, input validation and
+explicit session/idempotency conflict guidance retain their actionable messages;
+these checks do not print stored Prompt, execution configuration or provider
+content. Seeded execution keeps its existing stable failure diagnostics.
 
 ## Persistence and recovery
 

@@ -27,6 +27,10 @@ use prompts::{ensure_online_inventory_resource_convergence, execute_prompt_comma
 #[path = "consent.rs"]
 mod consent;
 use consent::execute_execution_consent_preview;
+#[path = "consent_mutation.rs"]
+mod consent_mutation;
+#[cfg(test)]
+use consent_mutation::execute as execute_execution_consent_mutation;
 #[path = "scheduler.rs"]
 mod scheduler;
 use scheduler::{
@@ -81,6 +85,12 @@ async fn execute_inner(
     if let RemoteCommand::SessionRunnerReconciliationPreview { input } = command {
         return Ok(super::session_runner_reconciliation::read_value(input)?);
     }
+    if matches!(
+        command,
+        RemoteCommand::ExecutionConsentGrant { .. } | RemoteCommand::ExecutionConsentRevoke { .. }
+    ) {
+        consent_mutation::preflight(command, idempotency_key)?;
+    }
     let client = RemoteClient::from_env().await?;
     execute_remote(&client, command, idempotency_key, resolved_prompt).await
 }
@@ -115,6 +125,10 @@ async fn execute_remote(
         RemoteCommand::ChangesList { .. }
         | RemoteCommand::ChangesWatch { .. }
         | RemoteCommand::ChangesStream { .. } => execute_changes_command(client, command).await,
+        RemoteCommand::ExecutionConsentGrant { .. }
+        | RemoteCommand::ExecutionConsentRevoke { .. } => {
+            consent_mutation::execute(client, command, idempotency_key).await
+        }
         _ => preview_routes::execute(client, command, idempotency_key).await,
     }
 }

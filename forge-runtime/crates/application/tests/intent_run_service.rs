@@ -6,10 +6,10 @@ use std::{
 use forge_runtime_application::IntentRunService;
 use forge_runtime_domain::{
     BeginRunDisposition, BeginRunResult, BoundRunPrompt, ConversationOwner, IntentRunStore,
-    LocalIntentCancellation, LocalIntentPage, LocalIntentPageRequest, LocalIntentRunProfile,
-    LocalIntentSelection, LocalIntentSummary, PendingRunIntentCursor, PrepareIntentRun,
-    PreparedIntentRun, RunExecution, RunExecutionCheck, RunLimits, RunProvider, RunRecord,
-    RunStoreError,
+    LocalIntentCancellation, LocalIntentExplanation, LocalIntentPage, LocalIntentPageRequest,
+    LocalIntentRunProfile, LocalIntentSelection, LocalIntentSummary, PendingRunIntentCursor,
+    PrepareIntentRun, PreparedIntentRun, RunExecution, RunExecutionCheck, RunLimits, RunProvider,
+    RunRecord, RunStoreError,
 };
 
 #[derive(Default)]
@@ -51,6 +51,14 @@ impl IntentRunStore for SpyStore {
         &self,
         request: &LocalIntentSelection,
     ) -> Result<LocalIntentSummary, RunStoreError> {
+        self.selections.lock().unwrap().push(request.clone());
+        Err(self.operation_error())
+    }
+
+    fn explain_local_intent(
+        &self,
+        request: &LocalIntentSelection,
+    ) -> Result<LocalIntentExplanation, RunStoreError> {
         self.selections.lock().unwrap().push(request.clone());
         Err(self.operation_error())
     }
@@ -261,21 +269,22 @@ fn queue_validation_rejects_invalid_pages_before_storage() {
 }
 
 #[test]
-fn cancel_and_observe_preserve_opaque_owner_and_exact_errors_without_retry() {
+fn cancel_observe_and_explain_preserve_opaque_owner_and_exact_errors_without_retry() {
     let store = Arc::new(SpyStore::default());
     let service = IntentRunService::new(store.clone());
     let mut selection = selection();
     selection.owner.subject = " account ".into();
     assert_eq!(service.cancel(&selection), Err(store.operation_error()));
     assert_eq!(service.observe(&selection), Err(store.operation_error()));
+    assert_eq!(service.explain(&selection), Err(store.operation_error()));
     assert_eq!(
         *store.selections.lock().unwrap(),
-        vec![selection.clone(), selection]
+        vec![selection.clone(), selection.clone(), selection]
     );
 }
 
 #[test]
-fn invalid_selection_never_reaches_queue_or_cancel_storage() {
+fn invalid_selection_never_reaches_queue_cancel_or_explain_storage() {
     let store = Arc::new(SpyStore::default());
     let service = IntentRunService::new(store.clone());
     for field in 0..3 {
@@ -287,6 +296,7 @@ fn invalid_selection_never_reaches_queue_or_cancel_storage() {
         }
         assert!(service.observe(&selection).is_err());
         assert!(service.cancel(&selection).is_err());
+        assert!(service.explain(&selection).is_err());
     }
     assert!(store.selections.lock().unwrap().is_empty());
 }

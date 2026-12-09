@@ -1,3 +1,6 @@
+#[path = "arguments_done_identity.rs"]
+mod arguments_done_identity_tests;
+
 use crate::runtime_domain::{Cancellation, Message, ModelEvent, ModelFinishReason, ModelRequest};
 use serde_json::json;
 

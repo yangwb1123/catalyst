@@ -13,6 +13,7 @@ import yaml
 HARNESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS))
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.adr_governance_portable import (
     ADAPTER, CANONICAL_REFS, DECISION, MANIFEST_SHA256, NON_CAPABILITY,
     PORTABLE_VALIDATION, SKILL, adr_issues, compatibility_issues,
@@ -37,7 +38,7 @@ class ADRGovernancePortableTest(unittest.TestCase):
 
     def test_registry_preserves_v29_contract_at_v30(self):
         self.assertEqual(registry_issues(self.policy, self.policy_path), [])
-        self.assertEqual(self.policy["version"], 39)
+        self.assertEqual(self.policy["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(
             self.policy["adr_governance_portable_proposed_document_validation"],
             PORTABLE_VALIDATION,

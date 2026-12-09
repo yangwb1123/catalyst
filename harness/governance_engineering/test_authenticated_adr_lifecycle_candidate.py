@@ -19,6 +19,7 @@ sys.path.insert(0, str(HARNESS_ROOT))
 
 from agent_engineering.contract import EXTENSION_REFS
 from authenticated_adr_lifecycle_contract import SUCCESS_MARKER
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.authenticated_adr_lifecycle_candidate import (
     APPROVAL_AUTHORITY_DECISION_SHA256,
     CANONICAL_REFS,
@@ -60,8 +61,8 @@ class AuthenticatedADRLifecycleCandidateGovernanceTest(unittest.TestCase):
         self.policy_path = self.agent / "engineering/governance-contracts.yml"
         self.policy = yaml.safe_load(self.policy_path.read_text(encoding="utf-8"))
 
-    def test_registry_is_v39_scope_neutral_lifecycle_candidate_and_go_evidence(self):
-        self.assertEqual(self.policy["version"], 39)
+    def test_registry_is_v44_scope_neutral_lifecycle_candidate_and_go_evidence(self):
+        self.assertEqual(self.policy["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(
             self.policy["authenticated_adr_approval_v1_go_authority_evidence"],
             GO_AUTHORITY_EVIDENCE,

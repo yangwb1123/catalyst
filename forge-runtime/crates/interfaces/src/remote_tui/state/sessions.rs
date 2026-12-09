@@ -126,6 +126,7 @@ async fn revalidate_missing_selected(
 fn clear_selected_projection(state: &mut TuiState) {
     state.selected_id = None;
     state.selected_entry = None;
+    state.execution_consent_preview = None;
     state.clear_prompt_history();
     state.clear_run_timeline();
 }
@@ -212,6 +213,7 @@ fn replace_page(state: &mut TuiState, page: OwnedConversationPage) {
             .map(str::to_owned);
     }
     if state.selected_id != selected_id {
+        state.execution_consent_preview = None;
         state.clear_prompt_history();
         state.clear_run_timeline();
     }

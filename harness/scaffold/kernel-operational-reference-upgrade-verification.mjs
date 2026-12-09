@@ -13,6 +13,8 @@ import {
   assertSafeSourceProjection, readFileNoFollow,
 } from './scaffold-fs.mjs';
 
+import { REGISTRY_V45_POLICY_SHA256 as POLICY_SHA256, registryV44PinBytes } from './transaction-preflight-source/v44-projection.mjs';
+
 export const KERNEL_OPERATIONAL_REFERENCE_LEGACY_FILES =
   KERNEL_OPERATIONAL_REFERENCE_EXPECTED_FILES;
 const SOURCE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -41,10 +43,8 @@ const ROADMAP_COMPLETE =
   + 'CognitiveAtom source/type/authority/hardness，并定义 DecisionTransaction '
   + '及其对 InteractionEvent、CapabilityInvocation、ArtifactReceipt、'
   + 'ExecutionReceipt 的单向引用闭包；';
-const POLICY_SHA256 =
-  'bdd9034e83572ae0cb269a9de918df2021025580b7382b8825571335af6d1bac';
 const EXACT18_SHA256 =
-  '21ce8c784574fca8b220305bef0a6ad6d6d05035b6d097b2a1fd81537681a363';
+  '316fc8efe0eace2dca51214480082e5f8d617a353c97ba8f2e34e3aee0c8ec9e';
 const SOURCE_SHA256 = new Map([
   [ADR_0088, 'e179c3451a28df68051e7dc5f907db5e097c2bca5baab4894700bebafdc9bb77'],
   [join('docs', 'contracts', 'kernel-operational-reference-core-v1.schema.json'),
@@ -76,10 +76,10 @@ const SOURCE_SHA256 = new Map([
   [ADR_0089, 'eccdcd118983be03de27ef8886679d3fb0c73a2b3aee0f4bdeb6e10fdc1007f2'],
   [join('harness', 'governance_engineering',
     'kernel_operational_reference_candidate.py'),
-  '1a729a2eb18a4742a8fb8e45f4f17981d9fc26f156bc0f388498c41604bf5836'],
+  'ef83c718e9713e4e4eafb2397477187d5f483c39d34cb0478b8b6982d0c56423'],
   [join('harness', 'governance_engineering',
     'test_kernel_operational_reference_candidate.py'),
-  '88224e9fa308d34fc36d0d7da51604d98221c1f9d1ce69421080d3eebf6f0f96'],
+  '4d39b5b3734bdac16224a014231de67cc0ced79e024f089556bc426d1cefbd6f'],
 ]);
 const DECISION_PINS = [
   [ADR_0088, 'ADR-0088',
@@ -182,7 +182,7 @@ function assertExactSourceProjection(target) {
     assert.equal(sourceInfo.mode & 0o777, 0o644, `source ${relative} must use 0644`);
     assert.equal(targetInfo.mode & 0o777, 0o644, `target ${relative} must use 0644`);
     const sourceBytes = readFileNoFollow(source, `exact18 source ${relative}`);
-    assert.equal(sha256(sourceBytes), expected, `source ${relative} physical SHA drifted`);
+    assert.equal(sha256(registryV44PinBytes(relative, sourceBytes)), expected, `source ${relative} physical SHA drifted`);
     assert.deepEqual(readFileNoFollow(destination, `exact18 target ${relative}`), sourceBytes,
       `target ${relative} must be byte-identical to source`);
   }
@@ -192,9 +192,9 @@ function assertPolicyAndDetector(target) {
   for (const [root, label] of [[SOURCE_ROOT, 'source'], [target, 'target']]) {
     const bytes = readFileNoFollow(join(root, POLICY), `${label} ${POLICY}`);
     assert.equal(sha256(bytes), POLICY_SHA256,
-      `${label} policy must match frozen Registry v39 pin`);
+      `${label} policy must match frozen Registry v45 pin`);
     const policy = bytes.toString();
-    assert.match(policy, /^version: 39$/m);
+    assert.match(policy, /^version: 45$/m);
     assert.match(policy, /^kernel_operational_reference_core_v1_candidate_contract:$/m);
     assert.match(policy,
       /^    checker_argv: \[python3, harness\/kernel_operational_contract_check\.py, --golden, \.\]$/m);

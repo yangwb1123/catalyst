@@ -123,7 +123,7 @@ test('source-only boundary rejects service, keys, state, Skill and route nodes',
 
   const text = original.toString('utf8');
   for (const mutation of [
-    text.replace('version: 39', 'version: 35'),
+    text.replace('version: 45', 'version: 35'),
     text.replace('    ed25519_or_sod_proof_verification: false',
       '    ed25519_or_sod_proof_verification: true'),
     text.replace('    authorization: false', '    authorization: true'),

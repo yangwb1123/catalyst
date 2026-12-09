@@ -1,7 +1,7 @@
 use crate::runtime_domain::{
-    BeginRun, BeginRunResult, IntentRunStore, LocalIntentCancellation, LocalIntentPage,
-    LocalIntentPageRequest, LocalIntentSelection, LocalIntentSummary, PrepareIntentRun,
-    PreparedIntentRun, RUN_STORE_VERSION, RunEntity, RunStoreError,
+    BeginRun, BeginRunResult, IntentRunStore, LocalIntentCancellation, LocalIntentExplanation,
+    LocalIntentPage, LocalIntentPageRequest, LocalIntentSelection, LocalIntentSummary,
+    PrepareIntentRun, PreparedIntentRun, RUN_STORE_VERSION, RunEntity, RunStoreError,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use sha2::{Digest, Sha256};
@@ -12,6 +12,8 @@ use super::{SqliteHubStore, rows, run_read, run_seed, run_write};
 mod bound_read;
 mod cancel;
 mod execution_check;
+mod explanation;
+mod inspection;
 mod queue_read;
 mod source;
 
@@ -51,6 +53,14 @@ impl IntentRunStore for SqliteHubStore {
         queue_read::observe(&mut self.connect_run()?, request)
     }
 
+    fn explain_local_intent(
+        &self,
+        request: &LocalIntentSelection,
+    ) -> Result<LocalIntentExplanation, RunStoreError> {
+        validate_selection(request)?;
+        explanation::explain(&mut self.connect_run()?, request)
+    }
+
     fn cancel_local_intent(
         &self,
         request: &LocalIntentSelection,
@@ -87,6 +97,8 @@ fn prepare_with_hooks(
         if cancellation.is_some() {
             return Err(conflict("local intent was cancelled before preparation"));
         }
+        inspection::validate_run_key(&transaction, &request.intent_id, None)?;
+        inspection::validate_source_prompt(&transaction, &source)?;
         let now = clock().map_err(super::run_error_from_hub)?;
         source::validate_consent(&transaction, request, &source, now)?;
         create(
@@ -184,10 +196,11 @@ fn replay(
     run_id: String,
     created_at: u64,
 ) -> Result<BeginRunResult, RunStoreError> {
-    let inspection = run_read::inspect(transaction, &run_id)?;
+    let inspection = inspection::inspect(transaction, &run_id)?;
     if inspection.run.created_at_ms != created_at {
         return Err(corrupt("intent binding timestamp differs from its Run"));
     }
+    inspection::validate_run_key(transaction, &request.intent_id, Some(&run_id))?;
     let begin = begin_request(request, source, run_id, created_at);
     let result = run_write::begin_run_locked(transaction, &begin)?;
     if result.disposition != crate::runtime_domain::BeginRunDisposition::Replayed

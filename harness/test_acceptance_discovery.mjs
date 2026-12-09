@@ -7,8 +7,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
-  discoverHarnessSuites, runCountedNodeFiles, runPythonHarnessParallel, runPythonSuites,
+  discoverHarnessSuites, PYTHON_SUITE_TIMEOUT_MS, runCountedNodeFiles,
+  runPythonHarnessParallel, runPythonSuites,
 } from './acceptance-tests.mjs';
+
+test('parallel Python suites retain a bounded ten-minute capacity', () => {
+  assert.equal(PYTHON_SUITE_TIMEOUT_MS, 600_000);
+});
 
 function tempHarness(fn) {
   const root = mkdtempSync(join(tmpdir(), 'recursive-harness-tests-'));

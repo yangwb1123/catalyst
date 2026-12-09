@@ -71,6 +71,16 @@ EXTENSION_REFS = {
     "change_impact_cost_risk_portable_skill": "skills/change-impact-cost-risk/SKILL.md",
     "change_impact_cost_risk_package_manifest": "skills/change-impact-cost-risk/references/package-manifest.json",
     "change_impact_cost_risk_portable_decision": "docs/adr/ADR-0076-portable-change-impact-cost-risk-lexical-prescan-skill.md",
+    "change_intake_orchestration_skill": ".agent/skills/change-intake-orchestration.md",
+    "change_intake_orchestration_portable_skill": (
+        "skills/change-intake-orchestration/SKILL.md"
+    ),
+    "change_intake_orchestration_package_manifest": (
+        "skills/change-intake-orchestration/references/package-manifest.json"
+    ),
+    "change_intake_orchestration_portable_decision": (
+        "docs/adr/ADR-0131-portable-change-intake-work-intent-validation-skill.md"
+    ),
     "capability_grant_schema": "docs/contracts/capability-grant-v1.schema.json",
     "capability_grant_fixture": "docs/contracts/fixtures/capability-grant-v1.json",
     "capability_grant_checker": "harness/capability_grant_contract_check.py",
@@ -277,6 +287,67 @@ EXTENSION_REFS = {
     "decision_capsule_structural_replay_core_v1_governance_decision": (
         "docs/adr/ADR-0093-decision-capsule-structural-replay-governance-and-"
         "source-distribution.md"
+    ),
+    "authorized_transaction_spec_unsigned_projection_v1_schema": (
+        "docs/contracts/authorized-transaction-spec-unsigned-projection-v1.schema.json"
+    ),
+    "authorized_transaction_spec_unsigned_projection_v1_golden_fixture": (
+        "docs/contracts/fixtures/authorized-transaction-spec-unsigned-projection-v1.json"
+    ),
+    "authorized_transaction_spec_unsigned_projection_v1_checker": (
+        "harness/authorized_transaction_spec_contract_check.py"
+    ),
+    "authorized_transaction_spec_unsigned_projection_v1_semantic_decision": (
+        "docs/adr/ADR-0132-unsigned-authorized-transaction-spec-structural-projection-v1.md"
+    ),
+    "authorized_transaction_spec_unsigned_projection_v1_governance_decision": (
+        "docs/adr/ADR-0133-unsigned-authorized-transaction-spec-governance-"
+        "and-source-distribution.md"
+    ),
+    "proposal_bound_grant_request_v1_schema": (
+        "docs/contracts/proposal-bound-grant-request-v1.schema.json"
+    ),
+    "proposal_bound_grant_request_v1_golden_fixture": (
+        "docs/contracts/fixtures/proposal-bound-grant-request-v1.json"
+    ),
+    "proposal_bound_grant_request_v1_checker": (
+        "harness/proposal_bound_grant_request_contract_check.py"
+    ),
+    "proposal_bound_grant_request_v1_semantic_decision": (
+        "docs/adr/ADR-0134-proposal-bound-grant-request-structural-binding-v1.md"
+    ),
+    "proposal_bound_grant_request_v1_governance_decision": (
+        "docs/adr/ADR-0135-proposal-bound-grant-request-governance-registry-v42.md"
+    ),
+    "grant_request_set_v1_schema": (
+        "docs/contracts/grant-request-set-v1.schema.json"
+    ),
+    "grant_request_set_v1_golden_fixture": (
+        "docs/contracts/fixtures/grant-request-set-v1.json"
+    ),
+    "grant_request_set_v1_checker": (
+        "harness/grant_request_set_contract_check.py"
+    ),
+    "grant_request_set_v1_semantic_decision": (
+        "docs/adr/ADR-0136-grant-request-set-proposal-bound-structural-aggregation-v1.md"
+    ),
+    "grant_request_set_v1_governance_decision": (
+        "docs/adr/ADR-0137-grant-request-set-governance-registry-v43.md"
+    ),
+    "planning_capability_owner_graph_snapshot_v1_schema": (
+        "docs/contracts/graph-snapshot-planning-capability-owner-v1.schema.json"
+    ),
+    "planning_capability_owner_graph_snapshot_v1_golden_fixture": (
+        "docs/contracts/fixtures/graph-snapshot-planning-capability-owner-v1.json"
+    ),
+    "planning_capability_owner_graph_snapshot_v1_checker": (
+        "harness/planning_capability_owner_graph_snapshot_contract_check.py"
+    ),
+    "planning_capability_owner_graph_snapshot_v1_semantic_decision": (
+        "docs/adr/ADR-0138-planning-capability-owner-partial-graph-snapshot-v1.md"
+    ),
+    "planning_capability_owner_graph_snapshot_v1_governance_decision": (
+        "docs/adr/ADR-0139-planning-capability-owner-partial-graph-snapshot-governance-registry-v44.md"
     ),
     "governance_contract_skill": ".agent/skills/evidence-claim-management.md",
     "context_package_skill": ".agent/skills/context-engineering.md",

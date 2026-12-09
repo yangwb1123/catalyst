@@ -4,8 +4,8 @@ mod execution_check;
 pub use execution_check::IntentRunExecutionCheck;
 
 use crate::runtime_domain::{
-    ConversationOwner, IntentRunStore, LocalIntentCancellation, LocalIntentPage,
-    LocalIntentPageRequest, LocalIntentSelection, LocalIntentSummary,
+    ConversationOwner, IntentRunStore, LocalIntentCancellation, LocalIntentExplanation,
+    LocalIntentPage, LocalIntentPageRequest, LocalIntentSelection, LocalIntentSummary,
     MAX_CONVERSATION_OWNER_ISSUER_BYTES, MAX_CONVERSATION_OWNER_SUBJECT_BYTES,
     MAX_CONVERSATION_OWNER_TENANT_BYTES, MAX_HUB_ENTITY_ID_BYTES, MAX_LOCAL_INTENT_PAGE_LIMIT,
     PrepareIntentRun, PreparedIntentRun, RunEntity, RunStoreError,
@@ -85,6 +85,18 @@ impl IntentRunService {
     ) -> Result<LocalIntentSummary, RunStoreError> {
         validate_selection(request)?;
         self.store.observe_local_intent(request)
+    }
+
+    /// Diagnoses historical intent and Run state without authorizing execution.
+    ///
+    /// # Errors
+    /// Returns validation or storage failures without retrying or executing work.
+    pub fn explain(
+        &self,
+        request: &LocalIntentSelection,
+    ) -> Result<LocalIntentExplanation, RunStoreError> {
+        validate_selection(request)?;
+        self.store.explain_local_intent(request)
     }
 
     /// Cancels an unprepared intent or a Run with only its initial seed.

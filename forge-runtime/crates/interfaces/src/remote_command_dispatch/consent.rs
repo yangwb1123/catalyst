@@ -3,7 +3,7 @@ use super::{Error, RemoteClient, RemoteError, Value, client_instance_session_sco
 /// Applies a caller-selected client-instance display projection before the
 /// read-only execution-consent preview. The projection never changes the
 /// owner-bound request and does not establish execution authority.
-async fn ensure_execution_consent_instance_projection(
+pub(super) async fn ensure_execution_consent_instance_projection(
     client: &RemoteClient,
     conversation_id: &str,
     instance_id: Option<&str>,

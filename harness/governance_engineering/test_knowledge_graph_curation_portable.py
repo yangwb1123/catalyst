@@ -13,6 +13,7 @@ import yaml
 HARNESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS))
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.knowledge_graph_curation_portable import (
     ADAPTER, CANONICAL_REFS, DECISION, MANIFEST_SHA256, MODULE_PROJECTOR,
     NON_CAPABILITY, PORTABLE_PROJECTION, SKILL, TEST_PROJECTOR, adr_issues,
@@ -37,7 +38,7 @@ class KnowledgeGraphCurationPortableTest(unittest.TestCase):
 
     def test_registry_is_v30_exact_and_scope_neutral(self):
         self.assertEqual(registry_issues(self.policy, self.policy_path), [])
-        self.assertEqual(self.policy["version"], 39)
+        self.assertEqual(self.policy["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(
             self.policy["knowledge_graph_curation_portable_projection"],
             PORTABLE_PROJECTION,

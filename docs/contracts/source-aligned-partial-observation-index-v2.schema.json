@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-aligned-partial-observation-index-v2.schema.json",
+  "title": "ForgeOS source-aligned partial observation index v2",
+  "description": "The consumed preimages of four native observations are bound to one exact ADR-0070 source capture. The separate Go capture retains its own identity. The index is a preimage crosswalk, not a merged graph, dependency inference, or inventory/currentness/authority claim. Refresh reuse decisions are outside the wire.",
+  "$comment": "Validate only the decoded v2 shape. Mandatory Go ReplayExtended decodes the supplied ADR-0070 and ADR-0053 productions, matches each raw path, size and SHA-256 to the included regular spine entry, checks visible regular Go selection and nested boundaries, cold-derives all four native artifacts, and compares the complete canonical index byte-for-byte. Schema does not verify canonical bytes, hashes, cross-field digest equality, source membership, path uniqueness/order or aggregate bytes. Conformance and even successful replay do not establish equal capture intervals, complete inventory parity, freshness, system completeness, dependency edges or authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "atomic", "attachments", "canonicalization", "cross_surface_dependencies",
+    "freshness_status", "index_sha256", "inventory_parity", "matched_preimages", "project_id",
+    "run_id", "source_alignment", "source_envelope_sha256", "source_manifest_sha256",
+    "source_snapshot_sha256", "system_knowledge_status"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.source-aligned-partial-observation-index/v2"},
+    "atomic": {"const": false},
+    "attachments": {
+      "type": "array", "minItems": 4, "maxItems": 4, "items": false,
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/attachment",
+          "properties": {"profile": {"const": "go-lexical-http-composed-view/v1"}}
+        },
+        {
+          "$ref": "#/$defs/attachment",
+          "properties": {"profile": {"const": "sqlite-migration-declarations/v1"}}
+        },
+        {
+          "$ref": "#/$defs/attachment",
+          "properties": {"profile": {"const": "closed-fixed-event-envelope-json-schema-2020-12"}}
+        },
+        {
+          "$ref": "#/$defs/attachment",
+          "properties": {"profile": {"const": "openapi-3.1.0-json-local-payload-declarations"}}
+        }
+      ],
+      "description": "Exact native attachment order: lexical Go HTTP view, SQLite declaration view, closed event declarations, and OpenAPI local-payload declarations. Attachment hashes bind raw native wire bytes, not graph nodes or semantic joins."
+    },
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "cross_surface_dependencies": {"const": "unknown"},
+    "freshness_status": {"const": "unknown"},
+    "index_sha256": {"$ref": "#/$defs/sha256"},
+    "inventory_parity": {"const": "not_evaluated"},
+    "matched_preimages": {
+      "type": "array", "minItems": 4, "maxItems": 1028,
+      "items": {"oneOf": [
+        {"$ref": "#/$defs/goMod"},
+        {"$ref": "#/$defs/goSource"},
+        {"$ref": "#/$defs/sqliteSource"},
+        {"$ref": "#/$defs/eventSource"},
+        {"$ref": "#/$defs/httpSource"}
+      ]},
+      "allOf": [
+        {"contains": {"$ref": "#/$defs/goMod"}, "minContains": 1, "maxContains": 1},
+        {"contains": {"$ref": "#/$defs/sqliteSource"}, "minContains": 1, "maxContains": 1},
+        {"contains": {"$ref": "#/$defs/eventSource"}, "minContains": 1, "maxContains": 1},
+        {"contains": {"$ref": "#/$defs/httpSource"}, "minContains": 1, "maxContains": 1}
+      ],
+      "description": "One selected go.mod, zero to 1024 consumed regular Go files (including diagnostic-only files where selected), and one SQLite Rust, one event JSON and one OpenAPI JSON preimage. Replay proves distinct paths, raw repository-relative path ordering and exact admitted regular-entry evidence.",
+      "$comment": "The visible regular Go selection and regular nested boundaries are checked against the exact source production. This check concerns selected visible files, not absent, excluded or ignored inventory or a selected build. Aggregate input bytes and native lexical bounds are enforced by replay."
+    },
+    "project_id": {"$ref": "#/$defs/identifier"},
+    "run_id": {"$ref": "#/$defs/identifier"},
+    "source_alignment": {"const": "matched_input_preimages"},
+    "source_envelope_sha256": {"$ref": "#/$defs/sha256"},
+    "source_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "source_snapshot_sha256": {"$ref": "#/$defs/sha256"},
+    "system_knowledge_status": {"const": "unknown"}
+  },
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "index_digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "index_digest_domain": "forgeos.governance.source-aligned-partial-observation-index.v2",
+    "index_digest_preimage": "The whole canonical v2 index with only index_sha256 set to the empty string.",
+    "native_artifact_digest_semantics": "Each attachment artifact_sha256 is raw SHA-256 of the entire exact native wire. The Go upstream_sha256 retains the ADR-0053 production digest. The SQLite, event and OpenAPI upstream_sha256 retain the exact ADR-0070 envelope seal as source_envelope_sha256.",
+    "source_digest_semantics": "Preimage content_sha256 covers exact raw source file bytes. Entry, path, source envelope, source manifest and source snapshot digests retain their original ADR-0070 meanings."
+  },
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"
+    },
+    "profile": {"enum": [
+      "go-lexical-http-composed-view/v1",
+      "sqlite-migration-declarations/v1",
+      "closed-fixed-event-envelope-json-schema-2020-12",
+      "openapi-3.1.0-json-local-payload-declarations"
+    ]},
+    "repoPath": {
+      "type": "string", "minLength": 1, "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/){0,255}[^/\\\\]+(?![\\s\\S])",
+      "not": {"anyOf": [
+        {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+        {"pattern": "(?:^|/)(?:\\.[gG][iI][tT]|\\.[fF][oO][rR][gG][eE]|\\.[aA][wW][sS]|\\.[aA][zZ][uU][rR][eE]|\\.[gG][nN][uU][pP][gG]|\\.[sS][sS][hH]|[sS][eE][cC][rR][eE][tT][sS])(?:/|(?![\\s\\S]))"},
+        {"pattern": "(?:^|/)\\.[eE][nN][vV]\\.[^/]*(?![\\s\\S])"},
+        {"pattern": "(?:^|/)(?:[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS]|[sS][eE][rR][vV][iI][cC][eE]-[aA][cC][cC][oO][uU][nN][tT])\\.[jJ][sS][oO][nN](?![\\s\\S])"}
+      ]},
+      "$comment": "Shape checks ADR-0070 syntax and decoded scalar/component ceilings. Replay checks canonical UTF-8 and 16384 bytes, the full fixed path policy, and unique exact admitted regular-entry membership."
+    },
+    "attachment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_sha256", "profile", "upstream_sha256"],
+      "properties": {
+        "artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "profile": {"$ref": "#/$defs/profile"},
+        "upstream_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "preimage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["bytes", "content_sha256", "entry_sha256", "path", "path_sha256", "profile"],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 0},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/repoPath"},
+        "path_sha256": {"$ref": "#/$defs/sha256"},
+        "profile": {"$ref": "#/$defs/profile"}
+      }
+    },
+    "goMod": {
+      "$ref": "#/$defs/preimage",
+      "properties": {
+        "bytes": {"minimum": 1, "maximum": 1048576},
+        "path": {"pattern": "(?:^|/)go\\.mod(?![\\s\\S])"},
+        "profile": {"const": "go-lexical-http-composed-view/v1"}
+      }
+    },
+    "goSource": {
+      "$ref": "#/$defs/preimage",
+      "properties": {
+        "bytes": {"maximum": 4194304},
+        "path": {"pattern": "\\.go(?![\\s\\S])"},
+        "profile": {"const": "go-lexical-http-composed-view/v1"}
+      }
+    },
+    "sqliteSource": {
+      "$ref": "#/$defs/preimage",
+      "properties": {
+        "bytes": {"minimum": 1, "maximum": 262144},
+        "path": {"pattern": "\\.rs(?![\\s\\S])"},
+        "profile": {"const": "sqlite-migration-declarations/v1"}
+      }
+    },
+    "contractSource": {
+      "$ref": "#/$defs/preimage",
+      "properties": {
+        "bytes": {"minimum": 1, "maximum": 524288},
+        "path": {"pattern": "\\.json(?![\\s\\S])"}
+      }
+    },
+    "eventSource": {
+      "$ref": "#/$defs/contractSource",
+      "properties": {"profile": {"const": "closed-fixed-event-envelope-json-schema-2020-12"}}
+    },
+    "httpSource": {
+      "$ref": "#/$defs/contractSource",
+      "properties": {"profile": {"const": "openapi-3.1.0-json-local-payload-declarations"}}
+    }
+  }
+}

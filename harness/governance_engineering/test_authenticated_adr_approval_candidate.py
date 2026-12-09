@@ -17,6 +17,7 @@ sys.path.insert(0, str(HARNESS_ROOT))
 
 from agent_engineering.contract import EXTENSION_REFS
 from authenticated_adr_approval_contract import SUCCESS_MARKER
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.authenticated_adr_approval_candidate import (
     AUTHENTICATED_ADR_APPROVAL_V1_CANDIDATE_CONTRACT,
     CANONICAL_REFS,
@@ -53,8 +54,8 @@ class AuthenticatedADRApprovalCandidateGovernanceTest(unittest.TestCase):
         self.policy_path = self.agent / "engineering/governance-contracts.yml"
         self.policy = yaml.safe_load(self.policy_path.read_text(encoding="utf-8"))
 
-    def test_registry_is_v39_scope_neutral_structural_candidate_only(self):
-        self.assertEqual(self.policy["version"], 39)
+    def test_registry_is_v44_scope_neutral_structural_candidate_only(self):
+        self.assertEqual(self.policy["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(
             self.policy["authenticated_adr_approval_v1_candidate_contract"],
             AUTHENTICATED_ADR_APPROVAL_V1_CANDIDATE_CONTRACT,
@@ -149,7 +150,6 @@ class AuthenticatedADRApprovalCandidateGovernanceTest(unittest.TestCase):
                        "按 `implementation_wave` 逐 package"):
             self.assertTrue(any(line.lstrip().startswith("- [ ]") and marker in line
                                 for line in roadmap.splitlines()), marker)
-        self.assertNotRegex(roadmap, r"(?m)^\s*- \[x\].*change-intake-orchestration")
 
     def test_generated_tree_without_source_docs_keeps_core_checks(self):
         root = self._temporary_repo()

@@ -1,0 +1,27 @@
+{
+  "asyncapi": "3.0.0",
+  "id": "urn:forgeos:fixture:orders",
+  "info": {"title": "Synthetic Orders Fixture", "version": "1.0.0"},
+  "channels": {
+    "status": {
+      "address": "order.status.changed.v1",
+      "messages": {"notice": {"$ref": "#/components/messages/OrderStatusChanged"}}
+    }
+  },
+  "operations": {
+    "publishStatusChanged": {
+      "action": "send",
+      "channel": {"$ref": "#/channels/status"},
+      "messages": [{"$ref": "#/channels/status/messages/notice"}]
+    }
+  },
+  "components": {
+    "messages": {
+      "OrderStatusChanged": {
+        "name": "OrderStatusChanged",
+        "contentType": "application/json",
+        "payload": {"additionalProperties":false,"properties":{"orderId":{"type":"string"},"status":{"enum":["pending","paid","shipped"]}},"required":["orderId","status"],"type":"object"}
+      }
+    }
+  }
+}

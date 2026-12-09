@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from architecture_decision_record_v2 import (
     ContractError as ADRContractError,
     validate_document_file,
@@ -135,7 +135,7 @@ NON_CAPABILITY = (
 )
 DETECTOR = {
     "argv": ["python3", CHECKER, "--golden", "repo_root"],
-    "positive": "test_registry_is_v39_scope_neutral_candidate_only",
+    "positive": "test_registry_is_v44_scope_neutral_candidate_only",
     "negative": "test_scope_route_authority_and_pin_drift_fail_closed",
 }
 DOCUMENT_MARKERS = {
@@ -164,8 +164,8 @@ def _mapping(value):
 
 def registry_issues(data, path):
     issues = []
-    if data.get("version") != 39:
-        issues.append(f"{path}: WorkIntent candidate requires Registry v39")
+    if data.get("version") != ACTIVE_REGISTRY_VERSION:
+        issues.append(f"{path}: WorkIntent candidate requires Registry v{ACTIVE_REGISTRY_VERSION}")
     if data.get("work_intent_v1_candidate_contract") != WORK_INTENT_V1_CANDIDATE_CONTRACT:
         issues.append(f"{path}: WorkIntent v1 Proposed candidate contract drifted")
     if data.get("scope") != EXPECTED_SCOPE:
@@ -286,11 +286,18 @@ def documentation_issues(repo_root):
         return issues + [f"{roadmap}: cannot validate WorkIntent roadmap: {error}"]
     required = ("- [x] WorkIntent v1 Proposed candidate evidence",
                 "- [ ] 按 `implementation_wave` 逐 package 实现 Skill",
-                "parent 与其余 31 个 package items 保持开放", "不关闭 G0")
+                "parent 的完整 intake/orchestration 与其余 30 个 package items 保持开放",
+                "不关闭 G0")
     issues.extend(f"{roadmap}: missing candidate/open marker {marker!r}"
                   for marker in required if marker not in roadmap_text)
-    if re.search(r"^\s*- \[x\].*change-intake-orchestration", roadmap_text, re.MULTILINE):
-        issues.append(f"{roadmap}: change-intake-orchestration cannot be checked")
+    entries = [line for line in roadmap_text.splitlines()
+               if "`change-intake-orchestration` 窄切片" in line]
+    required_slice = ("closed 18-file Skill", "Registry v40 scope-neutral governance",
+                      "parent 的完整 intake/orchestration")
+    if (len(entries) != 1 or not entries[0].lstrip().startswith("- [x]") or
+            any(marker not in entries[0] for marker in required_slice)):
+        issues.append(
+            f"{roadmap}: portable Change Intake must remain one exact completed narrow slice")
     return issues
 
 

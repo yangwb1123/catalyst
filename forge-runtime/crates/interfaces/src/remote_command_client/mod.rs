@@ -13,7 +13,7 @@ mod scheduling;
 
 use std::{env, sync::Arc, time::Duration};
 
-use reqwest::{Client, Url, redirect::Policy};
+use reqwest::{Client, StatusCode, Url, redirect::Policy};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -213,6 +213,28 @@ impl RemoteClient {
         request: reqwest::RequestBuilder,
     ) -> Result<Value, RemoteError> {
         self.send_json_with_policy(request, false).await
+    }
+
+    /// Sends one authenticated JSON request and preserves its success status.
+    ///
+    /// Mutation callers use this path to bind fresh/replayed receipt markers to
+    /// the HTTP status without introducing an automatic write retry.
+    pub(super) async fn send_json_with_status(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<(StatusCode, Value), RemoteError> {
+        let access_token = match &self.token_refresh {
+            Some(provider) => provider.access_token().await?,
+            None => self.access_token.clone(),
+        };
+        let response = request
+            .bearer_auth(access_token)
+            .send()
+            .await
+            .map_err(|_| RemoteError("Forge API request failed".into()))?;
+        let status = response.status();
+        let value = read_json_response(response).await?;
+        Ok((status, value))
     }
 
     pub(super) async fn authenticated_owner(

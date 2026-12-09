@@ -25,6 +25,24 @@ import {
   seedRegistryV38Projection,
 } from './decision-capsule-structural-replay-v38-projection.mjs';
 import {
+  REGISTRY_V40_ADDED_FILES, REGISTRY_V40_SHARED_OWNER_FILES,
+} from './change-intake-orchestration-v39-projection.mjs';
+import {
+  REGISTRY_V41_ADDED_FILES, REGISTRY_V41_SHARED_OWNER_FILES,
+} from './authorized-transaction-spec-unsigned-projection-v40-projection.mjs';
+import {
+  REGISTRY_V42_ADDED_FILES, REGISTRY_V42_SHARED_OWNER_FILES,
+} from './proposal-bound-grant-request-v41-projection.mjs';
+import {
+  REGISTRY_V43_ADDED_FILES, REGISTRY_V43_SHARED_OWNER_FILES,
+} from './grant-request-set-v42-projection.mjs';
+import {
+  REGISTRY_V44_ADDED_FILES, REGISTRY_V44_SHARED_OWNER_FILES,
+} from './planning-capability-owner-graph-snapshot-v43-projection.mjs';
+import {
+  REGISTRY_V45_ADDED_FILES, REGISTRY_V45_SHARED_OWNER_FILES,
+} from './transaction-preflight-source/v44-projection.mjs';
+import {
   assertRegistryV37Projection, seedRegistryV37Projection,
 } from './kernel-decision-reference-v37-projection.mjs';
 import {
@@ -155,7 +173,7 @@ test('bytes, mode, links, package, detector, ledger and parity residue fail clos
     readFileSync(policyPath), Buffer.from('\n# unpinned drift\n'),
   ]));
   assert.throws(() => assertDecisionCapsuleStructuralReplayProjection(target),
-    /frozen Registry v39 pin/);
+    /frozen Registry v45 pin/);
   restoreExact(target, POLICY);
 
   for (const relative of [
@@ -184,13 +202,24 @@ test('real Registry v38 projection upgrades exact19 owners and is idempotent', (
   const result = run({
     from: SOURCE_ROOT, target, apply: true, backup: true, prune: false,
   });
-  assert.deepEqual([...result.drift.added].sort(),
-    [...DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES].sort());
-  assert.deepEqual([...result.drift.changed].sort(),
-    [...REGISTRY_V39_SHARED_OWNER_FILES].sort());
-  for (const relative of [
+  const added = [
     ...DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES,
-    ...REGISTRY_V39_SHARED_OWNER_FILES,
+    ...REGISTRY_V40_ADDED_FILES,
+    ...REGISTRY_V41_ADDED_FILES,
+    ...REGISTRY_V42_ADDED_FILES,
+    ...REGISTRY_V43_ADDED_FILES,
+    ...REGISTRY_V44_ADDED_FILES, ...REGISTRY_V45_ADDED_FILES,
+  ];
+  const changed = [...new Set([
+    ...REGISTRY_V39_SHARED_OWNER_FILES, ...REGISTRY_V40_SHARED_OWNER_FILES,
+    ...REGISTRY_V41_SHARED_OWNER_FILES, ...REGISTRY_V42_SHARED_OWNER_FILES,
+    ...REGISTRY_V43_SHARED_OWNER_FILES,
+    ...REGISTRY_V44_SHARED_OWNER_FILES, ...REGISTRY_V45_SHARED_OWNER_FILES,
+  ])].filter((relative) => !added.includes(relative));
+  assert.deepEqual([...result.drift.added].sort(), [...added].sort());
+  assert.deepEqual([...result.drift.changed].sort(), [...changed].sort());
+  for (const relative of [
+    ...added, ...changed,
   ]) assert.deepEqual(readFileSync(join(target, relative)),
     readFileSync(join(SOURCE_ROOT, relative)),
   `upgraded bytes drifted: ${relative}`);
@@ -429,12 +458,13 @@ test('v38 upgrade rejects and retracts a descriptor-pinned parent escape', (t) =
 test('frozen v38 owner manifest rejects an unrecognized inverse leak', (t) => {
   const target = initializedProject(
     t, 'decision-capsule-v38-leak-', 'decision-capsule-v38-leak');
+  seedRegistryV38Projection(target);
+  assertRegistryV38Projection(target, SOURCE_ROOT);
   const owner = join('harness', 'governance_engineering',
     'test_work_intent_candidate.py');
   writeFileSync(join(target, owner), Buffer.concat([
     readFileSync(join(target, owner)), Buffer.from('\n# unrecognized future owner drift\n'),
   ]));
-  seedRegistryV38Projection(target);
   assert.throws(() => assertRegistryV38Projection(target, SOURCE_ROOT),
     /frozen Registry v38 owner bytes drifted/);
 });

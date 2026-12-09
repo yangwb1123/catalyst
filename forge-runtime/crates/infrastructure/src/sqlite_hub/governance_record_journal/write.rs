@@ -129,7 +129,15 @@ pub(super) fn decode_stored_batch_full(
     connection: &Connection,
     raw: &rows::RawBatch,
 ) -> Result<DecodedStoredBatch, HubStoreError> {
-    let stored_records = rows::records_for_batch(connection, &raw.batch_id)?;
+    decode_stored_batch_with_bounds(connection, raw, |_, _| Ok(()))
+}
+
+pub(super) fn decode_stored_batch_with_bounds(
+    connection: &Connection,
+    raw: &rows::RawBatch,
+    before_payload: impl FnOnce(usize, usize) -> Result<(), HubStoreError>,
+) -> Result<DecodedStoredBatch, HubStoreError> {
+    let stored_records = rows::records_for_batch(connection, &raw.batch_id, before_payload)?;
     let decoded = decode_batch_records(stored_records, &raw.batch_id)?;
     let canonical = format!(
         "[{}]",

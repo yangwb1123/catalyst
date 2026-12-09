@@ -2,6 +2,7 @@ mod core_terminal_bridge;
 mod deterministic_provider;
 mod durable_event_sink;
 mod edit_file;
+mod edit_file_evidence;
 mod event_sink;
 mod exec_command;
 mod list_files;
@@ -13,6 +14,12 @@ pub mod sqlite_execution;
 mod sqlite_hub;
 mod workspace;
 mod workspace_discovery;
+mod workspace_read_evidence;
+
+#[cfg(test)]
+mod edit_file_evidence_tests;
+#[cfg(test)]
+mod workspace_read_evidence_tests;
 
 #[cfg(test)]
 extern crate self as forge_runtime_infrastructure;

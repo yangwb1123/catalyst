@@ -39,6 +39,49 @@ does not interpret `.gitignore`. `agent --dev` on Unix additionally enables
 workspace-scoped file editing and same-user local process execution so one coding
 task can be inspected, changed, verified, and reported.
 
+## Admit remote execution consent
+
+On an EXECUTE-assembled server that mounts the owner-scoped consent routes, first
+preview the exact Project/profile binding and maximum TTL, then grant it with the
+same anchors and an explicit absolute expiry:
+
+```bash
+forge-runtime --json remote execution-consent preview CONVERSATION_ID
+forge-runtime --json --idempotency-key KEY remote execution-consent grant CONVERSATION_ID \
+  --expected-project-id PROJECT_ID --expected-profile-id PROFILE_ID \
+  --expected-profile-sha256 SHA256 --expires-at-ms MS \
+  --confirm-execution-profile
+forge-runtime --json --idempotency-key KEY remote execution-consent revoke GRANT_ID
+```
+
+Grant never performs an implicit preview. Grant and revoke require a nonempty
+1..128-byte idempotency key, send one authenticated write, and never retry it
+automatically; after an uncertain result, retry manually with the same key.
+Replay output is a receipt for the original write, not proof that consent is
+currently active. These commands only change consent: they do not create or run
+work, select a device, acquire a lease, or contact a Runner. Ordinary OFF/OBSERVE
+server assembly leaves the consent GET, POST, and DELETE routes at `404`.
+
+The interactive client exposes the same explicit boundary while keeping the
+idempotency key process-local:
+
+```text
+forge-runtime remote tui
+open CONVERSATION_ID
+execution-consent-preview
+execution-consent-grant --expires-at-ms MS --confirm-execution-profile
+retry
+execution-consent-revoke GRANT_ID
+retry
+```
+
+TUI grant consumes only the exact validated preview retained for the currently
+selected Conversation. It creates and stores the pending key before transport,
+sends once, and never retries automatically. After an uncertain result,
+`retry` reuses the original path, key, and body. Profile drift requires a new
+preview; deterministic rejection clears the pending mutation. EOF, oversized
+input, and explicit discard print credential- and body-free recovery metadata.
+
 ## Use the Dev Agent
 
 ```bash
@@ -62,6 +105,88 @@ trusted `[run]`/`[tool]` status lines therefore remain distinguishable.
 Use `--session SESSION_ID` to select another existing Project session and
 `--model MODEL` to override the default. `OPENAI_BASE_URL` may select an
 OpenAI-compatible self-hosted `/v1` endpoint.
+
+### Structured final answers
+
+On Unix, `agent --response-schema FILE` requests a JSON answer and validates its
+original text before recording a completed Run. Save a schema body such as this
+as `/path/to/project/result-schema.json`:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "summary": {"type": "string"},
+    "findings": {"type": "array", "items": {"type": "string"}}
+  },
+  "required": ["summary", "findings"],
+  "additionalProperties": false
+}
+```
+
+```bash
+OPENAI_API_KEY=... cargo run -p forge-runtime-cli -- \
+  --json -C /path/to/project agent --model MODEL \
+  --response-schema result-schema.json "Inspect the project and report findings."
+```
+
+Relative schema paths use the selected `-C` workspace. The input must be a regular
+file of at most 16 KiB; symlinks, FIFOs and other non-regular inputs are rejected
+before Hub state or provider requests. The schema root must be an object. This
+closed profile supports only `object`, `array`, `string`, `number`, `boolean` and
+`null`; every object must list all properties in `required` and set
+`additionalProperties: false`. Arrays require one `items` schema. Other types or
+keywords, including `integer`, `enum`, annotations such as `description`/`title`,
+and references such as `$ref`, are rejected. Schema shapes have depth at most 8
+and 128 nodes, with at most 64 properties per object. Answers are limited to
+64 KiB, depth 8, 4,096 JSON value nodes, 64 fields per object and 256 items per
+array; duplicate keys are rejected.
+
+`--json` continues to emit JSONL Run events. The schema constrains only the final
+answer; tool calls and intermediate events retain their existing forms. Invalid
+JSON, Markdown fences or schema mismatches fail with `response_schema_invalid`;
+the Runtime does not repair, strip or automatically retry the answer. Completed
+tool effects are not rolled back, and `--dev` permissions remain unchanged.
+
+The validated schema is sent with every provider request and saved in the
+plaintext Hub. Explicit resume uses that persisted schema, even if the original
+file changes or disappears. These Runs use provider kind
+`open_ai_agent_json_schema`; older binaries reject that unknown kind. No physical
+database migration is required. Provider/model support for tools together with
+structured output requires separate verification. Omitting the flag preserves the
+existing answer mode.
+
+### Local tool evidence and upgrade compatibility
+
+Successful Agent `list_files`, `search_text`, `read_file` (including allowlisted
+reads), `edit_file`, and `exec_command` results now carry content-free Evidence
+v2 in the journal. It binds the session/Run/call, adjacent journal sequences,
+complete local Attempt and target descriptor, environment observation, and
+rendered-output SHA-256, byte count and truncation flag. WorkspaceEdit-v2 covers
+only the existing local create/unique-replace success paths and requires the
+`forge.workspace_edit.local` adapter, `workspace_write` effect, empty artifact
+sets, pinned mobility, and an untruncated result. Direct tool execution keeps its
+existing output-only contract.
+
+The evidence contains no raw paths, arguments, output, workspace content,
+environment values or credentials. Under the existing journal contract, the
+surrounding Hub still stores raw tool arguments and raw tool output/results;
+for `edit_file` those include the path and before/after digests. Errors and
+cancellation do not produce evidence. An effect-uncertain edit keeps only the
+pending `ToolStarted` prefix and is never automatically replayed. The rest of
+the Local ABI, remote execution and OS sandboxing remain outside this slice.
+
+The new binary reads legacy Evidence v1 and historical events without evidence,
+including successful edits. Older preview binaries, including `d28fd85fb2dc` and
+`d5044380c6e5`, reject WorkspaceEdit-v2 and other v2 journal records even when
+the SQLite schema version has not changed. Before upgrading, explicitly make a
+consistent Hub backup, retain the old compatible package with that snapshot,
+and retain the matching new package with post-upgrade v2 data. Automatic
+pre-migration backups do not cover wire changes without a schema migration.
+Restoring the old snapshot with its old package restores only that snapshot; it
+does not downgrade newer v2 data. See [backup and recovery](../docs/backup-recovery.md).
+
+### Workspace and recovery boundaries
 
 Workspace selection opens one descriptor-anchored bundle and proves that the
 selected and canonical paths identify it; the Runtime factory and all Agent tools
@@ -122,12 +247,15 @@ Each turn accepts at most one aggregate Usage event and exactly one Finished eve
 duplicate Usage is a provider protocol failure, so explicit resume can reconstruct the
 bounded event counter. Per-tool output is
 `min(128 KiB, 32 MiB / (12 × max_tool_calls))`, reserving capacity under worst-case
-JSON escaping and the two journal copies of a tool result. This v1 implementation
-candidate remains under Proposed ADR-0108 and awaits final repository acceptance;
-it is not a production deployment agent or a multi-agent autonomous roadmap loop.
+JSON escaping and the two journal copies of a tool result. The implementation
+remains under Proposed ADR-0108. Repository acceptance checks the local Agent
+contract; real-provider task quality and a specific distributable package require
+their own validation. Production deployment and a multi-agent autonomous roadmap
+loop remain outside this Agent's scope.
 These per-Run/history-output limits do not cap lifetime Hub disk growth or the SQL/
-memory work used by full-Conversation integrity checks, Project binding, keyed replay,
-and unbounded session/Hub snapshots before a bounded projection is selected. V1 has
+memory work used by full-Conversation integrity checks. Agent Project and explicit
+session selection use exact indexed lookups; selected metadata sizes and other
+APIs' full session/Hub snapshots retain their existing contracts. V1 has
 no retention/pruning quota, so long-lived local state is operator-managed.
 The persisted Agent toolset version keeps historical Runs on their original tools
 and fails closed on unknown future versions. See
@@ -429,18 +557,23 @@ or Runner execution.
 
 ## Pending-write recovery metadata
 
-The Go, Rust, and Flutter clients consume the shared
-`forge-pending-write-recovery-v1` fixture. It projects only the operation,
-Conversation binding, expected version, idempotency key, pending or
-unconfirmed state, and caller-supplied observation times. An unconfirmed write
-must be reconciled before retry and every retry reuses the same key.
+Recovery contracts are deliberately separate. The frozen shared
+`forge.pending-write-recovery/v1` schema and its
+`forge-pending-write-recovery-v1` fixture cover only `append_prompt` and
+`create_conversation`. Pending Run-intent uses
+`forge.pending-run-intent-recovery/v1` with the fixed operation
+`submit_pending_run_intent`. Interactive execution-consent recovery uses the
+TUI-only `forge.remote-execution-consent-recovery/v1` schema with the exact
+grant anchors and expiry, or the exact revoke grant ID.
 
-Prompt content, title, scope, credentials, and Run payloads are excluded. The
-Rust CLI/TUI prints this metadata after an uncertain write without printing the
-Prompt body; the projection does not persist that body or automatically replay
-the write. It reads no clock, contacts no Hub/Runner, creates no Run, and adds
-no device route, inventory authority, reservation, scheduling, dispatch, or
-Runner execution.
+Each projection contains only the bindings and idempotency key needed for an
+operator-controlled same-key replay. Token, Authorization header, Prompt text,
+title, scope, and request body are excluded. The Rust CLI/TUI prints the
+applicable metadata after an uncertain write; EOF, oversized input, and
+explicit discard also print pending TUI recovery. Nothing automatically
+replays or persists a request body. These projections read no clock, contact no
+Hub/Runner, create no Run, and add no device route, inventory authority,
+reservation, scheduling, dispatch, or Runner execution.
 
 The live Go HTTP → Rust Hub → Flutter API journey also submits one Prompt
 twice with the same expected version and idempotency key. The second response

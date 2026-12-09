@@ -12,6 +12,8 @@ import {
   readFileNoFollow,
 } from './scaffold-fs.mjs';
 
+import { REGISTRY_V45_POLICY_SHA256 as POLICY_SHA256, registryV44PinBytes } from './transaction-preflight-source/v44-projection.mjs';
+
 export const WORK_INTENT_LEGACY_FILES = WORK_INTENT_EXPECTED_FILES;
 const SOURCE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
@@ -56,11 +58,9 @@ const WORK_INTENT_SOURCE_SHA256 = new Map([
     'ab76b3efb9de2dd40f842e84a5ed0cec1d9f47f1f3e4795ae57ad83e34544661'],
   [join('harness', 'test_work_intent_contract_check.py'),
     '20c8ef6e154afa158c5f23aba33e7853ae14c76c1a8cbad758d30d184b316240'],
-  [GOVERNANCE, 'a84f92fe11b2561542c28bdd6e946597a288d88258ab3b79f92b299de2ebe16a'],
-  [GOVERNANCE_TEST, 'c1ad40d1cb9189cd0033006fa748d98a4dccdfbdc5b03558a057f502ab394e58'],
+  [GOVERNANCE, 'a7de51b666ade42edcc6b018a709a6017979fbfabc46a5cf6e7697282139469e'],
+  [GOVERNANCE_TEST, '7d628606080a8a64b3e622affdc926665c88c5ca08284a5e368acd0c016b20ce'],
 ]);
-const POLICY_SHA256 =
-  'bdd9034e83572ae0cb269a9de918df2021025580b7382b8825571335af6d1bac';
 export const WORK_INTENT_CONTRACT_TEST_ARGV = Object.freeze([
   '-S', '-B', '-m', 'unittest', '-q',
   'harness.test_work_intent_contract_check',
@@ -120,7 +120,7 @@ function assertExactSourceProjection(target) {
       `WorkIntent target ${relative} must use mode 0644; operator remediation required`);
     const sourceBytes = readFileNoFollow(source, `WorkIntent source ${relative}`);
     const targetBytes = readFileNoFollow(destination, `WorkIntent target ${relative}`);
-    assert.equal(sha256(sourceBytes), WORK_INTENT_SOURCE_SHA256.get(relative),
+    assert.equal(sha256(registryV44PinBytes(relative, sourceBytes)), WORK_INTENT_SOURCE_SHA256.get(relative),
       `WorkIntent source ${relative} physical SHA drifted`);
     assert.deepEqual(targetBytes, sourceBytes,
       `WorkIntent target ${relative} must be byte-identical to source`);
@@ -231,7 +231,7 @@ export function assertNoWorkIntentInstall(target) {
     assertLexicallyAbsent(join(target, ...parts), parts.join('/'));
   }
   const policy = readFileNoFollow(join(target, POLICY), POLICY, 'utf8');
-  assert.match(policy, /^version: 39$/m);
+  assert.match(policy, /^version: 45$/m);
   const candidate = topLevelPolicyBlock(policy, 'work_intent_v1_candidate_contract');
   assert.match(candidate, /^work_intent_v1_candidate_contract:$/m);
   assert.match(candidate, /^    semantic_authority: false$/m);

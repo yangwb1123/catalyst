@@ -45,6 +45,7 @@ routes:
       - { ref: .agent/skills/policy-authority.md, lane: instruction, required: true, max_bytes: 65536 }
       - { ref: .agent/skills/knowledge-graph-curation.md, lane: instruction, required: true, max_bytes: 65536 }
       - { ref: .agent/skills/change-impact-cost-risk.md, lane: instruction, required: true, max_bytes: 65536 }
+      - { ref: .agent/skills/change-intake-orchestration.md, lane: instruction, required: true, max_bytes: 65536 }
       - { ref: .agent/skills/adr-governance.md, lane: instruction, required: true, max_bytes: 65536 }
       - { ref: .agent/skills/capability-registry.md, lane: instruction, required: true, max_bytes: 65536 }
       - { ref: .agent/skills/capability-ownership-projection.md, lane: instruction, required: true, max_bytes: 65536 }
@@ -80,6 +81,7 @@ routes:
       - { ref: .agent/skills/architecture-tradeoff.md, lane: instruction, required: true, max_bytes: 131072 }
       - { ref: .agent/skills/knowledge-graph-curation.md, lane: instruction, required: true, max_bytes: 65536 }
       - { ref: .agent/skills/change-impact-cost-risk.md, lane: instruction, required: true, max_bytes: 65536 }
+      - { ref: .agent/skills/change-intake-orchestration.md, lane: instruction, required: true, max_bytes: 65536 }
       - { ref: .agent/skills/adr-governance.md, lane: instruction, required: true, max_bytes: 65536 }
       - { ref: .agent/skills/capability-registry.md, lane: instruction, required: true, max_bytes: 65536 }
       - { ref: .agent/skills/capability-ownership-projection.md, lane: instruction, required: true, max_bytes: 65536 }

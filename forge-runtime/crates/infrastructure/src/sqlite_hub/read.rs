@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use super::{
@@ -11,6 +13,69 @@ const GROUP_COLUMNS: &str = "id, name, created_at_ms";
 const MEMBER_COLUMNS: &str = "group_id, project_id, role, added_at_ms";
 
 type SnapshotParts = (Vec<Project>, Vec<SessionGroup>, Vec<GroupProjectMember>);
+
+pub(super) fn project_by_path(
+    connection: &Connection,
+    absolute_path: &Path,
+) -> Result<Option<Project>, HubStoreError> {
+    project_by_path_with_observer(connection, absolute_path, |_| {})
+}
+
+fn project_by_path_with_observer(
+    connection: &Connection,
+    absolute_path: &Path,
+    after_query: impl FnOnce(&rusqlite::Statement<'_>),
+) -> Result<Option<Project>, HubStoreError> {
+    let path = rows::path_text(absolute_path)?;
+    // The existing BINARY UNIQUE canonical_path index makes this an exact
+    // single-row lookup, independent of other Projects and Hub entities.
+    let mut statement = connection
+        .prepare(&format!(
+            "SELECT {PROJECT_COLUMNS} FROM projects WHERE canonical_path = ?1"
+        ))
+        .map_err(read_error)?;
+    let project = statement
+        .query_row([path], rows::project)
+        .optional()
+        .map_err(read_error)?;
+    after_query(&statement);
+    Ok(project)
+}
+
+#[cfg(test)]
+#[path = "tests/project_path_read.rs"]
+mod project_path_tests;
+
+pub(super) fn conversation_by_id(
+    connection: &Connection,
+    conversation_id: &str,
+) -> Result<Option<Conversation>, HubStoreError> {
+    conversation_by_id_with_observer(connection, conversation_id, |_| {})
+}
+
+fn conversation_by_id_with_observer(
+    connection: &Connection,
+    conversation_id: &str,
+    after_query: impl FnOnce(&rusqlite::Statement<'_>),
+) -> Result<Option<Conversation>, HubStoreError> {
+    // The existing BINARY primary-key index selects only this Conversation's
+    // metadata, without reading Prompt history, owners, or other Hub entities.
+    let mut statement = connection
+        .prepare(&format!(
+            "SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id = ?1"
+        ))
+        .map_err(read_error)?;
+    let conversation = statement
+        .query_row([conversation_id], rows::conversation)
+        .optional()
+        .map_err(read_error)?;
+    after_query(&statement);
+    Ok(conversation)
+}
+
+#[cfg(test)]
+#[path = "tests/conversation_id_read.rs"]
+mod conversation_id_tests;
 
 pub(super) fn snapshot(
     connection: &mut Connection,

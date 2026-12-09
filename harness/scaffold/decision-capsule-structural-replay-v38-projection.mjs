@@ -1,11 +1,12 @@
-// Test-only inverse projection of current Registry v39 into frozen Registry v38.
-// It proves forge-upgrade owns every shared v39 byte, including .arch/rules.yaml.
+// Test-only inverse projection of current Registry v40 through frozen Registry
+// v39 into Registry v38. It proves upgrade ownership remains composable.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
   existsSync, lstatSync, readFileSync, rmSync, rmdirSync, writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES,
@@ -13,7 +14,11 @@ import {
 import {
   copiedProjection, renderScaffoldState, SCAFFOLD_STATE_FILE,
 } from './forge-init.mjs';
+import {
+  assertRegistryV39Projection, seedRegistryV39Projection,
+} from './change-intake-orchestration-v39-projection.mjs';
 
+const SOURCE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const POLICY = join('.agent', 'engineering', 'governance-contracts.yml');
 const PYTHON_PACKAGE = join('harness', 'decision_capsule_contract');
 const PRIOR_DISTRIBUTED_MODULE =
@@ -413,6 +418,8 @@ function projectV38(relative, text) {
 export function seedRegistryV38Projection(target) {
   const policyPath = join(target, POLICY);
   if (sha256(readFileSync(policyPath)) === REGISTRY_V38_POLICY_SHA256) return;
+  seedRegistryV39Projection(target);
+  assertRegistryV39Projection(target, SOURCE_ROOT);
   const exact19 = DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES;
   const statePath = join(target, SCAFFOLD_STATE_FILE);
   const state = JSON.parse(readFileSync(statePath, 'utf8'));
@@ -430,9 +437,6 @@ export function seedRegistryV38Projection(target) {
 }
 
 export function assertRegistryV38Projection(target, sourceRoot) {
-  assert.deepEqual(discoveredRegistryV39OwnerFiles(sourceRoot),
-    REGISTRY_V39_OWNER_FILES,
-    'Registry v39 owner inventory must remain explicit exact39 and closed');
   assert.deepEqual(Object.keys(REGISTRY_V38_OWNER_SHA256).sort(),
     REGISTRY_V39_SHARED_OWNER_FILES,
     'frozen Registry v38 owner manifest must cover exact39');

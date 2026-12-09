@@ -10,7 +10,7 @@ import {
 
 const SOURCE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
-test('GraphSnapshot scaffold verifier locks governance registry version 39', () => {
-  assert.equal(GRAPH_SNAPSHOT_REGISTRY_VERSION, 39);
+test('GraphSnapshot scaffold verifier locks the active governance registry version', () => {
+  assert.equal(GRAPH_SNAPSHOT_REGISTRY_VERSION, 45);
   assert.doesNotThrow(() => assertGraphSnapshotRegistryVersion(SOURCE_ROOT));
 });

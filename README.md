@@ -28,8 +28,9 @@ Agent 状态前失败关闭；它是受信 same-user 开发模式，不是 OS sa
 - Go 编排/链状态/审批控制面:[`forge-core/`](forge-core/)
 - Go R0 App Server：`forge-server --state-dir /absolute/private/dedicated-leaf`；首次启动创建 identity-bound
   专用目录，并在 instance lock 后、listener/readiness 前初始化 descriptor-bound private SQLite `control.db`
-  v1。当前公开面仍只有 literal-loopback `GET|HEAD /api/v1/health`，尚无产品 Command/Query API、Runtime/
-  Harness transport、projection 或 Web UI；只允许 `GOOS=linux`（排除 Android）启动，其他目标在 state access
+  v1。基础进程提供 literal-loopback `GET|HEAD /api/v1/health`；显式配置 Runtime bridge 和 Snaplink
+  后可提供经过认证的共享会话、Prompt、变更流与 Run 查询。远程提交 Prompt 只存储输入，
+  自动执行与多设备 Runner 派发仍有独立阶段门。只允许 `GOOS=linux`（排除 Android）启动，其他目标在 state access
   前失败关闭。Go 内部 Workspace Catalog v1 已开始提供 event-backed Space/Project/declared Snapshot-reference
   create/get/list，但不读取 Project path、没有认证或公开 route。私有存储与 catalog 契约见
   [`control-store-v1.md`](docs/design/forge-workspace/control-store-v1.md) 与

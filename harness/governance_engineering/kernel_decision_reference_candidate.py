@@ -7,6 +7,7 @@ import json
 import os
 import stat
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from architecture_decision_record_v2 import (
     ContractError as ADRContractError,
     validate_document_bytes,
@@ -200,7 +201,7 @@ REFERENCE_IMPLEMENTATIONS = {
 }
 NON_CAPABILITY = (
     "ADR-0090/0091 only validate exact caller-supplied Kernel decision and "
-    "operational reference declarations; Registry v39 keeps declared authority and "
+    "operational reference declarations; Registry v44 keeps declared authority and "
     "hardness ineffective, instructions disabled and all twenty-two attestations "
     "false, authenticates no source, principal, Approval, Grant, artifact content or "
     "binding, performs no authorization, CAS, event append, persistence, transition, "
@@ -214,7 +215,7 @@ DETECTOR_ID = "governance.kernel_decision_reference_core_v1_candidate"
 DETECTOR = {
     "argv": ["python3", CHECKER, "--golden", "."],
     "adapter": "standalone.kernelDecisionReferenceCoreV1PinnedGolden",
-    "positive": "test_registry_is_v39_scope_neutral_structural_candidate",
+    "positive": "test_registry_is_v44_scope_neutral_structural_candidate",
     "negative": "test_scope_argv_authority_and_distribution_drift_fail_closed",
 }
 
@@ -257,8 +258,8 @@ def _real_directory(repo_root, relative, label):
 
 def registry_issues(data, path):
     issues = []
-    if data.get("version") != 39:
-        issues.append(f"{path}: Kernel decision candidate requires Registry v39")
+    if data.get("version") != ACTIVE_REGISTRY_VERSION:
+        issues.append(f"{path}: Kernel decision candidate requires Registry v{ACTIVE_REGISTRY_VERSION}")
     if data.get("kernel_decision_reference_core_v1_candidate_contract") != CONTRACT:
         issues.append(f"{path}: Kernel decision candidate contract drifted")
     if data.get("scope") != EXPECTED_SCOPE:

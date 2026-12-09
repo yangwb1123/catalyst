@@ -1,0 +1,408 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-bound-sqlite-declaration-delta-v1.schema.json",
+  "title": "ForgeOS source-bound SQLite declaration delta v1",
+  "description": "A sparse, role-labeled comparison of recognized SQL declarations in one selected Rust constant in two captured source observations. It makes no claim about ancestry, SQL semantics, applied schema, migration execution, reversibility, data loss, or authority.",
+  "$comment": "Decoded shape only. Mandatory Go ReplaySQLiteDeclarationDelta rebinds each role to its own exact ADR-0070 production and Rust preimage, rebuilds both lexical projections and the comparison for the shared project/path/constant, and matches exact canonical bytes. Shape validation does not prove canonical encoding, duplicate-key rejection, digest or capture identity, ordered unique declaration keys and changed fields, statement order and multiplicity, token/aggregate bounds, byte-range ordering and containment, or row/witness correspondence. Neither schema nor replay proves live database state, enforcement, compatibility, a rollback result, or gate eligibility.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "atomic", "authority", "baseline", "candidate", "canonicalization",
+    "columns", "comparison_scope", "constant", "current_schema_status", "data_loss_status",
+    "freshness_status", "g3_eligible", "indexes", "lexical_delta_status", "migration_execution_status",
+    "project_id", "report_sha256", "requires_investigation", "reversibility_status", "rollback_status",
+    "selected_path", "source_ancestry_status", "statement_order_status", "system_impact_status",
+    "tables", "unknown_reason_codes", "user_versions"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.source-bound-sqlite-declaration-delta/v1"},
+    "atomic": {"const": false},
+    "authority": {"const": "none"},
+    "baseline": {"$ref": "#/$defs/side"},
+    "candidate": {"$ref": "#/$defs/side"},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "columns": {
+      "description": "Sparse recognized column rows sorted by exact table name (parent), then exact column name.",
+      "type": "array", "maxItems": 10920, "items": {"$ref": "#/$defs/columnRow"}
+    },
+    "comparison_scope": {"const": "selected_recognized_rust_sql_declarations_only"},
+    "constant": {"$ref": "#/$defs/rustConstant"},
+    "current_schema_status": {"const": "unknown"},
+    "data_loss_status": {"const": "unknown"},
+    "freshness_status": {"const": "unknown"},
+    "g3_eligible": {"const": false},
+    "indexes": {
+      "description": "Sparse recognized index rows sorted by exact index name.",
+      "type": "array", "maxItems": 512, "items": {"$ref": "#/$defs/indexRow"}
+    },
+    "lexical_delta_status": {"enum": ["not_comparable", "no_selected_literal_byte_difference", "selected_literal_bytes_changed"]},
+    "migration_execution_status": {"const": "not_observed"},
+    "project_id": {"$ref": "#/$defs/identifier"},
+    "report_sha256": {"$ref": "#/$defs/sha256"},
+    "requires_investigation": {"const": true},
+    "reversibility_status": {"const": "unknown"},
+    "rollback_status": {"const": "not_evaluated"},
+    "selected_path": {"$ref": "#/$defs/selectedPath"},
+    "source_ancestry_status": {"const": "unknown"},
+    "statement_order_status": {
+      "description": "An order change means the two statement byte sequences differ but their digest multisets (including multiplicity) match.",
+      "enum": [
+        "not_comparable", "selected_statement_byte_order_changed", "selected_statement_byte_sequence_equal",
+        "statement_bytes_or_inventory_changed"
+      ]
+    },
+    "system_impact_status": {"const": "unknown"},
+    "tables": {
+      "description": "Sparse recognized table rows sorted by exact table name.",
+      "type": "array", "maxItems": 512, "items": {"$ref": "#/$defs/tableRow"}
+    },
+    "unknown_reason_codes": {
+      "type": "array", "minItems": 2, "maxItems": 6, "uniqueItems": true,
+      "items": {"enum": [
+        "applied_schema_not_observed", "baseline_selection_not_observed", "baseline_selection_unsupported_selection",
+        "candidate_selection_not_observed", "candidate_selection_unsupported_selection", "migration_reversibility_not_established",
+        "opaque_column_and_reference_details_not_evaluated", "references_unresolved_within_selected_declarations",
+        "rust_carrier_changed_outside_selected_literal", "selected_syntax_has_uninterpreted_ranges"
+      ]},
+      "allOf": [
+        {"contains": {"const": "applied_schema_not_observed"}},
+        {"contains": {"const": "migration_reversibility_not_established"}}
+      ]
+    },
+    "user_versions": {"type": "array", "maxItems": 1, "items": {"$ref": "#/$defs/versionRow"}}
+  },
+  "if": {"$ref": "#/$defs/bothObserved"},
+  "then": {
+    "properties": {
+      "lexical_delta_status": {"not": {"const": "not_comparable"}},
+      "statement_order_status": {"not": {"const": "not_comparable"}},
+      "unknown_reason_codes": {"contains": {"const": "opaque_column_and_reference_details_not_evaluated"}}
+    },
+    "allOf": [
+      {
+        "if": {"anyOf": [
+          {"properties": {"baseline": {"properties": {"gaps": {"minItems": 1}}}}},
+          {"properties": {"candidate": {"properties": {"gaps": {"minItems": 1}}}}}
+        ]},
+        "then": {"properties": {"unknown_reason_codes": {"contains": {"const": "selected_syntax_has_uninterpreted_ranges"}}}},
+        "else": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "selected_syntax_has_uninterpreted_ranges"}}}}}
+      },
+      {
+        "if": {"anyOf": [
+          {"properties": {"baseline": {"properties": {"unresolved_references": {"minimum": 1}}}}},
+          {"properties": {"candidate": {"properties": {"unresolved_references": {"minimum": 1}}}}}
+        ]},
+        "then": {"properties": {"unknown_reason_codes": {"contains": {"const": "references_unresolved_within_selected_declarations"}}}},
+        "else": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "references_unresolved_within_selected_declarations"}}}}}
+      },
+      {
+        "if": {"properties": {"lexical_delta_status": {"const": "selected_literal_bytes_changed"}}},
+        "then": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "rust_carrier_changed_outside_selected_literal"}}}}}
+      }
+    ]
+  },
+  "else": {
+    "$ref": "#/$defs/noRows",
+    "properties": {
+      "lexical_delta_status": {"const": "not_comparable"},
+      "statement_order_status": {"const": "not_comparable"},
+      "unknown_reason_codes": {
+        "maxItems": 4,
+        "items": {"enum": [
+          "applied_schema_not_observed", "baseline_selection_not_observed", "baseline_selection_unsupported_selection",
+          "candidate_selection_not_observed", "candidate_selection_unsupported_selection", "migration_reversibility_not_established"
+        ]}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"baseline": {"properties": {"status": {"const": "not_observed"}}}}},
+      "then": {"properties": {"unknown_reason_codes": {"contains": {"const": "baseline_selection_not_observed"}}}},
+      "else": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "baseline_selection_not_observed"}}}}}
+    },
+    {
+      "if": {"properties": {"baseline": {"properties": {"status": {"const": "unsupported_selection"}}}}},
+      "then": {"properties": {"unknown_reason_codes": {"contains": {"const": "baseline_selection_unsupported_selection"}}}},
+      "else": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "baseline_selection_unsupported_selection"}}}}}
+    },
+    {
+      "if": {"properties": {"candidate": {"properties": {"status": {"const": "not_observed"}}}}},
+      "then": {"properties": {"unknown_reason_codes": {"contains": {"const": "candidate_selection_not_observed"}}}},
+      "else": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "candidate_selection_not_observed"}}}}}
+    },
+    {
+      "if": {"properties": {"candidate": {"properties": {"status": {"const": "unsupported_selection"}}}}},
+      "then": {"properties": {"unknown_reason_codes": {"contains": {"const": "candidate_selection_unsupported_selection"}}}},
+      "else": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "candidate_selection_unsupported_selection"}}}}}
+    }
+  ],
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "report_digest_domain": "forgeos.governance.source-bound-sqlite-declaration-delta.v1",
+    "report_digest_preimage": "The full canonical report with only report_sha256 set to the empty string.",
+    "evidence_digest_semantics": "Byte witnesses hash exact source slices. Each observed side carries its independently reconstructed native declaration seal and the raw SHA-256 of the native projection wire; upstream capture digests retain their own domains."
+  },
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"
+    },
+    "rustConstant": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])",
+      "not": {"enum": [
+        "_", "Self", "abstract", "as", "async", "await", "become", "box", "break", "const",
+        "continue", "crate", "do", "dyn", "else", "enum", "extern", "false", "fn", "for", "gen",
+        "if", "impl", "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override",
+        "priv", "pub", "ref", "return", "safe", "self", "static", "struct", "super", "trait",
+        "true", "try", "type", "typeof", "union", "unsafe", "unsized", "use", "virtual", "where",
+        "while", "yield"
+      ]}
+    },
+    "sqlIdentifier": {
+      "type": "string", "minLength": 1, "maxLength": 128,
+      "pattern": "^[a-z_][a-z0-9_]*(?![\\s\\S])",
+      "not": {"enum": [
+        "alter", "as", "check", "collate", "constraint", "create", "default", "delete",
+        "drop", "exists", "foreign", "if", "index", "insert", "key", "not", "null", "on",
+        "pragma", "primary", "references", "select", "table", "temporary", "trigger", "unique",
+        "update", "view", "where", "without"
+      ]}
+    },
+    "selectedPath": {
+      "type": "string", "minLength": 3, "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/){0,255}[^/\\\\]*\\.rs(?![\\s\\S])",
+      "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+      "$comment": "The selected path need not be covered by a regular capture entry. Go enforces UTF-8 and the selected path's byte bound."
+    },
+    "capturedPath": {
+      "$ref": "#/$defs/selectedPath",
+      "not": {"anyOf": [
+        {"pattern": "(?:^|/)(?:\\.[gG][iI][tT]|\\.[fF][oO][rR][gG][eE]|\\.[aA][wW][sS]|\\.[aA][zZ][uU][rR][eE]|\\.[gG][nN][uU][pP][gG]|\\.[sS][sS][hH]|[sS][eE][cC][rR][eE][tT][sS])(?:/|(?![\\s\\S]))"},
+        {"pattern": "(?:^|/)\\.[eE][nN][vV]\\.[^/]*(?![\\s\\S])"}
+      ]}
+    },
+    "byteRange": {
+      "description": "Zero-based half-open byte range in the role's exact Rust file, not in reconstructed SQL.",
+      "type": "object", "additionalProperties": false,
+      "required": ["end_byte", "start_byte"],
+      "properties": {
+        "end_byte": {"type": "integer", "minimum": 1, "maximum": 262144},
+        "start_byte": {"type": "integer", "minimum": 0, "maximum": 262143}
+      }
+    },
+    "byteWitness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["content_sha256", "range"],
+      "properties": {
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "sourceProof": {
+      "description": "Captured regular Rust file proof; an unsupported source may be empty.",
+      "type": "object", "additionalProperties": false,
+      "required": ["bytes", "content_sha256", "entry_sha256", "envelope_sha256", "manifest_sha256", "path", "path_sha256", "snapshot_sha256"],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 0, "maximum": 262144},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "envelope_sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/capturedPath"},
+        "path_sha256": {"$ref": "#/$defs/sha256"},
+        "snapshot_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "gap": {
+      "type": "object", "additionalProperties": false,
+      "required": ["reason_code", "witness"],
+      "properties": {
+        "reason_code": {"enum": ["table_constraint_not_interpreted", "unsupported_sql_statement"]},
+        "witness": {"$ref": "#/$defs/byteWitness"}
+      }
+    },
+    "side": {
+      "description": "A role-specific capture: absent selection has no source or lexical proof; unsupported selection has a regular source proof only; observed selection has both.",
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "artifact_sha256", "declarations_sha256", "gaps", "literal", "project_id", "run_id", "source",
+        "source_envelope_sha256", "source_manifest_sha256", "source_snapshot_sha256", "statements", "status", "unresolved_references"
+      ],
+      "properties": {
+        "artifact_sha256": {"anyOf": [{"const": ""}, {"$ref": "#/$defs/sha256"}]},
+        "declarations_sha256": {"anyOf": [{"const": ""}, {"$ref": "#/$defs/sha256"}]},
+        "gaps": {"type": "array", "maxItems": 16384, "items": {"$ref": "#/$defs/gap"}},
+        "literal": {
+          "description": "Exact selected Rust literal contents, excluding the surrounding quotes.",
+          "anyOf": [{"type": "null"}, {"$ref": "#/$defs/byteWitness"}]
+        },
+        "project_id": {"$ref": "#/$defs/identifier"},
+        "run_id": {"$ref": "#/$defs/identifier"},
+        "source": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/sourceProof"}]},
+        "source_envelope_sha256": {"$ref": "#/$defs/sha256"},
+        "source_manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "source_snapshot_sha256": {"$ref": "#/$defs/sha256"},
+        "statements": {
+          "description": "Statement witnesses in source order, through each terminal semicolon, including unsupported frames.",
+          "type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/byteWitness"}
+        },
+        "status": {"enum": ["not_observed", "observed", "unsupported_selection"]},
+        "unresolved_references": {"type": "integer", "minimum": 0, "maximum": 16384}
+      },
+      "if": {"$ref": "#/$defs/observed"},
+      "then": {"properties": {
+        "artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "declarations_sha256": {"$ref": "#/$defs/sha256"},
+        "literal": {"type": "object"},
+        "source": {"type": "object", "properties": {"bytes": {"minimum": 1}}},
+        "statements": {"minItems": 1}
+      }},
+      "else": {
+        "properties": {
+          "artifact_sha256": {"const": ""}, "declarations_sha256": {"const": ""},
+          "gaps": {"maxItems": 0}, "literal": {"type": "null"},
+          "statements": {"maxItems": 0}, "unresolved_references": {"const": 0}
+        },
+        "if": {"properties": {"status": {"const": "not_observed"}}},
+        "then": {"properties": {"source": {"type": "null"}}},
+        "else": {"properties": {"source": {"type": "object"}}}
+      }
+    },
+    "observed": {"required": ["status"], "properties": {"status": {"const": "observed"}}},
+    "bothObserved": {"properties": {"baseline": {"$ref": "#/$defs/observed"}, "candidate": {"$ref": "#/$defs/observed"}}},
+    "noRows": {"properties": {
+      "columns": {"maxItems": 0}, "indexes": {"maxItems": 0}, "tables": {"maxItems": 0}, "user_versions": {"maxItems": 0}
+    }},
+    "row": {
+      "description": "Only a change or unmatched recognized key in the two selected declarations. A one-sided row does not attest a database addition, removal, or rename.",
+      "required": ["baseline", "candidate", "changed_fields", "name", "status"],
+      "properties": {
+        "changed_fields": {"description": "Sorted labels for compared fields that differ; byte-offset relocation alone is ignored.", "type": "array", "uniqueItems": true}
+      },
+      "oneOf": [
+        {"properties": {
+          "baseline": {"type": "object"}, "candidate": {"type": "null"},
+          "changed_fields": {"maxItems": 0}, "status": {"const": "recognized_baseline_only"}
+        }},
+        {"properties": {
+          "baseline": {"type": "null"}, "candidate": {"type": "object"},
+          "changed_fields": {"maxItems": 0}, "status": {"const": "recognized_candidate_only"}
+        }},
+        {"properties": {
+          "baseline": {"type": "object"}, "candidate": {"type": "object"},
+          "changed_fields": {"minItems": 1}, "status": {"const": "changed_in_recognized_selection"}
+        }}
+      ]
+    },
+    "tableRow": {
+      "$ref": "#/$defs/row", "type": "object", "additionalProperties": false,
+      "properties": {
+        "baseline": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/tableWitness"}]},
+        "candidate": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/tableWitness"}]},
+        "changed_fields": {"maxItems": 2, "items": {"enum": ["column_order", "declaration_bytes"]}},
+        "name": {"$ref": "#/$defs/sqlIdentifier"}, "status": {}
+      }
+    },
+    "columnRow": {
+      "$ref": "#/$defs/row", "type": "object", "additionalProperties": false,
+      "required": ["parent"],
+      "properties": {
+        "baseline": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/columnWitness"}]},
+        "candidate": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/columnWitness"}]},
+        "changed_fields": {"maxItems": 6, "items": {"enum": [
+          "declaration_bytes", "declared_type", "ordinal", "reference_declaration_bytes", "reference_resolution", "reference_target"
+        ]}},
+        "name": {"$ref": "#/$defs/sqlIdentifier"}, "parent": {"$ref": "#/$defs/sqlIdentifier"}, "status": {}
+      }
+    },
+    "indexRow": {
+      "$ref": "#/$defs/row", "type": "object", "additionalProperties": false,
+      "properties": {
+        "baseline": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/indexWitness"}]},
+        "candidate": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/indexWitness"}]},
+        "changed_fields": {"maxItems": 5, "items": {"enum": ["columns", "resolution", "source_bytes", "table", "unique"]}},
+        "name": {"$ref": "#/$defs/sqlIdentifier"}, "status": {}
+      }
+    },
+    "versionRow": {
+      "$ref": "#/$defs/row", "type": "object", "additionalProperties": false,
+      "properties": {
+        "baseline": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/versionWitness"}]},
+        "candidate": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/versionWitness"}]},
+        "changed_fields": {"maxItems": 2, "items": {"enum": ["source_bytes", "value"]}},
+        "name": {"const": "user_version"}, "status": {}
+      }
+    },
+    "tableWitness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["column_order", "declaration"],
+      "properties": {
+        "column_order": {"type": "array", "minItems": 1, "maxItems": 5460, "uniqueItems": true, "items": {"$ref": "#/$defs/sqlIdentifier"}},
+        "declaration": {"$ref": "#/$defs/byteWitness"}
+      }
+    },
+    "columnWitness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["declaration", "declared_type", "ordinal", "reference"],
+      "properties": {
+        "declaration": {"$ref": "#/$defs/byteWitness"},
+        "declared_type": {
+          "type": "string", "minLength": 4, "maxLength": 7,
+          "pattern": "^(?:[Bb][Ll][Oo][Bb]|[Ii][Nn][Tt][Ee][Gg][Ee][Rr]|[Nn][Uu][Mm][Ee][Rr][Ii][Cc]|[Rr][Ee][Aa][Ll]|[Tt][Ee][Xx][Tt])(?![\\s\\S])",
+          "description": "Exact supported type token spelling, not inferred SQL affinity."
+        },
+        "ordinal": {"type": "integer", "minimum": 0, "maximum": 5459},
+        "reference": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/referenceWitness"}]}
+      }
+    },
+    "resolution": {
+      "description": "Recognition within this selected declaration set only, not runtime existence or enforcement.",
+      "enum": ["declared_in_selected_source", "unresolved_in_selected_source"]
+    },
+    "referenceWitness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["column", "declaration", "resolution", "table"],
+      "properties": {
+        "column": {"$ref": "#/$defs/sqlIdentifier"},
+        "declaration": {"$ref": "#/$defs/byteWitness"},
+        "resolution": {"$ref": "#/$defs/resolution"},
+        "table": {"$ref": "#/$defs/sqlIdentifier"}
+      }
+    },
+    "indexWitness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["columns", "resolution", "source", "table", "unique"],
+      "properties": {
+        "columns": {"type": "array", "minItems": 1, "maxItems": 8189, "items": {"$ref": "#/$defs/indexColumn"}},
+        "resolution": {"$ref": "#/$defs/resolution"},
+        "source": {"$ref": "#/$defs/byteWitness"},
+        "table": {"$ref": "#/$defs/sqlIdentifier"},
+        "unique": {"type": "boolean"}
+      }
+    },
+    "indexColumn": {
+      "type": "object", "additionalProperties": false,
+      "required": ["direction", "name", "name_range"],
+      "properties": {
+        "direction": {"enum": ["", "asc", "desc"]},
+        "name": {"$ref": "#/$defs/sqlIdentifier"},
+        "name_range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "versionWitness": {
+      "description": "A recognized PRAGMA user_version assignment literal, not a read of a database version.",
+      "type": "object", "additionalProperties": false,
+      "required": ["source", "value", "value_range"],
+      "properties": {
+        "source": {"$ref": "#/$defs/byteWitness"},
+        "value": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+        "value_range": {"$ref": "#/$defs/byteRange"}
+      }
+    }
+  }
+}

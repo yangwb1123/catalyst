@@ -59,6 +59,7 @@ pub(super) async fn open_session<W: Write>(
     if state.selected_id.as_deref() != Some(conversation_id) {
         state.clear_prompt_history();
         state.clear_run_timeline();
+        state.execution_consent_preview = None;
     }
     state.selected_id = Some(conversation_id.to_owned());
     match super::super::load_session_history(client, conversation_id).await {
@@ -103,6 +104,7 @@ pub(super) async fn show_session_detail<W: Write>(
     };
     if state.selected_id.as_deref() != Some(conversation_id) {
         state.clear_run_timeline();
+        state.execution_consent_preview = None;
     }
     state.selected_id = Some(conversation_id.to_owned());
     state.selected_entry = Some(detail.clone());

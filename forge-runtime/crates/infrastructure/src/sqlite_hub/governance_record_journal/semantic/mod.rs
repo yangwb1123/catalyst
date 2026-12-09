@@ -3,6 +3,7 @@ mod budget;
 mod integrity;
 mod parity;
 mod projection;
+mod provenance;
 mod read;
 mod rows;
 mod stored;
@@ -14,6 +15,7 @@ use crate::runtime_domain::{
 };
 
 use super::super::SqliteHubStore;
+pub(super) use provenance::inspect as inspect_claim_provenance;
 
 impl GovernanceSemanticViewStore for SqliteHubStore {
     fn inspect_governance_semantic_projection(

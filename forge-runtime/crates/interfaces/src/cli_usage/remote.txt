@@ -33,6 +33,11 @@
   forge-runtime [--json] remote runner execution-readiness-preview --input FILE|-
   forge-runtime [--json] remote execution-consent preview CONVERSATION_ID
     [--instance INSTANCE_ID [--instance-view FILE|-]]
+  forge-runtime [--json] --idempotency-key KEY remote execution-consent grant CONVERSATION_ID
+    --expected-project-id PROJECT_ID --expected-profile-id PROFILE_ID
+    --expected-profile-sha256 SHA256 --expires-at-ms MS --confirm-execution-profile
+    [--instance INSTANCE_ID [--instance-view FILE|-]]
+  forge-runtime [--json] --idempotency-key KEY remote execution-consent revoke GRANT_ID
   forge-runtime [--json] remote execution-reconciliation preview --input FILE|-
   forge-runtime [--json] remote inventory show
   forge-runtime [--json] remote inventory show-v2
@@ -144,6 +149,12 @@
      it returns the server-resolved project, execution profile, digest, and maximum TTL;
      it grants no consent, creates no Run, selects no device, acquires no lease,
      reserves no capacity, dispatches no command, and contacts no Runner)
+    (remote execution-consent grant requires explicit prior-preview project/profile/digest anchors,
+     an absolute expiry, explicit profile confirmation, and an idempotency key; it never fills
+     anchors from an implicit GET, starts a Run, contacts a device, or contacts a Runner;
+     a replayed receipt records the original write and does not prove the consent is still active)
+    (remote execution-consent revoke requires an exact grant ID and idempotency key; it revokes
+     consent only and does not start, retry, dispatch, or execute a Run)
     (remote execution-reconciliation preview posts one bounded caller-supplied
      restart image once and returns metadata-only classification; it does not
      renew a lease, retry, select, reserve, dispatch, or execute work)

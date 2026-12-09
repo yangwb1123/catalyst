@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/declared-event-handoffs-v1.schema.json",
+  "title": "ForgeOS explicit event handoff declarations v1",
+  "description": "Optional input associating a selected receive operation with a selected send operation within one declared application. This does not attest implementation, relay execution, delivery, or runtime effects.",
+  "$comment": "Validate with the local frozen event-topology schema resource. Go requires exact compact canonical JSON of at most 65536 bytes, pairs sorted by (from, to), no duplicate pairs, matching declared application identities, and exact source capture membership. A declared path is emitted only when both independently reconstructed endpoint directions match. Shape validation does not validate raw bytes, equality, order, authenticity, or runtime behavior.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["api_version", "handoffs"],
+  "properties": {
+    "api_version": {"const":"forgeos.governance.declared-event-handoffs/v1"},
+    "handoffs": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from","to"],
+        "properties": {
+          "from": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/endpointSelector"},
+          "to": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/endpointSelector"}
+        }
+      }
+    }
+  }
+}

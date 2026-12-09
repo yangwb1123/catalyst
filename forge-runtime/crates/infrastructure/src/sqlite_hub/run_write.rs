@@ -1,9 +1,14 @@
 use crate::runtime_domain::{
-    BeginRun, BeginRunDisposition, BeginRunResult, BoundRunPrompt, MAX_RUN_CURSOR_JSON_BYTES,
-    MAX_RUN_EXECUTION_JSON_BYTES, PROTOCOL_VERSION, RUN_STORE_VERSION, RunEntity, RunJournalCursor,
-    RunRecord, RunStoreError, RuntimeEvent,
+    BeginRun, BeginRunDisposition, BeginRunResult, BoundRunPrompt, PROTOCOL_VERSION,
+    RUN_STORE_VERSION, RunEntity, RunJournalCursor, RunRecord, RunStoreError, RuntimeEvent,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+
+mod encoding;
+#[cfg(test)]
+mod encoding_tests;
+
+use encoding::{encode_cursor, encode_event, encode_execution};
 
 use super::{
     run_integrity::validate_candidate_capacity,
@@ -332,36 +337,6 @@ fn insert_run(
     Ok(())
 }
 
-fn encode_execution(
-    execution: &crate::runtime_domain::RunExecution,
-) -> Result<String, RunStoreError> {
-    let encoded = serde_json::to_string(execution)
-        .map_err(|error| conflict(RunEntity::Run, &format!("execution cannot encode: {error}")))?;
-    if encoded.len() > MAX_RUN_EXECUTION_JSON_BYTES {
-        return Err(conflict(
-            RunEntity::Run,
-            "execution configuration exceeds its durable byte limit",
-        ));
-    }
-    Ok(encoded)
-}
-
-fn encode_cursor(cursor: &RunJournalCursor) -> Result<String, RunStoreError> {
-    let encoded = serde_json::to_string(cursor).map_err(|error| {
-        conflict(
-            RunEntity::Run,
-            &format!("Run cursor cannot encode: {error}"),
-        )
-    })?;
-    if encoded.len() > MAX_RUN_CURSOR_JSON_BYTES {
-        return Err(conflict(
-            RunEntity::Event,
-            "Run cursor exceeds its durable byte limit",
-        ));
-    }
-    Ok(encoded)
-}
-
 fn insert_event(
     transaction: &Transaction<'_>,
     event: &RuntimeEvent,
@@ -394,15 +369,6 @@ fn update_journal(
         return Err(corrupt("Run disappeared while updating its journal cursor"));
     }
     Ok(())
-}
-
-fn encode_event(event: &RuntimeEvent) -> Result<String, RunStoreError> {
-    serde_json::to_string(event).map_err(|error| {
-        conflict(
-            RunEntity::Event,
-            &format!("event cannot be serialized: {error}"),
-        )
-    })
 }
 
 pub(super) fn immediate(connection: &mut Connection) -> Result<Transaction<'_>, RunStoreError> {

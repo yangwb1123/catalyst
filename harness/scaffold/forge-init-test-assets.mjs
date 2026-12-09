@@ -31,6 +31,12 @@ import { LEGACY_GOVERNANCE_READ_IMPORT_EXPECTED_FILES } from './legacy-governanc
 import { KERNEL_OPERATIONAL_REFERENCE_EXPECTED_FILES } from './kernel-operational-reference-copy-fragment.mjs';
 import { KERNEL_DECISION_REFERENCE_EXPECTED_FILES } from './kernel-decision-reference-copy-fragment.mjs';
 import { DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES } from './decision-capsule-structural-replay-copy-fragment.mjs';
+import { CHANGE_INTAKE_ORCHESTRATION_EXPECTED_FILES } from './change-intake-orchestration-copy-fragment.mjs';
+import { AUTHORIZED_TRANSACTION_SPEC_UNSIGNED_PROJECTION_EXPECTED_FILES } from './authorized-transaction-spec-unsigned-projection-copy-fragment.mjs';
+import { PROPOSAL_BOUND_GRANT_REQUEST_EXPECTED_FILES } from './proposal-bound-grant-request-copy-fragment.mjs';
+import { GRANT_REQUEST_SET_EXPECTED_FILES } from './grant-request-set-copy-fragment.mjs';
+import { PLANNING_OWNER_GRAPH_EXPECTED_FILES } from './planning-capability-owner-graph-snapshot-copy-fragment.mjs';
+import { TRANSACTION_PREFLIGHT_COPIED_FILES } from './transaction-preflight-source/copy-fragment.mjs';
 
 export const COPIED_ENFORCERS = [
   join('.agent', 'AGENTS.md'),
@@ -437,4 +443,10 @@ export const COPIED_VERBATIM = [
   ...KERNEL_OPERATIONAL_REFERENCE_EXPECTED_FILES,
   ...KERNEL_DECISION_REFERENCE_EXPECTED_FILES,
   ...DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES,
+  ...CHANGE_INTAKE_ORCHESTRATION_EXPECTED_FILES,
+  ...AUTHORIZED_TRANSACTION_SPEC_UNSIGNED_PROJECTION_EXPECTED_FILES,
+  ...PROPOSAL_BOUND_GRANT_REQUEST_EXPECTED_FILES,
+  ...GRANT_REQUEST_SET_EXPECTED_FILES,
+  ...PLANNING_OWNER_GRAPH_EXPECTED_FILES,
+  ...TRANSACTION_PREFLIGHT_COPIED_FILES,
 ];

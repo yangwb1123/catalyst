@@ -13,6 +13,7 @@ import yaml
 HARNESS_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS_ROOT))
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.evidence_claim_portable import (
     ADAPTER_RELATIVE, CANONICAL_REFS, DELIVERY_DECISION_RELATIVE,
     NON_CAPABILITY, PACKAGE_MANIFEST_SHA256, PORTABLE_SKILL_RELATIVE,
@@ -31,7 +32,7 @@ class EvidenceClaimPortableGovernanceTest(unittest.TestCase):
 
     def test_current_registry_is_exact_and_scope_neutral(self):
         self.assertEqual(registry_issues(self.policy, self.policy_path), [])
-        self.assertEqual(self.policy["version"], 39)
+        self.assertEqual(self.policy["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(self.policy["evidence_claim_portable_validation"],
                          PORTABLE_VALIDATION)
         self.assertEqual(self.policy["contract_pins"][

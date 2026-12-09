@@ -8,9 +8,9 @@ use crate::{BeginRunResult, ConversationOwner, RunEntity, RunExecution, RunStore
 mod queue;
 mod validation;
 pub use queue::{
-    LocalIntentCancellation, LocalIntentCancellationDisposition, LocalIntentPage,
-    LocalIntentPageRequest, LocalIntentPreparation, LocalIntentSelection, LocalIntentSummary,
-    MAX_LOCAL_INTENT_PAGE_LIMIT,
+    LocalIntentCancellation, LocalIntentCancellationDisposition, LocalIntentDiagnosis,
+    LocalIntentExplanation, LocalIntentPage, LocalIntentPageRequest, LocalIntentPreparation,
+    LocalIntentSelection, LocalIntentSummary, MAX_LOCAL_INTENT_PAGE_LIMIT,
 };
 
 pub const LOCAL_INTENT_RUN_PROFILE_VERSION: u16 = 1;
@@ -148,6 +148,15 @@ pub trait IntentRunStore: Send + Sync {
         &self,
         request: &LocalIntentSelection,
     ) -> Result<LocalIntentSummary, RunStoreError>;
+
+    /// Diagnoses one source-bound Run using a complete journal in the same snapshot.
+    ///
+    /// # Errors
+    /// Rejects foreign or missing selections, inconsistent history, and read limits.
+    fn explain_local_intent(
+        &self,
+        request: &LocalIntentSelection,
+    ) -> Result<LocalIntentExplanation, RunStoreError>;
 
     /// Cancels before execution, under the same local execution guard as resume.
     ///

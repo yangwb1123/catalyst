@@ -25,6 +25,11 @@ mod request;
 #[cfg(test)]
 #[path = "tests/response_fixtures.rs"]
 mod response_fixtures;
+mod response_headers;
+mod response_schema;
+#[cfg(test)]
+#[path = "tests/response_schema.rs"]
+mod response_schema_tests;
 #[cfg(test)]
 #[path = "tests/secret_redaction.rs"]
 mod secret_redaction_tests;
@@ -43,6 +48,8 @@ mod terminal_semantics_tests;
 #[cfg(test)]
 #[path = "tests/transport.rs"]
 mod tests;
+#[cfg(test)]
+use self::response_headers::is_event_stream_content_type;
 use self::{
     endpoint::{build_client, responses_endpoint},
     request::{
@@ -50,11 +57,12 @@ use self::{
         validate_exact_request_bytes as validate_exact_canonical_request_bytes,
         validate_request_bytes,
     },
+    response_headers::has_event_stream_content_type,
     sse::SseDecoder,
 };
 use crate::runtime_domain::{
-    Cancellation, ModelEvent, ModelEventStream, ModelProvider, ModelRequest, PreparedModelProvider,
-    PreparedModelRequest, ProviderError,
+    AgentResponseSchema, Cancellation, ModelEvent, ModelEventStream, ModelProvider, ModelRequest,
+    PreparedModelProvider, PreparedModelRequest, ProviderError,
 };
 use futures_util::{StreamExt, stream};
 use reqwest::{Client, Response, Url, header};
@@ -79,6 +87,7 @@ pub struct OpenAiResponsesProvider {
     endpoint: Url,
     model: String,
     api_key: String,
+    response_schema: Option<AgentResponseSchema>,
 }
 
 impl OpenAiResponsesProvider {
@@ -151,6 +160,7 @@ impl OpenAiResponsesProvider {
             endpoint: responses_endpoint(base_url, endpoint_policy)?,
             model,
             api_key,
+            response_schema: None,
         })
     }
 
@@ -211,7 +221,10 @@ impl OpenAiResponsesProvider {
         &self,
         request: ModelRequest,
     ) -> Result<PreparedModelRequest, ProviderError> {
-        let body = Self::encode_request_bytes(&self.model, &request)?;
+        let body = match &self.response_schema {
+            Some(schema) => response_schema::encode_request_bytes(&self.model, &request, schema),
+            None => Self::encode_request_bytes(&self.model, &request),
+        }?;
         Ok(PreparedModelRequest::new(body, request.cancellation))
     }
 }
@@ -227,6 +240,11 @@ impl ModelProvider for OpenAiResponsesProvider {
 
 impl PreparedModelProvider for OpenAiResponsesProvider {
     fn stream_prepared(&self, request: PreparedModelRequest) -> ModelEventStream {
+        if let Some(schema) = &self.response_schema
+            && let Err(error) = response_schema::validate_request_bytes(schema, request.body())
+        {
+            return error_stream(error);
+        }
         response_stream(
             self.client.clone(),
             self.endpoint.clone(),
@@ -350,62 +368,6 @@ async fn send_request(
         ));
     }
     Err(http_error(response, api_key).await)
-}
-
-fn has_event_stream_content_type(response: &Response) -> bool {
-    let mut values = response.headers().get_all(header::CONTENT_TYPE).iter();
-    let Some(value) = values.next() else {
-        return false;
-    };
-    if values.next().is_some() {
-        return false;
-    }
-    value
-        .to_str()
-        .ok()
-        .is_some_and(is_event_stream_content_type)
-}
-
-fn is_event_stream_content_type(value: &str) -> bool {
-    if value.contains(',') {
-        return false;
-    }
-    let mut parts = value.split(';');
-    if !parts
-        .next()
-        .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("text/event-stream"))
-    {
-        return false;
-    }
-    let mut saw_charset = false;
-    for parameter in parts {
-        let Some((name, value)) = parameter.trim().split_once('=') else {
-            return false;
-        };
-        if saw_charset || !name.trim().eq_ignore_ascii_case("charset") {
-            return false;
-        }
-        let value = value.trim();
-        let value = if let Some(quoted) = value.strip_prefix('"') {
-            let Some(quoted) = quoted.strip_suffix('"') else {
-                return false;
-            };
-            if quoted.contains('"') {
-                return false;
-            }
-            quoted
-        } else {
-            if value.contains('"') {
-                return false;
-            }
-            value
-        };
-        if !value.eq_ignore_ascii_case("utf-8") {
-            return false;
-        }
-        saw_charset = true;
-    }
-    true
 }
 
 async fn http_error(response: Response, api_key: &str) -> ProviderError {

@@ -14,6 +14,8 @@ import {
   readFileNoFollow,
 } from './scaffold-fs.mjs';
 
+import { REGISTRY_V45_POLICY_SHA256 as POLICY_SHA256, registryV44PinBytes } from './transaction-preflight-source/v44-projection.mjs';
+
 export const AUTHENTICATED_ADR_LIFECYCLE_AUTHORITY_EVIDENCE_LEGACY_FILES =
   AUTHENTICATED_ADR_LIFECYCLE_AUTHORITY_EVIDENCE_EXPECTED_FILES;
 
@@ -28,16 +30,14 @@ const GOVERNANCE = join('harness', 'governance_engineering',
   'authenticated_adr_lifecycle_authority_evidence.py');
 const GOVERNANCE_TEST = join('harness', 'governance_engineering',
   'test_authenticated_adr_lifecycle_authority_evidence.py');
-const POLICY_SHA256 =
-  'bdd9034e83572ae0cb269a9de918df2021025580b7382b8825571335af6d1bac';
 const AUTHORITY_MANIFEST_SHA256 =
   '1a85aa0aa90414039815e90c7be53d56d0222c8a742e37f33ef9681586a00778';
 
 const SOURCE_SHA256 = new Map([
   [ADR_0084, '5792739e70a6bdb6672ab5edbf9abe75a4c5ff16c4be770ac61e26a27e86dc48'],
   [ADR_0085, '481cb05ec6b1b0a729d0bf928bdd9a31df039fb14e1f50741cc9efc7b773f728'],
-  [GOVERNANCE, '1d2bdd0db8c174cea5f06c19e45449530a7fde6bf1df536ee694d6e345af3a8f'],
-  [GOVERNANCE_TEST, '945733b357d4ddee35612a06d59407436f655b0afb6bb6bfe03aad311b51a210'],
+  [GOVERNANCE, '4abb20fc9fd69c16d05615e60ff63b38366c84fe5e159f851e5bcad1cda9a4b6'],
+  [GOVERNANCE_TEST, '89870597b9b63beec7eb288c77bab4f4b2043689e1ffb2dbb5894789916be6d0'],
 ]);
 const DECISION_PINS = [
   [ADR_0084, 'ADR-0084',
@@ -156,7 +156,7 @@ function assertExactSourceProjection(target) {
       `exact4 target ${relative} must use mode 0644; operator remediation required`);
     const sourceBytes = readFileNoFollow(source, `exact4 source ${relative}`);
     const targetBytes = readFileNoFollow(destination, `exact4 target ${relative}`);
-    assert.equal(sha256(sourceBytes), SOURCE_SHA256.get(relative),
+    assert.equal(sha256(registryV44PinBytes(relative, sourceBytes)), SOURCE_SHA256.get(relative),
       `exact4 source ${relative} physical SHA drifted`);
     assert.deepEqual(targetBytes, sourceBytes,
       `exact4 target ${relative} must be byte-identical to source`);
@@ -169,10 +169,10 @@ function assertPolicyPinAndBoundary(target) {
     assertSafeRegularFile(path, `${label} exact4 policy`);
     const bytes = readFileNoFollow(path, `${label} ${POLICY}`);
     assert.equal(sha256(bytes), POLICY_SHA256,
-      `${label} ${POLICY} must match its frozen v39 physical pin`);
+      `${label} ${POLICY} must match its active Registry v45 physical pin`);
   }
   const policy = readFileNoFollow(join(target, POLICY), POLICY, 'utf8');
-  assert.match(policy, /^version: 39$/m);
+  assert.match(policy, /^version: 45$/m);
   const evidence = topLevelPolicyBlock(
     policy, 'authenticated_adr_lifecycle_v1_go_authority_evidence');
   assert.match(evidence,

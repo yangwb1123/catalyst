@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/sqlite-migration-declarations-v1.schema.json",
+  "title": "ForgeOS SQLite lexical migration declarations v1",
+  "description": "Bounded lexical evidence from one selected unescaped Rust string literal in one exact ADR-0070 source capture. This is neither an applied schema, an executed migration, nor a graph or impact report.",
+  "$comment": "This schema validates decoded projection shape only. Mandatory Go Replay takes the exact expected wire, original canonical ADR-0070 production, raw source preimage, path and const selector; it strictly binds the regular source entry, rebuilds the lexical declarations and compares canonical bytes. Shape validation cannot verify canonical JSON, duplicate keys, upstream identity, hashes, token/depth/aggregate limits, count relations, cross-field span ordering and containment, or selected-file name joins. A matching replay is still not authenticity, SQL compilation, live database observation, migration execution, or authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "atomic", "canonicalization", "constant", "current_schema_status",
+    "data_schema_migration_status", "declarations", "declarations_sha256", "freshness_status",
+    "migration_execution_status", "other_surfaces_status", "project_id", "run_id", "source",
+    "sql_literal_range", "system_completeness"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.sqlite-migration-declarations/v1"},
+    "atomic": {"const": false},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "constant": {"$ref": "#/$defs/rustConstant"},
+    "current_schema_status": {"const": "unknown"},
+    "data_schema_migration_status": {"const": "partial"},
+    "declarations": {"$ref": "#/$defs/declarations"},
+    "declarations_sha256": {"$ref": "#/$defs/sha256"},
+    "freshness_status": {"const": "unknown"},
+    "migration_execution_status": {"const": "not_observed"},
+    "other_surfaces_status": {"const": "not_observed"},
+    "project_id": {"$ref": "#/$defs/identifier"},
+    "run_id": {"$ref": "#/$defs/identifier"},
+    "source": {"$ref": "#/$defs/sourceProof"},
+    "sql_literal_range": {
+      "$ref": "#/$defs/byteRange",
+      "description": "Exact selected Rust literal contents, excluding the opening and closing quotes."
+    },
+    "system_completeness": {"const": "unknown"}
+  },
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "declarations_digest_domain": "forgeos.governance.sqlite-migration-declarations.v1",
+    "declarations_digest_preimage": "The full canonical projection with only declarations_sha256 set to the empty string.",
+    "source_digest_semantics": "Content SHA-256 covers the exact raw Rust source bytes. All other source digests are copied from the bound ADR-0070 production and keep its domains."
+  },
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"
+    },
+    "rustConstant": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])",
+      "not": {"enum": [
+        "_", "Self", "abstract", "as", "async", "await", "become", "box", "break", "const",
+        "continue", "crate", "do", "dyn", "else", "enum", "extern", "false", "fn", "for", "gen",
+        "if", "impl", "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override",
+        "priv", "pub", "ref", "return", "safe", "self", "static", "struct", "super", "trait",
+        "true", "try", "type", "typeof", "union", "unsafe", "unsized", "use", "virtual", "where",
+        "while", "yield"
+      ]}
+    },
+    "sqlIdentifier": {
+      "type": "string", "minLength": 1, "maxLength": 128,
+      "pattern": "^[a-z_][a-z0-9_]*(?![\\s\\S])",
+      "not": {"enum": [
+        "alter", "as", "check", "collate", "constraint", "create", "default", "delete",
+        "drop", "exists", "foreign", "if", "index", "insert", "key", "not", "null", "on",
+        "pragma", "primary", "references", "select", "table", "temporary", "trigger", "unique",
+        "update", "view", "where", "without"
+      ]}
+    },
+    "rustPath": {
+      "type": "string", "minLength": 3, "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/){0,255}[^/\\\\]*\\.rs(?![\\s\\S])",
+      "not": {"anyOf": [
+        {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+        {"pattern": "(?:^|/)(?:\\.[gG][iI][tT]|\\.[fF][oO][rR][gG][eE]|\\.[aA][wW][sS]|\\.[aA][zZ][uU][rR][eE]|\\.[gG][nN][uU][pP][gG]|\\.[sS][sS][hH]|[sS][eE][cC][rR][eE][tT][sS])(?:/|(?![\\s\\S]))"},
+        {"pattern": "(?:^|/)\\.[eE][nN][vV]\\.[^/]*(?![\\s\\S])"}
+      ]},
+      "$comment": "The decoded scalar bound and path shape complement ADR-0070 validation. Go additionally enforces canonical UTF-8 and the 16384-byte bound, exact regular-entry membership, and digest binding. With an exact .rs suffix, a .env. basename prefix is the only protected basename rule that can match."
+    },
+    "byteRange": {
+      "description": "Zero-based half-open byte range in the original bound Rust file. The declaration span starts at its first token and ends at its last token, not its terminal semicolon.",
+      "type": "object", "additionalProperties": false,
+      "required": ["end_byte", "start_byte"],
+      "properties": {
+        "end_byte": {"type": "integer", "minimum": 1, "maximum": 262144},
+        "start_byte": {"type": "integer", "minimum": 0, "maximum": 262143}
+      },
+      "$comment": "Replay verifies start < end, containment in source.bytes and applicable enclosing spans, and exact byte/token membership."
+    },
+    "sourceProof": {
+      "description": "The selected regular ADR-0070 inventory entry, bound to its exact raw Rust file preimage. Digest shape is not provenance verification.",
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "bytes", "content_sha256", "entry_sha256", "envelope_sha256", "manifest_sha256", "path",
+        "path_sha256", "snapshot_sha256"
+      ],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 262144},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "envelope_sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/rustPath"},
+        "path_sha256": {"$ref": "#/$defs/sha256"},
+        "snapshot_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "declarations": {
+      "type": "object", "additionalProperties": false,
+      "required": ["gaps", "indexes", "pragmas", "statement_count", "tables"],
+      "properties": {
+        "gaps": {"type": "array", "maxItems": 16384, "items": {"$ref": "#/$defs/gap"}},
+        "indexes": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/index"}},
+        "pragmas": {"type": "array", "maxItems": 1, "items": {"$ref": "#/$defs/userVersionPragma"}},
+        "statement_count": {"type": "integer", "minimum": 1, "maximum": 256},
+        "tables": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/table"}}
+      },
+      "anyOf": [
+        {"properties": {"gaps": {"minItems": 1}}},
+        {"properties": {"indexes": {"minItems": 1}}},
+        {"properties": {"pragmas": {"minItems": 1}}},
+        {"properties": {"tables": {"minItems": 1}}}
+      ],
+      "$comment": "The Go tokenizer bounds the entire artifact to 16384 tokens, 256 nonempty terminated statement frames and 64 levels of parentheses. Replay proves aggregate counts and distinguishes nested table-constraint gaps from unsupported top-level statements."
+    },
+    "gap": {
+      "type": "object", "additionalProperties": false,
+      "required": ["reason_code", "source_range"],
+      "properties": {
+        "reason_code": {"enum": ["table_constraint_not_interpreted", "unsupported_sql_statement"]},
+        "source_range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "table": {
+      "type": "object", "additionalProperties": false,
+      "required": ["columns", "name", "name_range", "source_range"],
+      "properties": {
+        "columns": {"type": "array", "minItems": 1, "maxItems": 5460, "items": {"$ref": "#/$defs/column"}},
+        "name": {"$ref": "#/$defs/sqlIdentifier"},
+        "name_range": {"$ref": "#/$defs/byteRange"},
+        "source_range": {"$ref": "#/$defs/byteRange"}
+      },
+      "$comment": "5460 is a per-table ceiling implied by the tokenizer: at least 3n + 4 tokens are needed for n bare column declarations."
+    },
+    "column": {
+      "type": "object", "additionalProperties": false,
+      "required": ["declared_type", "name", "name_range", "reference", "source_range"],
+      "properties": {
+        "declared_type": {
+          "type": "string", "minLength": 4, "maxLength": 7,
+          "pattern": "^(?:[Bb][Ll][Oo][Bb]|[Ii][Nn][Tt][Ee][Gg][Ee][Rr]|[Nn][Uu][Mm][Ee][Rr][Ii][Cc]|[Rr][Ee][Aa][Ll]|[Tt][Ee][Xx][Tt])(?![\\s\\S])",
+          "description": "Source spelling of a supported declared type token, not a SQL type-affinity assertion."
+        },
+        "name": {"$ref": "#/$defs/sqlIdentifier"},
+        "name_range": {"$ref": "#/$defs/byteRange"},
+        "reference": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/columnReference"}]},
+        "source_range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "resolution": {
+      "description": "Whether a matching declaration was observed in the admitted lexical subset of the selected file, not execution order, enforcement, or existence in a database.",
+      "enum": ["declared_in_selected_source", "unresolved_in_selected_source"]
+    },
+    "columnReference": {
+      "type": "object", "additionalProperties": false,
+      "required": ["column", "column_range", "resolution", "source_range", "table", "table_range"],
+      "properties": {
+        "column": {"$ref": "#/$defs/sqlIdentifier"},
+        "column_range": {"$ref": "#/$defs/byteRange"},
+        "resolution": {"$ref": "#/$defs/resolution"},
+        "source_range": {"$ref": "#/$defs/byteRange"},
+        "table": {"$ref": "#/$defs/sqlIdentifier"},
+        "table_range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "index": {
+      "type": "object", "additionalProperties": false,
+      "required": ["columns", "name", "name_range", "resolution", "source_range", "table", "table_range", "unique"],
+      "properties": {
+        "columns": {"type": "array", "minItems": 1, "maxItems": 8189, "items": {"$ref": "#/$defs/indexColumn"}},
+        "name": {"$ref": "#/$defs/sqlIdentifier"},
+        "name_range": {"$ref": "#/$defs/byteRange"},
+        "resolution": {"$ref": "#/$defs/resolution"},
+        "source_range": {"$ref": "#/$defs/byteRange"},
+        "table": {"$ref": "#/$defs/sqlIdentifier"},
+        "table_range": {"$ref": "#/$defs/byteRange"},
+        "unique": {"type": "boolean"}
+      },
+      "$comment": "8189 is a per-index ceiling implied by the tokenizer: at least 2n + 6 tokens are needed for n bare index column occurrences."
+    },
+    "indexColumn": {
+      "type": "object", "additionalProperties": false,
+      "required": ["direction", "name", "name_range"],
+      "properties": {
+        "direction": {"enum": ["", "asc", "desc"]},
+        "name": {"$ref": "#/$defs/sqlIdentifier"},
+        "name_range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "userVersionPragma": {
+      "description": "Lexically declared decimal PRAGMA user_version assignment, not an observed database version.",
+      "type": "object", "additionalProperties": false,
+      "required": ["name_range", "source_range", "value", "value_range"],
+      "properties": {
+        "name_range": {"$ref": "#/$defs/byteRange"},
+        "source_range": {"$ref": "#/$defs/byteRange"},
+        "value": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+        "value_range": {"$ref": "#/$defs/byteRange"}
+      }
+    }
+  }
+}

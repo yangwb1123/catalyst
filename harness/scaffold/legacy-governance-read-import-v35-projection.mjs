@@ -1,5 +1,5 @@
-// Test-only inverse projection of current Registry v39 through v38/v37/v36
-// into frozen Registry v35. It proves multi-generation upgrades stay deterministic.
+// Test-only inverse projection of current Registry v40 through v39/v38/v37/v36
+// into Registry v35. It proves multi-generation upgrades stay deterministic.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
@@ -20,7 +20,6 @@ import {
   REGISTRY_V38_OWNER_FILES,
 } from './kernel-decision-reference-v37-projection.mjs';
 import {
-  discoveredRegistryV39OwnerFiles, REGISTRY_V39_OWNER_FILES,
   REGISTRY_V39_PRIOR_OWNER_FILES,
 } from './decision-capsule-structural-replay-v38-projection.mjs';
 import {
@@ -351,9 +350,6 @@ function assertV35Roadmap(target) {
 export function assertRegistryV35Projection(target, sourceRoot) {
   assert.deepEqual(CONCURRENT_CURRENT_FILES, ['.arch/rules.yaml'],
     'v35 inverse must isolate exactly one concurrent current file');
-  assert.deepEqual(discoveredRegistryV39OwnerFiles(sourceRoot),
-    REGISTRY_V39_OWNER_FILES,
-    'current Registry v39 owner inventory must remain exact39 and closed');
   assert.deepEqual(REGISTRY_V38_OWNER_FILES, REGISTRY_V39_PRIOR_OWNER_FILES,
     'frozen v38 exact36 owner inventory must remain the v39 prior closure');
   for (const relative of [

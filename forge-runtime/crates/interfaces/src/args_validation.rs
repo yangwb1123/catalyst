@@ -171,7 +171,9 @@ fn accepts_idempotency_key(command: &Command) -> bool {
                     | RemoteCommand::PendingRunIntentSubmit { .. }
                     | RemoteCommand::SchedulerSelectionLease { .. }
                     | RemoteCommand::SchedulerSelectionLeaseRenew { .. }
-                    | RemoteCommand::SchedulerSelectionLeaseRelease { .. },
+                    | RemoteCommand::SchedulerSelectionLeaseRelease { .. }
+                    | RemoteCommand::ExecutionConsentGrant { .. }
+                    | RemoteCommand::ExecutionConsentRevoke { .. },
             )
             | Command::Run(
                 RunCommand::Start { .. } | RunCommand::Restart { .. } | RunCommand::Branch { .. },
@@ -269,7 +271,9 @@ fn explicit_key_requirement(command: &Command) -> Option<&'static str> {
             | RemoteCommand::PendingRunIntentSubmit { .. }
             | RemoteCommand::SchedulerSelectionLease { .. }
             | RemoteCommand::SchedulerSelectionLeaseRenew { .. }
-            | RemoteCommand::SchedulerSelectionLeaseRelease { .. },
+            | RemoteCommand::SchedulerSelectionLeaseRelease { .. }
+            | RemoteCommand::ExecutionConsentGrant { .. }
+            | RemoteCommand::ExecutionConsentRevoke { .. },
         ) => Some("remote writes require an explicit --idempotency-key"),
         Command::Run(RunCommand::Start { live: true, .. }) => {
             Some("--live requires an explicit --idempotency-key")

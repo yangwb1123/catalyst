@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-aligned-partial-observation-index-v1.schema.json",
+  "title": "ForgeOS source-aligned partial observation index v1",
+  "description": "A source-preimage crosswalk between two independently replayed native observations and one strict ADR-0070 production. It does not merge the observations, infer cross-surface dependencies, attest inventory parity, or make any whole-project, authority, currentness or atomicity claim.",
+  "$comment": "Validate only the decoded index shape. Mandatory Go Replay strictly decodes the exact ADR-0070 and ADR-0053 inputs, matches each consumed raw path, size and SHA-256 to an included regular ADR-0070 entry, independently replays both complete native outputs, rederives the index and compares exact canonical bytes. Schema does not validate complete input sets or aggregate bytes, duplicate object keys or paths, raw path ordering, cross-field digest equality, hashes or source membership. Equal run declarations do not establish equal repositories, capture intervals or inventory. A matching replay is not authentication, construction of edges, or confirmation of execution, impact, completeness or policy.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "atomic", "attachments", "canonicalization", "cross_surface_dependencies",
+    "freshness_status", "index_sha256", "inventory_parity", "matched_preimages", "project_id",
+    "run_id", "source_alignment", "source_envelope_sha256", "source_manifest_sha256",
+    "source_snapshot_sha256", "system_knowledge_status"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.source-aligned-partial-observation-index/v1"},
+    "atomic": {"const": false},
+    "attachments": {
+      "type": "array", "minItems": 2, "maxItems": 2, "items": false,
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/attachment",
+          "properties": {"profile": {"const": "go-lexical-http-composed-view/v1"}}
+        },
+        {
+          "$ref": "#/$defs/attachment",
+          "properties": {"profile": {"const": "sqlite-migration-declarations/v1"}}
+        }
+      ],
+      "description": "Exactly the Go HTTP composed view, then the SQLite lexical declarations. These rows bind independently replayed raw native artifact bytes, not combined graph nodes or semantic joins."
+    },
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "cross_surface_dependencies": {"const": "unknown"},
+    "freshness_status": {"const": "unknown"},
+    "index_sha256": {"$ref": "#/$defs/sha256"},
+    "inventory_parity": {"const": "not_evaluated"},
+    "matched_preimages": {
+      "type": "array", "minItems": 2, "maxItems": 1026,
+      "items": {"oneOf": [
+        {"$ref": "#/$defs/goMod"},
+        {"$ref": "#/$defs/goSource"},
+        {"$ref": "#/$defs/sqliteSource"}
+      ]},
+      "allOf": [
+        {"contains": {"$ref": "#/$defs/goMod"}, "minContains": 1, "maxContains": 1},
+        {"contains": {"$ref": "#/$defs/sqliteSource"}, "minContains": 1, "maxContains": 1}
+      ],
+      "description": "One selected go.mod, zero to 1024 consumed regular Go files (which may include diagnostic-only files), and one selected Rust source file, sorted by raw repository-relative path. Replay binds all of them to the strict ADR-0070 inventory and verifies ordering, disjoint selections and the complete native selection."
+    },
+    "project_id": {"$ref": "#/$defs/identifier"},
+    "run_id": {"$ref": "#/$defs/identifier"},
+    "source_alignment": {"const": "matched_input_preimages"},
+    "source_envelope_sha256": {"$ref": "#/$defs/sha256"},
+    "source_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "source_snapshot_sha256": {"$ref": "#/$defs/sha256"},
+    "system_knowledge_status": {"const": "unknown"}
+  },
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "index_digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "index_digest_domain": "forgeos.governance.source-aligned-partial-observation-index.v1",
+    "index_digest_preimage": "The whole canonical index with only index_sha256 set to the empty string.",
+    "native_artifact_digest_semantics": "Each attachment artifact_sha256 is raw SHA-256 of the entire exact native view. The Go upstream_sha256 retains the ADR-0053 production digest. The SQLite upstream_sha256 retains the exact same ADR-0070 envelope seal as source_envelope_sha256.",
+    "source_digest_semantics": "Matched preimage content_sha256 covers the exact raw file bytes. Entry, path, source envelope, source manifest and source snapshot SHA-256 retain their original ADR-0070 meanings."
+  },
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"
+    },
+    "repoPath": {
+      "type": "string", "minLength": 1, "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/){0,255}[^/\\\\]+(?![\\s\\S])",
+      "not": {"anyOf": [
+        {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+        {"pattern": "(?:^|/)(?:\\.[gG][iI][tT]|\\.[fF][oO][rR][gG][eE]|\\.[aA][wW][sS]|\\.[aA][zZ][uU][rR][eE]|\\.[gG][nN][uU][pP][gG]|\\.[sS][sS][hH]|[sS][eE][cC][rR][eE][tT][sS])(?:/|(?![\\s\\S]))"},
+        {"pattern": "(?:^|/)\\.[eE][nN][vV]\\.[^/]*(?![\\s\\S])"}
+      ]},
+      "$comment": "Shape enforces ADR-0070 repository-relative path syntax and the scalar and component ceilings. Replay additionally enforces canonical UTF-8, 16384 bytes, the full fixed path policy, and exact regular-entry binding. With the selected suffixes .go, .rs and the selected basename go.mod, a .env. basename prefix is the only other protected basename or suffix rule that can match."
+    },
+    "attachment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_sha256", "profile", "upstream_sha256"],
+      "properties": {
+        "artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "profile": {"enum": ["go-lexical-http-composed-view/v1", "sqlite-migration-declarations/v1"]},
+        "upstream_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "preimage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["bytes", "content_sha256", "entry_sha256", "path", "path_sha256", "profile"],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 0},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/repoPath"},
+        "path_sha256": {"$ref": "#/$defs/sha256"},
+        "profile": {"enum": ["go-lexical-http-composed-view/v1", "sqlite-migration-declarations/v1"]}
+      }
+    },
+    "goMod": {
+      "$ref": "#/$defs/preimage",
+      "properties": {
+        "bytes": {"minimum": 1, "maximum": 1048576},
+        "path": {"pattern": "(?:^|/)go\\.mod(?![\\s\\S])"},
+        "profile": {"const": "go-lexical-http-composed-view/v1"}
+      }
+    },
+    "goSource": {
+      "$ref": "#/$defs/preimage",
+      "properties": {
+        "bytes": {"maximum": 4194304},
+        "path": {"pattern": "\\.go(?![\\s\\S])"},
+        "profile": {"const": "go-lexical-http-composed-view/v1"}
+      }
+    },
+    "sqliteSource": {
+      "$ref": "#/$defs/preimage",
+      "properties": {
+        "bytes": {"minimum": 1, "maximum": 262144},
+        "path": {"pattern": "\\.rs(?![\\s\\S])"},
+        "profile": {"const": "sqlite-migration-declarations/v1"}
+      }
+    }
+  }
+}

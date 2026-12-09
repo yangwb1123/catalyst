@@ -5,8 +5,8 @@ use std::{
 };
 
 use crate::runtime_domain::{
-    AgentTool, Capability, TOOL_EFFECT_UNCERTAIN_CODE, ToolContext, ToolError, ToolFuture,
-    ToolOutput, ToolSpec,
+    AgentTool, Capability, TOOL_EFFECT_UNCERTAIN_CODE, ToolContext, ToolError, ToolExecutionFuture,
+    ToolFuture, ToolOutput, ToolSpec, execution::fabric::ToolInvocationRef,
 };
 use cap_std::{
     ambient_authority,
@@ -100,6 +100,15 @@ impl AgentTool for EditFileTool {
 
     fn execute(&self, arguments: Value, context: ToolContext) -> ToolFuture<'_> {
         execute_edit(arguments, context, self.workspace.clone(), MAX_INPUT_BYTES)
+    }
+
+    fn execute_with_invocation_evidence(
+        &self,
+        arguments: Value,
+        context: ToolContext,
+        invocation: ToolInvocationRef,
+    ) -> ToolExecutionFuture<'_> {
+        crate::edit_file_evidence::attach(self.execute(arguments, context), invocation)
     }
 }
 

@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/planning-control-constraints-preview-v2.schema.json",
+  "title": "ForgeOS planning control constraints preview v2",
+  "description": "Inert lower bounds and lifecycle topology with the exact-policy projection of explicitly declared frontend triggers.",
+  "$comment": "This schema validates the decoded report shape. Resolve references using the local frozen v1 schema registered under its canonical ID. Invoke Go planningconstraints.ReplayV2 for exact capture and artifact binding, trigger selection and canonical order, lower-bound derivation, and report digest. Schema or replay does not determine actual frontend applicability, verify source-tree equivalence, prove currentness, authenticate independent review, perform an Assessment Join, run a gate, authorize, approve or make work execution-ready.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "assessment_join_status",
+    "authorization_decision",
+    "canonicalization",
+    "change_id",
+    "execution_ready",
+    "freshness_status",
+    "frontend_floor",
+    "g3_eligible",
+    "obligations",
+    "prerequisites",
+    "project_id",
+    "report_sha256",
+    "requires_investigation",
+    "run_id",
+    "source_envelope_sha256",
+    "source_manifest_sha256",
+    "source_snapshot_sha256",
+    "topology"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.planning-control-constraints-preview/v2"},
+    "assessment_join_status": {"$ref": "planning-control-constraints-preview-v1.schema.json#/properties/assessment_join_status"},
+    "authorization_decision": {"$ref": "planning-control-constraints-preview-v1.schema.json#/properties/authorization_decision"},
+    "canonicalization": {"$ref": "planning-control-constraints-preview-v1.schema.json#/properties/canonicalization"},
+    "change_id": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/changeIdentifier"},
+    "execution_ready": {"$ref": "planning-control-constraints-preview-v1.schema.json#/properties/execution_ready"},
+    "freshness_status": {"$ref": "planning-control-constraints-preview-v1.schema.json#/properties/freshness_status"},
+    "frontend_floor": {"$ref": "#/$defs/frontendFloor"},
+    "g3_eligible": {"$ref": "planning-control-constraints-preview-v1.schema.json#/properties/g3_eligible"},
+    "obligations": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/obligations"},
+    "prerequisites": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/prerequisites"},
+    "project_id": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/identifier"},
+    "report_sha256": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/sha256"},
+    "requires_investigation": {"$ref": "planning-control-constraints-preview-v1.schema.json#/properties/requires_investigation"},
+    "run_id": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/identifier"},
+    "source_envelope_sha256": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/sha256"},
+    "source_manifest_sha256": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/sha256"},
+    "source_snapshot_sha256": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/sha256"},
+    "topology": {"$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/topology"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"obligations": {"properties": {"minimum_materiality": {"enum": ["", "L0"]}}}}},
+      "then": {"properties": {"frontend_floor": {"properties": {"trigger_floors": {"const": []}}}}}
+    },
+    {
+      "if": {"properties": {"obligations": {"properties": {"minimum_materiality": {"const": "L1"}}}}},
+      "then": {"properties": {"frontend_floor": {"properties": {"trigger_floors": {"items": {"properties": {"materiality": {"const": "L1"}}}}}}}}
+    },
+    {
+      "if": {"properties": {"obligations": {"properties": {"minimum_materiality": {"const": "L2"}}}}},
+      "then": {"properties": {"frontend_floor": {"properties": {"trigger_floors": {"items": {"properties": {"materiality": {"enum": ["L1", "L2"]}}}}}}}}
+    },
+    {
+      "if": {"properties": {"obligations": {"properties": {"minimum_materiality": {"const": "L3"}}}}},
+      "then": {"properties": {"frontend_floor": {"properties": {"trigger_floors": {"items": {"properties": {"materiality": {"enum": ["L1", "L2", "L3"]}}}}}}}}
+    }
+  ],
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "report_digest_domain": "forgeos.governance.planning-control-constraints-preview.v2",
+    "report_digest_preimage": "The whole report with only report_sha256 set to the empty string."
+  },
+  "$defs": {
+    "frontendFloor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy_proof", "status", "trigger_floors"],
+      "properties": {
+        "policy_proof": {},
+        "status": {"enum": ["not_declared", "declared_bound"]},
+        "trigger_floors": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 20,
+          "items": {"$ref": "#/$defs/frontendTriggerFloor"}
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "policy_proof": {"const": null},
+            "status": {"const": "not_declared"},
+            "trigger_floors": {"const": []}
+          }
+        },
+        {
+          "properties": {
+            "policy_proof": {"$ref": "#/$defs/frontendPolicyWitness"},
+            "status": {"const": "declared_bound"},
+            "trigger_floors": {"minItems": 1}
+          }
+        }
+      ]
+    },
+    "frontendPolicyWitness": {
+      "$ref": "planning-control-constraints-preview-v1.schema.json#/$defs/policyWitness",
+      "properties": {
+        "bytes": {"const": 17409},
+        "content_sha256": {"const": "20e9514477576f1af3f98e9500cf3ff099c8d73551a22aa337e1e903e9a494a8"},
+        "path": {"const": ".agent/engineering/frontend-design-gates.yml"}
+      }
+    },
+    "frontendTriggerFloor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["materiality", "trigger", "workflow"],
+      "properties": {
+        "materiality": {"enum": ["L1", "L2", "L3", "L4"]},
+        "trigger": {"type": "string"},
+        "workflow": {"enum": ["W1_standard", "W2_assured", "W3_systemic"]}
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "materiality": {"const": "L1"},
+            "trigger": {"enum": ["component_change", "frontend_behavior"]},
+            "workflow": {"const": "W1_standard"}
+          }
+        },
+        {
+          "properties": {
+            "materiality": {"const": "L2"},
+            "trigger": {
+              "enum": [
+                "accessibility",
+                "business_workflow",
+                "cross_platform_ui",
+                "data_intensive",
+                "form_or_table",
+                "immersive_3d",
+                "localization_or_rtl",
+                "page_or_route",
+                "public_brand_surface",
+                "responsive_adaptive",
+                "visual_regression"
+              ]
+            },
+            "workflow": {"const": "W2_assured"}
+          }
+        },
+        {
+          "properties": {
+            "materiality": {"const": "L3"},
+            "trigger": {"enum": ["high_risk_action", "multi_role_permission", "shared_token_or_component"]},
+            "workflow": {"const": "W3_systemic"}
+          }
+        },
+        {
+          "properties": {
+            "materiality": {"const": "L4"},
+            "trigger": {"enum": ["authentication_or_payment", "destructive_user_data", "regulated_commitment", "safety_critical_surface"]},
+            "workflow": {"const": "W3_systemic"}
+          }
+        }
+      ]
+    }
+  }
+}

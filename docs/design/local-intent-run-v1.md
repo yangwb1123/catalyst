@@ -93,6 +93,44 @@ and remote Runner scheduling remain separate increments.
 Migration retains the existing admission wire and data, follows the Hub's
 backup-before-upgrade mechanism, and rejects unknown or altered schemas.
 
+## Bounded local Intent Run inspection
+
+Preparation replay, cancellation (including receipt replay), and explanation
+share a preflight before full bound Run inspection. In the caller's existing
+transaction, scalar SQLite byte lengths must fit the current source limits:
+256 KiB for the bound Prompt (`MAX_PROMPT_CONTENT_BYTES`), 64 KiB for execution
+JSON, 4 MiB for cursor JSON, 8192 events, 2 MiB per event and 64 MiB for the
+encoded journal. The event-size query examines at most 8193 rows, including one
+sentinel, before aggregation. Sources outside these bounds fail before their
+full payloads are materialized for replay; normal journal, cursor and binding
+validation still follows the preflight.
+
+Intent preparation creates a root Run. Any stored branch lineage is rejected
+before general inspection could read a parent Run outside the selected Run's
+limits. Scalar key checks reject an orphan Run or a preparation key redirected
+to a different Run before following that key into another execution payload.
+Initial preparation also checks the admitted Prompt's byte length before
+creating its Run and seed. These checks do not repair corrupt records.
+
+Preflight and full inspection share the same SQLite snapshot: IMMEDIATE for
+preparation and cancellation, Deferred for explanation. Cancellation retains
+its execution guard, and the existing atomic seed/cancellation writes, exact
+historical replay, consent expiry/revocation and execution-call checks remain
+unchanged. These transaction-local bounds do not extend across the CLI's later
+general Run inspection after preparation commits. That separate read now applies
+the [general reader's borrowed payload checks](run-journal-phase1.md#borrowed-payload-reads),
+without becoming one atomic operation with preparation. Valid-state behavior,
+success output and fixed CLI error categories stay
+the same, but corrupt orphan/key states can now fail earlier as `corrupt_state`
+instead of reaching the previous conflict or decoder failure. No schema migration
+or automatic execution/retry is added.
+
+These are limits on selected payloads and event-size rows, not a whole-process
+memory, SQLite-internal allocation, I/O or elapsed-time budget. They add no byte
+budget for other metadata or identifier fields. Existing queue observation
+keeps its separate seed/profile bounds and the latest-event budget described below.
+See [ADR-0123](../adr/ADR-0123-bounded-local-intent-run-inspection-v1.md).
+
 ## Validation
 
 The v36 extension below adds local queue observation and pre-execution cancellation.
@@ -131,8 +169,21 @@ a worker is active. It exposes no Prompt, owner tuple, execution profile bytes,
 workspace path, model answer, tool arguments, or failure-message content.
 The queue has an owner/Project pagination index, bounded profile and seed reads,
 and a shared 1 MiB budget for latest-event source bytes; it can end a page early
-when that budget is reached. Project selection currently uses the existing Hub
-snapshot lookup; the queue's byte budget does not bound that separate lookup.
+when that budget is reached. If no latest-event bytes have been consumed yet,
+one event may use the existing 2 MiB durable event limit instead. This keeps a
+valid large event observable in show/explain and at the start of a page without
+raising the normal page budget. Unprepared rows consume no latest-event bytes;
+they may precede or follow that event. After a small event has been charged, a
+large event waits for the next page; after a large event, no further bound Run
+payload fits. Returned cursors continue after the last returned intent, so the
+deferred intent is revisited rather than skipped. Latest-event source bytes
+never exceed 2 MiB per page or single observation. Oversized or malformed events
+still fail validation; no event body is included in output. This source budget
+does not cover seed/profile/metadata reads or SQLite and process memory. See
+[ADR-0126](../adr/ADR-0126-progressing-local-intent-event-pages-v1.md).
+Project selection uses an exact indexed lookup of
+the registered canonical path, reading at most one Project rather than a global
+Hub snapshot. The queue's byte budget does not bound that Project's field sizes.
 
 Cancellation is an explicit local operation and requires neither a profile file
 nor current execution consent. It still verifies the stored admission's source
@@ -159,6 +210,80 @@ Validation adds deterministic prepare/cancel races, execution-lock contention,
 transaction fault rollback, expired/revoked consent, receipt/binding/seed
 corruption, owner/Project isolation, keyset and byte-budget paging, v35-to-v36
 migration and backups, and real offline CLI cancellation/resume rejection.
+
+## Read-only intent diagnosis
+
+```sh
+forge-runtime --json -C /absolute/project run explain-intent INTENT_ID \
+  --owner /private/owner.json
+```
+
+This command joins the source/binding observation and complete bound Run journal
+validation in one read-only SQLite snapshot. It needs no profile or credentials,
+does not acquire the execution guard, and works with a removed workspace selected
+by its exact registered absolute path. An expired or revoked original grant does
+not prevent historical inspection. Missing Hubs are not created and old schemas
+are not migrated.
+
+JSON has `v: 1`, `type: "local_intent_explanation"`, `external_effects: false`, and
+an `explanation` with `intent` (the existing summary), `diagnosis`, and
+`journal_inspected`. Human output explains the diagnosis and points to the existing
+`run explain RUN_ID` command for explicit recovery inspection.
+
+| Diagnosis | Observed state |
+|---|---|
+| `unprepared` | No Run binding or local cancellation is recorded. |
+| `cancelled` | A local cancellation receipt exists; a bound Run is still fully checked. |
+| `seed_only` | Exactly the canonical two-event seed and `StartTurn(1)` are recorded. |
+| `recovery_required` | The validated journal has advanced and requires explicit inspection. |
+| `pending_tool_effect` | A started tool call has no durable completion. |
+| `terminal` | The Run has a validated terminal outcome, including ordinary runtime cancellation. |
+
+These labels do not establish current consent, workspace/provider availability,
+an active worker, or permission to execute or resume. No work is automatically
+retried, resumed, cancelled, or reconciled into Conversation history. Output omits
+Prompt/model/tool content, owner tuples, profile bytes and filesystem paths.
+Inspection failures return nonzero with a fixed error category rather than raw
+decoder text; argument syntax errors retain the standard CLI usage messages.
+
+Full inspection uses the shared
+[bounded local Intent Run inspection](#bounded-local-intent-run-inspection)
+preflight, including the bound Prompt and root-only lineage checks. The existing
+metadata observation retains its separate seed/profile bounds and the normal
+1 MiB latest-event budget with the single-event allowance described above.
+`show-intent` remains the lighter command when only
+the latest metadata is needed.
+
+Queue cursor pages now seek directly through the existing timestamp/ID composite
+index, including equal timestamps. The cursor, descending BINARY order, owner and
+Project filters and continuation ordering are unchanged. See
+[ADR-0119](../adr/ADR-0119-read-only-local-intent-diagnosis-v1.md) for the diagnosis
+and pagination boundaries.
+
+## Indexed Project selection
+
+All six local Intent commands resolve the selected Project through the existing
+unique `canonical_path` index. Unrelated Project, Group and Conversation rows
+are not decoded during selection. An unknown path returns the existing
+not-registered error without registering a Project. There is no schema change.
+The shared Run-to-Project binding check also uses this lookup, preserving its
+exact Project ID comparison for Intent execution, resume, restart and branch.
+
+The service accepts only normalized absolute paths and performs no workspace
+filesystem access. The CLI still canonicalizes an existing workspace; prepare
+and execute retain their workspace checks. For a removed workspace, list, show,
+explain and cancel preserve the earlier lexical handling of repeated separators,
+`.` segments and a trailing separator, while rejecting relative paths and `..`.
+The resulting path must exactly match the stored canonical path; the query does
+not resolve old symlinks or repair noncanonical paths written by direct storage
+callers. Case folding and prefix matches are not used.
+
+This limits Project selection to one row, not a fixed byte or time budget.
+Malformed selected Project fields still fail decoding. The lookup is separate
+from the subsequent Intent transaction and grants no execution authority; that
+transaction retains its owner, Project and source checks. Read commands retain
+the existing live read-only opener, while mutations retain their normal writable
+opener. See [ADR-0120](../adr/ADR-0120-indexed-local-intent-project-selection-v1.md).
 
 ## Explicit local execution
 
@@ -219,3 +344,35 @@ execution route, background queue consumer, worker lease, or remote Runner
 dispatch, and does not complete the broader automatic execution roadmap.
 Validation uses deterministic providers and injected consent changes; it does
 not require real cloud model calls.
+
+## Content-free operation failures
+
+All local Intent commands (`intent-profile`, `prepare-intent`, `execute-intent`,
+`list-intents`, `show-intent`, `explain-intent`, and `cancel-intent`) report
+operation failures as a fixed category. This applies to both Human and JSON
+modes. Raw decoder, storage, workspace and input error messages are not printed:
+even an invalid JSON field or journal variant can contain private text.
+
+The existing stderr prefixes are retained: `local intent operation failed`,
+`local intent explanation failed`, and `intent execution failed`. They are
+followed by one category:
+
+| Category | Meaning |
+|---|---|
+| `not_found` | The selected intent or Run was not found in the requested scope. |
+| `conflict` | The operation's input or current state violates its contract. |
+| `corrupt_state` | Intent storage validation or decoding rejected stored state. |
+| `store_unavailable` | The Intent storage operation could not complete. |
+| `input_or_store_unavailable` | An input, setup or other error occurred outside the classified Intent storage errors. |
+
+Execution also retains the existing fixed runtime codes, such as
+`provider_error` and `tool_effect_uncertain`. Categories are intentionally broad;
+they do not expose raw causes or establish that retrying is safe. Inspect the
+selected intent and explicitly choose any recovery action before retrying work.
+
+Operation errors still exit with status 1 and do not add a JSON error envelope.
+Successful outputs and non-completed execution outcomes keep their existing
+contracts. CLI argument syntax errors remain standard usage errors. Output
+failure does not undo an already committed operation, and this presentation
+change adds no retry, repair or execution behavior. See
+[ADR-0121](../adr/ADR-0121-content-free-local-intent-failures-v1.md).

@@ -7,7 +7,7 @@ use crate::runtime_domain::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::RuntimeError;
+use crate::{RuntimeError, workspace_identity::validate_structured_agent_binding};
 
 #[derive(Clone, Default)]
 pub struct ToolCatalog {
@@ -126,11 +126,17 @@ pub fn validate_agent_tool_catalog(
     execution: &RunExecution,
     catalog: &ToolCatalog,
 ) -> Result<(), RuntimeError> {
-    let RunProvider::OpenAiAgent {
+    validate_structured_agent_binding(execution)?;
+    let (RunProvider::OpenAiAgent {
         dev,
         toolset_version,
         ..
-    } = &execution.provider
+    }
+    | RunProvider::OpenAiAgentJsonSchema {
+        dev,
+        toolset_version,
+        ..
+    }) = &execution.provider
     else {
         return Ok(());
     };

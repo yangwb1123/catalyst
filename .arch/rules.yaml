@@ -170,6 +170,27 @@
 #              into one focused scaffold transaction module. The scanner measures
 #              harness/scaffold at 59 non-test files, so max_files 59 → 60 keeps
 #              the established one-file headroom.
+# 2026-11-18: ADR-0131 portable Change Intake distribution adds its copy
+#              fragment, verifier and Registry-v39 inverse projector. The scanner
+#              measures harness/scaffold at 63 non-test files, so max_files
+#              60 → 64 restores one-file headroom.
+# 2026-11-19: ADR-0133 unsigned AuthorizedTransactionSpec source distribution
+#              adds its copy fragment, verifier and Registry-v40 inverse projector.
+#              The scanner measures harness/scaffold at 66 non-test files, so
+#              max_files 64 → 67 preserves one-file headroom.
+# 2026-11-19: ADR-0135 proposal-bound GrantRequest source distribution adds its
+#              copy fragment, verifier and Registry-v41 inverse projector. The
+#              scanner measures harness/scaffold at 69 non-test files, so
+#              max_files 67 → 70 preserves one-file headroom.
+# 2026-11-19: ADR-0137 GrantRequestSet source distribution adds its copy
+#              fragment, verifier and Registry-v42 inverse projector. The
+#              scanner measures harness/scaffold at 72 non-test files, so
+#              max_files 70 → 73 preserves one-file headroom. Its completed
+#              scaffold wiring raises fan-in to actual 41, so max_importers
+#              39 → 43 preserves the established two-file headroom.
+# 2026-11-24: ADR-0139 planning owner graph snapshot adds a copy fragment,
+#              verifier and Registry-v43 inverse projector; harness/scaffold
+#              measures 75 non-test files, so max_files 73 → 76 keeps one-file headroom.
 
 # ── Repository root budget ────────────────────────────────────────────────
 root:
@@ -178,7 +199,7 @@ root:
 
 # ── Per-package / per-directory budget ────────────────────────────────────
 package:
-  max_files: 60       # actual 59 non-test harness/scaffold files + headroom 1
+  max_files: 76       # actual 75 non-test harness/scaffold files + headroom 1
   max_exports: 30     # actual 28 (orchestrator and mode) + headroom — recalibrated 2026-07-27
 
 # ── Per-file budget ───────────────────────────────────────────────────────
@@ -187,7 +208,7 @@ file:
 
 # ── Fan-in budget (how many PRODUCTION files import one target) ───────────
 fanin:
-  max_importers: 39   # actual 37 (Go internal/asset); tests excluded — intentional innermost workflow carrier with two files of headroom.
+  max_importers: 43   # actual 41 (harness/scaffold); tests excluded — intentional innermost workflow carrier with two files of headroom.
 
 # ── Cognitive-load budget (top-level source modules to hold in your head) ──
 cognitive:

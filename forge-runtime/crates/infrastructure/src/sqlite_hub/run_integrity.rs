@@ -2,7 +2,7 @@ use crate::runtime_domain::{
     MAX_RUN_EVENT_JSON_BYTES, MAX_RUN_EVENTS, MAX_RUN_JOURNAL_BYTES, RunEntity, RunRecord,
     RunStoreError, RuntimeEvent, RuntimeEventKind,
 };
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Row, types::ValueRef};
 
 pub(super) fn validate_bound_prompt(
     connection: &Connection,
@@ -16,23 +16,38 @@ pub(super) fn validate_bound_prompt(
     else {
         return Ok(());
     };
-    let expected = connection
+    let matches_prompt = connection
         .query_row(
             "SELECT content FROM prompts WHERE id = ?1 AND conversation_id = ?2",
             [&run.prompt_id, &run.conversation_id],
-            |row| row.get::<_, String>(0),
+            |row| bound_prompt_matches(row, prompt),
         )
         .optional()
         .map_err(|error| unavailable(&error))?
         .ok_or_else(|| RunStoreError::Corrupt {
             message: "Run references a missing or mismatched Prompt".into(),
         })?;
-    if prompt == &expected {
+    if matches_prompt {
         return Ok(());
     }
     Err(RunStoreError::Corrupt {
         message: "run_started prompt does not match the bound Prompt".into(),
     })
+}
+
+fn bound_prompt_matches(row: &Row<'_>, prompt: &str) -> rusqlite::Result<bool> {
+    // General Run storage has no Intent-specific Prompt size limit. Compare
+    // SQLite's borrowed text to the already bounded RunStarted payload.
+    match row.get_ref(0)? {
+        ValueRef::Text(bytes) => std::str::from_utf8(bytes)
+            .map(|stored| stored == prompt)
+            .map_err(|error| rusqlite::Error::Utf8Error(0, error)),
+        value => Err(rusqlite::Error::InvalidColumnType(
+            0,
+            row.as_ref().column_name(0)?.into(),
+            value.data_type(),
+        )),
+    }
 }
 
 pub(super) fn validate_candidate_capacity(

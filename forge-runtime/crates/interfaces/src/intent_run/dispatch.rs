@@ -1,12 +1,14 @@
 use std::{error::Error, io::Write, path::Path, process::ExitCode};
 
+use forge_runtime_infrastructure::RunExecutionGuard;
+
 use crate::{
     args::Args,
     runtime_domain::{RunExecutionCheck, RunOutcome, RunRecoveryState},
 };
 use serde_json::{Value, json};
 
-use super::{IntentRunService, RunService, load_setup, write_output};
+use super::{IntentRunService, RunService, select_setup, write_output};
 
 pub(crate) async fn execute_run(
     args: &Args,
@@ -24,12 +26,7 @@ pub(crate) async fn execute_run(
 }
 
 fn failure(error: &(dyn Error + 'static)) -> ExitCode {
-    let detail = error
-        .downcast_ref::<crate::runtime_application::RuntimeError>()
-        .map_or_else(
-            || crate::group_context_output::terminal_text(&error.to_string()),
-            |runtime| runtime.code().to_owned(),
-        );
+    let detail = super::failure::error_code(error);
     eprintln!("intent execution failed: {detail}");
     ExitCode::FAILURE
 }
@@ -40,8 +37,9 @@ async fn run(
     owner: &Path,
     profile: &Path,
 ) -> Result<(Value, ExitCode), Box<dyn Error>> {
-    let setup = load_setup(args, intent_id, owner, profile)?;
-    let guard = setup.store.try_acquire_run_execution_guard()?;
+    let selected = select_setup(args, owner, profile)?;
+    let guard = RunExecutionGuard::try_acquire_existing_hub(&selected.database)?;
+    let setup = selected.open(intent_id)?;
     let service = IntentRunService::new(setup.store.clone());
     let prepared = service.prepare(&setup.request)?;
     let run_id = &prepared.result.run.run_id;

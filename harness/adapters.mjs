@@ -456,11 +456,13 @@ export function judgeCoverage(lang, bin, installed, r, threshold = DEFAULT_COVER
   if (coverageUnrunnable(r.out) && !mixedGoPackages && !validMachinePercent) {
     return { lang, status: 'N-A', detail: `${lang}: ${bin} installed but could not run here (no module/tests/config) — not a coverage verdict` };
   }
+  if (!r.ok) {
+    const rawTail = String(r.out ?? '').slice(-1200).replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim();
+    const tail = Buffer.from(rawTail).subarray(-600).toString('utf8').replace(/^\uFFFD+/u, '');
+    return { lang, status: 'FAIL', detail: `${lang}: ${bin} coverage command failed (exit ${r.code})${tail ? `: ${tail}` : ''}` };
+  }
   if (machineReport && !validMachinePercent) {
     return { lang, status: 'FAIL', detail: `${lang}: ${bin} machine coverage report invalid or missing (${r.coverageError ?? 'no valid percentage'})` };
-  }
-  if (!r.ok) {
-    return { lang, status: 'FAIL', detail: `${lang}: ${bin} coverage command failed (exit ${r.code})` };
   }
   if (pct === null) {
     return { lang, status: 'N-A', detail: `${lang}: ${bin} produced no parseable coverage % (exit ${r.code}) — not a verdict` };

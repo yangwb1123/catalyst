@@ -6,7 +6,7 @@ use std::{
 };
 
 use forge_runtime_application::{HubService, IntentRunService};
-use forge_runtime_domain::{LocalIntentPageRequest, LocalIntentSelection};
+use forge_runtime_domain::{ConversationOwner, LocalIntentPageRequest, LocalIntentSelection};
 use forge_runtime_infrastructure::SqliteHubStore;
 use serde_json::{Value, json};
 
@@ -19,6 +19,7 @@ pub(super) fn execute(args: &Args, command: &IntentQueueCommand) -> Result<Value
     let owner_path = match command {
         IntentQueueCommand::List { owner, .. }
         | IntentQueueCommand::Show { owner, .. }
+        | IntentQueueCommand::Explain { owner, .. }
         | IntentQueueCommand::Cancel { owner, .. } => owner,
     };
     let owner = super::read_owner(owner_path)?;
@@ -35,26 +36,47 @@ pub(super) fn execute(args: &Args, command: &IntentQueueCommand) -> Result<Value
             })?;
             Ok(json!({"v":1, "type":"local_intent_page", "page":page, "external_effects":false}))
         }
-        IntentQueueCommand::Show { intent_id, .. } => {
-            let intent = service.observe(&LocalIntentSelection {
-                owner,
-                project_id,
-                intent_id: intent_id.clone(),
-            })?;
+        _ => execute_one(&service, command, owner, project_id),
+    }
+}
+
+fn execute_one(
+    service: &IntentRunService,
+    command: &IntentQueueCommand,
+    owner: ConversationOwner,
+    project_id: String,
+) -> Result<Value, Box<dyn Error>> {
+    let intent_id = match command {
+        IntentQueueCommand::Show { intent_id, .. }
+        | IntentQueueCommand::Explain { intent_id, .. }
+        | IntentQueueCommand::Cancel { intent_id, .. } => intent_id.clone(),
+        IntentQueueCommand::List { .. } => return Err("expected one local intent".into()),
+    };
+    let selection = LocalIntentSelection {
+        owner,
+        project_id,
+        intent_id,
+    };
+    match command {
+        IntentQueueCommand::Show { .. } => {
+            let intent = service.observe(&selection)?;
             Ok(
                 json!({"v":1, "type":"local_intent_observation", "intent":intent, "external_effects":false}),
             )
         }
-        IntentQueueCommand::Cancel { intent_id, .. } => {
-            let cancellation = service.cancel(&LocalIntentSelection {
-                owner,
-                project_id,
-                intent_id: intent_id.clone(),
-            })?;
+        IntentQueueCommand::Explain { .. } => {
+            let explanation = service.explain(&selection)?;
+            Ok(
+                json!({"v":1, "type":"local_intent_explanation", "explanation":explanation, "external_effects":false}),
+            )
+        }
+        IntentQueueCommand::Cancel { .. } => {
+            let cancellation = service.cancel(&selection)?;
             Ok(
                 json!({"v":1, "type":"local_intent_cancellation", "cancellation":cancellation, "external_effects":false}),
             )
         }
+        IntentQueueCommand::List { .. } => Err("expected one local intent".into()),
     }
 }
 
@@ -73,16 +95,15 @@ fn project_store(
         SqliteHubStore::open_existing_current_live_read_only(database)?
     });
     let project = HubService::new(store.clone())
-        .global_snapshot()?
-        .projects
-        .into_iter()
-        .find(|project| project.path == path)
+        .project_by_path(&path)?
         .ok_or("selected Project is not registered in this Hub")?;
     Ok((store, project.id))
 }
 
 // Cancellation and observation need only a registered Project identity, so an
-// absent workspace may be selected by its exact, already canonical absolute path.
+// absent workspace may be selected by its registered absolute path. Rebuild
+// accepted components to preserve Path equality's separator/dot normalization
+// before the store performs an exact canonical-path lookup; never resolve `..`.
 fn selected_path(args: &Args) -> Result<PathBuf, Box<dyn Error>> {
     let selected = args
         .project
@@ -97,7 +118,7 @@ fn selected_path(args: &Args) -> Result<PathBuf, Box<dyn Error>> {
             )
         })
     {
-        return Ok(selected.to_path_buf());
+        return Ok(selected.components().collect());
     }
     Ok(canonical_project(selected)?)
 }
@@ -123,6 +144,9 @@ pub(super) fn write_human(writer: &mut impl Write, output: &Value) -> Result<(),
             }
         }
         Some("local_intent_observation") => write_summary(writer, &output["intent"])?,
+        Some("local_intent_explanation") => {
+            super::explanation::write_human(writer, &output["explanation"])?;
+        }
         Some("local_intent_cancellation") => {
             let receipt = &output["cancellation"];
             writeln!(

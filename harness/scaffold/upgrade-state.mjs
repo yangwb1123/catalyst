@@ -14,6 +14,10 @@ import {
   SCAFFOLD_STATE_FILE,
 } from './forge-init.mjs';
 import {
+  PLANNING_OWNER_GRAPH_PACKAGE, PLANNING_OWNER_GRAPH_STANDALONE,
+} from './planning-capability-owner-graph-snapshot-copy-fragment.mjs';
+import { TRANSACTION_PREFLIGHT_COPIED_FILES } from './transaction-preflight-source/copy-fragment.mjs';
+import {
   assertNoSymlinkComponents,
   assertSafeRegularFile,
   readFileNoFollow,
@@ -35,6 +39,11 @@ const HISTORICAL_ROOTS = [
   join('skills', 'adr-governance'),
   join('skills', 'knowledge-graph-curation'),
   join('skills', 'change-impact-cost-risk'),
+  join('skills', 'change-intake-orchestration'),
+  join('harness', 'authorized_transaction_spec_contract'),
+  join('harness', 'proposal_bound_grant_request_contract'),
+  join('harness', 'grant_request_set_contract'),
+  PLANNING_OWNER_GRAPH_PACKAGE,
 ].map((dir) => dir.replace(/\\/g, '/'));
 
 const HISTORICAL_STANDALONE = new Set([
@@ -99,6 +108,13 @@ const HISTORICAL_STANDALONE = new Set([
   'docs/adr/ADR-0091-kernel-decision-reference-governance-and-source-distribution.md',
   'docs/adr/ADR-0092-decision-capsule-structural-replay-core-v1.md',
   'docs/adr/ADR-0093-decision-capsule-structural-replay-governance-and-source-distribution.md',
+  'docs/adr/ADR-0131-portable-change-intake-work-intent-validation-skill.md',
+  'docs/adr/ADR-0132-unsigned-authorized-transaction-spec-structural-projection-v1.md',
+  'docs/adr/ADR-0133-unsigned-authorized-transaction-spec-governance-and-source-distribution.md',
+  'docs/adr/ADR-0134-proposal-bound-grant-request-structural-binding-v1.md',
+  'docs/adr/ADR-0135-proposal-bound-grant-request-governance-registry-v42.md',
+  'docs/adr/ADR-0136-grant-request-set-proposal-bound-structural-aggregation-v1.md',
+  'docs/adr/ADR-0137-grant-request-set-governance-registry-v43.md',
   'docs/contracts/governance-evidence-claim-v1.schema.json',
   'docs/contracts/governance-record-journal-v1.schema.json',
   'docs/contracts/governance-semantic-view-v1.schema.json',
@@ -154,6 +170,12 @@ const HISTORICAL_STANDALONE = new Set([
   'docs/contracts/fixtures/planning-capability-ownership-projection-v1.json',
   'docs/contracts/fixtures/project-source-snapshot-v1.json',
   'docs/contracts/fixtures/work-intent-v1.json',
+  'docs/contracts/authorized-transaction-spec-unsigned-projection-v1.schema.json',
+  'docs/contracts/fixtures/authorized-transaction-spec-unsigned-projection-v1.json',
+  'docs/contracts/proposal-bound-grant-request-v1.schema.json',
+  'docs/contracts/fixtures/proposal-bound-grant-request-v1.json',
+  'docs/contracts/grant-request-set-v1.schema.json',
+  'docs/contracts/fixtures/grant-request-set-v1.json',
   'docs/contracts/fixtures/authenticated-architecture-decision-approval-v1.json',
   'docs/contracts/fixtures/ADR-9002-authenticated-approval-target.md',
   'docs/contracts/fixtures/authenticated-architecture-decision-lifecycle-v1.json',
@@ -168,6 +190,20 @@ const HISTORICAL_STANDALONE = new Set([
   'docs/contracts/fixtures/kernel-operational-reference-closure-v1.json',
   'docs/contracts/fixtures/kernel-decision-reference-closure-v1.json',
   'docs/contracts/fixtures/decision-capsule-structural-replay-v1.json',
+  'harness/authorized_transaction_spec_contract_check.py',
+  'harness/test_authorized_transaction_spec_contract.py',
+  'harness/governance_engineering/authorized_transaction_spec_unsigned_projection_candidate.py',
+  'harness/governance_engineering/test_authorized_transaction_spec_unsigned_projection_candidate.py',
+  'harness/proposal_bound_grant_request_contract_check.py',
+  'harness/test_proposal_bound_grant_request_contract.py',
+  'harness/governance_engineering/proposal_bound_grant_request_candidate.py',
+  'harness/governance_engineering/test_proposal_bound_grant_request_candidate.py',
+  'harness/grant_request_set_contract_check.py',
+  'harness/test_grant_request_set_contract.py',
+  'harness/governance_engineering/grant_request_set_candidate.py',
+  'harness/governance_engineering/test_grant_request_set_candidate.py',
+  ...PLANNING_OWNER_GRAPH_STANDALONE.map((name) => name.replace(/\\/g, '/')),
+  ...TRANSACTION_PREFLIGHT_COPIED_FILES.map((name) => name.replace(/\\/g, '/')),
 ]);
 
 // Accept POSIX or Windows separators so a scaffold can move between hosts, but

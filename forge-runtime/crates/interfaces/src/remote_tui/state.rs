@@ -1,9 +1,8 @@
-use serde_json::Value;
-
 use super::super::{OwnedConversationEntry, RemoteError};
 use crate::args::{PromptPageCursor, RemoteConversationScope};
 use crate::client_instance_session_scope;
 use crate::runtime_domain::run_observed::RunObserved;
+use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct ClientInstanceObservationStatus {
@@ -30,6 +29,11 @@ pub(super) struct TuiState {
     pub(super) pending_prompt: Option<PendingPrompt>,
     pub(super) pending_run_intent: Option<PendingRunIntent>,
     pub(super) pending_create: Option<PendingCreate>,
+    /// Last strict execution-consent preview for the selected Conversation.
+    /// This process-local confirmation anchor grants no authority by itself.
+    pub(super) execution_consent_preview: Option<ExecutionConsentPreview>,
+    /// One consent mutation whose outcome may need an explicit same-key retry.
+    pub(super) pending_execution_consent: Option<PendingExecutionConsent>,
     /// Run selected by the last `timeline` command. This is process-local UI
     /// state; the durable owner-bound sequence remains in the Run timeline
     /// checkpoint used by explicit `--resume`.
@@ -109,6 +113,7 @@ impl TuiState {
         self.pending_prompt.is_some()
             || self.pending_run_intent.is_some()
             || self.pending_create.is_some()
+            || self.pending_execution_consent.is_some()
     }
 
     pub(super) fn selected_conversation(&self) -> Option<&OwnedConversationEntry> {
@@ -206,6 +211,7 @@ impl TuiState {
         });
         self.selected_id = None;
         self.selected_entry = None;
+        self.execution_consent_preview = None;
         self.clear_prompt_history();
         self.clear_run_timeline();
     }
@@ -347,6 +353,7 @@ impl TuiState {
         if selected_visible {
             return;
         }
+        let previous_selected_id = self.selected_id.clone();
         self.selected_id = self
             .conversations
             .iter()
@@ -361,6 +368,9 @@ impl TuiState {
             .and_then(Value::as_str)
             .map(str::to_owned);
         self.selected_entry = None;
+        if self.selected_id != previous_selected_id {
+            self.execution_consent_preview = None;
+        }
         self.clear_prompt_history();
         self.clear_run_timeline();
     }
@@ -400,6 +410,8 @@ impl TuiState {
         self.pending_prompt = None;
         self.pending_run_intent = None;
         self.pending_create = None;
+        self.execution_consent_preview = None;
+        self.pending_execution_consent = None;
         self.clear_run_timeline();
         self.clear_device_inventory();
         self.clear_device_inventory_v2();
@@ -469,6 +481,8 @@ fn cursor_precedes(left: &PromptPageCursor, right: &PromptPageCursor) -> bool {
         || (left.created_at_ms == right.created_at_ms && left.prompt_id < right.prompt_id)
 }
 
+#[path = "state/consent.rs"]
+mod consent;
 #[path = "state/render.rs"]
 mod render;
 #[path = "state/sessions.rs"]
@@ -476,6 +490,10 @@ mod sessions;
 #[path = "state/utils.rs"]
 mod utils;
 
+pub(super) use consent::{
+    ExecutionConsentPreview, PendingExecutionConsent, PendingExecutionConsentGrant,
+    PendingExecutionConsentRevoke,
+};
 pub(super) use render::{render, write_help};
 pub(super) use sessions::{refresh_sessions, scope_filter_label, scope_filter_matches};
 pub(super) use utils::{io_error, json_text, new_idempotency_key, write_pending_recovery};

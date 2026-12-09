@@ -87,6 +87,15 @@ pub(super) fn observe(
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Deferred)
         .map_err(unavailable)?;
+    let observation = observe_snapshot(&transaction, selection)?;
+    transaction.commit().map_err(unavailable)?;
+    Ok(observation)
+}
+
+pub(super) fn observe_snapshot(
+    transaction: &Transaction<'_>,
+    selection: &LocalIntentSelection,
+) -> Result<LocalIntentSummary, RunStoreError> {
     let admission = transaction
         .query_row(
             &format!("{SCOPED_INTENTS} AND i.intent_id = ?5"),
@@ -105,10 +114,7 @@ pub(super) fn observe(
             entity: RunEntity::Run,
             id: selection.intent_id.clone(),
         })?;
-    let observation =
-        project(&transaction, selection, admission, &mut 0)?.ok_or_else(budget_error)?;
-    transaction.commit().map_err(unavailable)?;
-    Ok(observation)
+    project(transaction, selection, admission, &mut 0)?.ok_or_else(budget_error)
 }
 
 fn project(
@@ -137,11 +143,24 @@ fn candidates(
     transaction: &Transaction<'_>,
     request: &LocalIntentPageRequest,
 ) -> Result<Vec<PendingRunIntent>, RunStoreError> {
+    candidates_with_observer(transaction, request, |_| {})
+}
+
+fn candidates_with_observer(
+    transaction: &Transaction<'_>,
+    request: &LocalIntentPageRequest,
+    after_query: impl FnOnce(&rusqlite::Statement<'_>),
+) -> Result<Vec<PendingRunIntent>, RunStoreError> {
+    // These columns and the pagination index use the schema's default BINARY
+    // collation. Keep the tuple bare so SQLite can seek on both key columns.
+    let cursor_predicate = if request.before.is_some() {
+        "AND (i.submitted_at_ms, i.intent_id) < (?5, ?6)"
+    } else {
+        ""
+    };
     let mut statement = transaction
         .prepare(&format!(
-            "{SCOPED_INTENTS}
-             AND (?5 IS NULL OR i.submitted_at_ms < ?5
-               OR (i.submitted_at_ms = ?5 AND i.intent_id COLLATE BINARY < ?6 COLLATE BINARY))
+            "{SCOPED_INTENTS} {cursor_predicate}
              ORDER BY i.submitted_at_ms DESC, i.intent_id COLLATE BINARY DESC LIMIT ?7"
         ))
         .map_err(unavailable)?;
@@ -156,7 +175,7 @@ fn candidates(
         .as_ref()
         .map(|cursor| cursor.intent_id.as_str());
     let limit = i64::try_from(request.limit + 1).map_err(unavailable)?;
-    statement
+    let result = statement
         .query_map(
             params![
                 request.owner.issuer,
@@ -171,7 +190,9 @@ fn candidates(
         )
         .map_err(unavailable)?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(unavailable)
+        .map_err(unavailable);
+    after_query(&statement);
+    result
 }
 
 fn decode_admission(row: &rusqlite::Row<'_>) -> rusqlite::Result<PendingRunIntent> {

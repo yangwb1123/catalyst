@@ -2694,7 +2694,7 @@ no-consumer/no-effect 与 fail-closed 关系。ADR body/self pins 为
 `FR-03 后续 lifecycle → FR-04 execution journal/outbox → FR-06 local protocol → FC-07 RuntimePort client`，F2/F3/F4/F6、
 R0 Developer Preview、Objective→Outcome 与完整 App 继续开放。
 
-### Sprint 149 — First-party Dev Agent v1（ADR-0108 Proposed；implementation candidate，正式验收待定）
+### Sprint 149 — First-party Dev Agent v1（ADR-0108 Proposed；✅ delivered）
 
 本切片为已有 Rust `AgentRuntime` 增加直接产品入口
 `forge-runtime -C PATH agent [--dev] PROMPT|-`，而不是引入第二套 loop、scheduler 或 persistence。
@@ -2760,13 +2760,12 @@ causal history integrity query、Project binding、keyed replay 与 session/glob
 按完整 Conversation/Hub 增长 SQL 或内存工作量。v1 不提供 retention、prune、总磁盘 quota 或固定 SQL/memory-work
 budget，长期 local state 仍由 operator 管理，production availability 需另立合同。
 
-当前仅记录 implementation candidate 事实。ADR-0108 继续是 Proposed/null，正文与 body/self seal 未因本节改变；
-不得把 focused tests、候选代码或本节文字冒充 independent final review、完整 gate 或正式 repository acceptance。
-最终晋级前仍须在同一冻结树完成 Rust fmt/strict Clippy/workspace all-target tests、repository architecture/governance/diff
-checks、fresh-context architecture/security/final review，并紧随其后运行正式 `node harness/acceptance.mjs`。
+最终冻结实现树已完成 Rust fmt/strict Clippy/workspace all-target tests、repository architecture/governance/diff
+checks、fresh-context architecture/security/evidence review 与正式 `node harness/acceptance.mjs`；验收结果为
+9 PASS、0 FAIL、2 个诚实 N/A，N/A 不计作 satisfied。ADR-0108 继续是 Proposed/null，正文与 body/self seal
+未因实现交付改变；这些证据只证明实现切片，不冒充 authenticated ADR approval。
 
-**completion_boundary:** 在上述终审与正式 acceptance 成功前，ROADMAP 项保持未勾选、Functional audit 保持
-`PROPOSED-STAGED`。即使最终验收通过，也只关闭 trusted same-user local single-task developer preview；OS/network
+**completion_boundary:** 本项只关闭 trusted same-user local single-task developer preview；OS/network
 sandbox、production approval、remote deploy、multi-Agent、automatic Sprint/Attempt/Graph、provider-side idempotency 与
 任意 shell 安全保证仍不在本切片内。
 
@@ -8995,6 +8994,75 @@ checks), Infrastructure 712/35, and CLI 1,130/17 (binary unit tests, all 15 devi
 integration targets, and version integration). Whole-workspace Cargo formatting,
 strict production CLI Clippy, `git diff --check`, and all 13 governance checks
 pass. Full `forge accept` and all-target/test Clippy success are not claimed.
+
+### 2026-11-18 — ADR-0039 Local ABI narrow delivery boundary
+
+The local process slice and the `list_files`/`search_text`/`read_file`
+WorkspaceRead slice now write strict Evidence v2 with exact journal, attempt,
+complete target descriptor, environment, effect/mobility, artifact, and
+rendered-output SHA-256/byte-count/truncation binding.
+Legacy v1/no-evidence reads remain supported; old binaries intentionally reject
+v2. Evidence stores no raw path, arguments, output, workspace content,
+environment value, or secret; error/cancel paths remain evidenceless, and no
+network, device, Runner, or remote authority is added. Workspace edit and the
+rest of the Local ABI remain open. Delivery remains conditional on the frozen
+tree's independent review and formal acceptance; this note does not predeclare
+that verdict.
+
+### 2026-11-18 — Runtime CLI execution-consent grant/revoke
+
+`remote execution-consent grant` now consumes only explicit prior-preview
+Project/profile/digest anchors, a positive JSON-safe absolute expiry, an exact
+confirmation flag, and a 1..128-byte idempotency key. It performs no implicit
+preview GET. Optional instance filtering must converge before the one POST.
+`revoke` accepts only an exact grant ID and key. Invalid commands fail before
+saved credential resolution or refresh; mutation transport sends once, binds
+fresh/replay HTTP status to a strict receipt, and directs uncertain recovery to
+an operator retry with the original key. Replay is historical and is never
+rendered as proof that consent remains active.
+
+The real Snaplink JWT CLI-to-Go-to-Rust-Hub journey covers profile drift 409,
+fresh/replayed grant, fresh/replayed revocation, unchanged empty Run pages, and
+ordinary-constructor GET/POST/DELETE 404. Consent mutation requests do not touch
+device, lease, dispatch, Runner, provider, or Audit paths. Web/App/Mobile
+mutations and ADR-0114/P4 live execution remain open. Independent review and
+same-tree formal acceptance are separate evidence and are not predeclared by
+this note.
+
+### 2026-11-18 — Runtime TUI execution-consent confirmation/retry
+
+`remote tui` now retains a strict preview for the selected Conversation and
+requires that exact in-process Project/profile/digest binding, an explicit
+confirmation flag, and a future JSON-safe expiry before grant. Grant never
+performs an implicit preview. Grant and revoke store pending state before one
+write; only an explicit `retry` resends the same path, key, and body. Profile
+drift `409` clears the preview and pending write, deterministic 4xx clears the
+pending write, and transport/5xx/invalid-success uncertainty retains recovery.
+An explicit client-instance filter is refreshed as a converged owner-bound
+session/resource pair before grant; a hidden Conversation sends zero POSTs.
+
+Recovery contracts remain separate: frozen `forge.pending-write-recovery/v1`
+keeps only `append_prompt` and `create_conversation`; pending Run-intent uses
+`forge.pending-run-intent-recovery/v1` with fixed
+`submit_pending_run_intent`; consent uses the TUI-only
+`forge.remote-execution-consent-recovery/v1`. Recovery output contains replay
+anchors and the idempotency key but no token, Prompt, or request body. EOF,
+oversized input, and `quit --discard-pending` print recovery; ordinary `quit`
+refuses while a write is pending.
+
+A real PTY E2E hides committed grant and revoke responses behind 503, proves no
+automatic retry, then verifies explicit same-key/same-body historical replay,
+an exact seven-request boundary, ordinary-constructor 404, and no Run, device,
+lease, dispatch, or Runner expansion. Web/App/Mobile mutation UX and
+ADR-0114/P4 remain open. Independent review and same-tree formal acceptance are
+separate evidence and are not predeclared by this note.
+
+### 2026-11-18 — Strict Flutter execution-consent mutation API adapter
+
+§761's strict, single-shot Flutter grant/revoke API adapter and real JWT +
+Runtime replay evidence are recorded in `SPRINT_NOTES_AUTOLOOP.md`. The
+default Gate mutation UX remains open until §762–§763; no ADR-0114/P4 or
+Run/device/lease/Runner authority is claimed here.
 
 ## 2026-10-21/22 — 自用阻断修复与并行自动循环
 

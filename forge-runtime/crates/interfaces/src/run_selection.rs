@@ -10,11 +10,9 @@ pub(crate) fn validate_project_binding(
     workspace: &Path,
     inspection: &RunInspection,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let snapshot = HubService::new(store.clone()).global_snapshot()?;
-    if snapshot
-        .projects
-        .iter()
-        .any(|project| project.id == inspection.run.project_id && project.path == workspace)
+    if HubService::new(store.clone())
+        .project_by_path(workspace)?
+        .is_some_and(|project| project.id == inspection.run.project_id)
     {
         return Ok(());
     }

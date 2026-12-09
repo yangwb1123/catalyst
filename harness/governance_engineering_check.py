@@ -127,7 +127,7 @@ from governance_engineering.adr_governance_portable import (
 from governance_engineering.knowledge_graph_curation_portable import (
     integration_issues as _kg_portable_issues,
 )
-from governance_engineering.change_impact_cost_risk_portable import integration_issues as _impact_portable_issues
+from governance_engineering import change_impact_cost_risk_portable as _impact_portable, change_intake_orchestration_portable as _intake_portable, authorized_transaction_spec_unsigned_projection_candidate as _ats_candidate, proposal_bound_grant_request_candidate as _proposal_candidate, grant_request_set_candidate as _request_set_candidate, planning_capability_owner_graph_snapshot_candidate as _owner_graph_candidate
 from governance_engineering.capability_grant import integration_issues as _capability_grant_issues
 from governance_engineering.approval_record import integration_issues as _approval_record_issues
 from governance_engineering.transition_receipt import integration_issues as _transition_receipt_issues
@@ -149,6 +149,8 @@ from governance_engineering.work_intent_candidate import integration_issues as _
 from governance_engineering.authenticated_adr_approval_candidate import integration_issues as _authenticated_adr_approval_candidate_issues
 from governance_engineering.authenticated_adr_lifecycle_candidate import integration_issues as _authenticated_adr_lifecycle_candidate_issues
 from governance_engineering.authenticated_adr_lifecycle_authority_evidence import integration_issues as _authenticated_adr_lifecycle_authority_evidence_issues
+from governance_engineering import transaction_preflight_governance as _transaction_preflight
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.legacy_governance_read_import_candidate import integration_issues as _legacy_governance_read_import_issues
 from governance_engineering.kernel_operational_reference_candidate import integration_issues as _kernel_operational_reference_issues
 from governance_engineering.kernel_decision_reference_candidate import integration_issues as _kernel_decision_reference_issues
@@ -163,7 +165,7 @@ from governance_engineering.registry_contract import (
 )
 CANDIDATE_INTEGRATION_CHECKS = (
     _work_intent_candidate_issues, _authenticated_adr_approval_candidate_issues, _authenticated_adr_lifecycle_candidate_issues, _authenticated_adr_lifecycle_authority_evidence_issues,
-    _legacy_governance_read_import_issues, _kernel_operational_reference_issues, _kernel_decision_reference_issues, _decision_capsule_structural_replay_issues,
+    _legacy_governance_read_import_issues, _kernel_operational_reference_issues, _kernel_decision_reference_issues, _decision_capsule_structural_replay_issues, _request_set_candidate.integration_issues, _owner_graph_candidate.integration_issues,
 )
 SKILL_RELATIVE = ".agent/skills/evidence-claim-management.md"
 SKILL_MARKERS = [
@@ -420,21 +422,11 @@ def _governance_extension_issues(data, path, repo_root, agent_root):
     issues.extend(_go_dependency_registry_issues(data, path))
     issues.extend(_go_dependency_schema_issues(repo_root))
     issues.extend(_graph_snapshot_issues(data, path, repo_root, agent_root))
-    issues.extend(_architecture_decision_record_v2_issues(
-        data, path, repo_root, agent_root,
-    ))
-    issues.extend(_capability_registry_issues(
-        data, path, repo_root, agent_root,
-    ))
-    issues.extend(_planning_capability_ownership_issues(
-        data, path, repo_root, agent_root,
-    ))
-    issues.extend(_project_source_snapshot_issues(
-        data, path, repo_root, agent_root,
-    ))
-    issues.extend(_evidence_claim_portable_issues(
-        data, path, repo_root, agent_root,
-    ))
+    issues.extend(_architecture_decision_record_v2_issues(data, path, repo_root, agent_root))
+    issues.extend(_capability_registry_issues(data, path, repo_root, agent_root))
+    issues.extend(_planning_capability_ownership_issues(data, path, repo_root, agent_root))
+    issues.extend(_project_source_snapshot_issues(data, path, repo_root, agent_root))
+    issues.extend(_evidence_claim_portable_issues(data, path, repo_root, agent_root))
     issues.extend(_policy_authority_portable_issues(
         data, path, repo_root, agent_root,
     ))
@@ -442,11 +434,19 @@ def _governance_extension_issues(data, path, repo_root, agent_root):
         data, path, repo_root, agent_root,
     ))
     issues.extend(_kg_portable_issues(data, path, repo_root, agent_root))
-    issues.extend(_impact_portable_issues(
-        data, path, repo_root, agent_root))
+    issues.extend(_impact_portable.integration_issues(
+        data, path, repo_root, agent_root) + _intake_portable.integration_issues(data, path, repo_root, agent_root))
     for candidate_check in CANDIDATE_INTEGRATION_CHECKS:
         issues.extend(candidate_check(data, path, repo_root, agent_root))
+    admitted, admission_issues = _transaction_preflight.checked_admission(data, path, repo_root)
+    issues.extend(admission_issues)
+    for candidate in (_ats_candidate, _proposal_candidate):
+        allowed = None if admission_issues else admitted.get(candidate.RUNTIME_REFERENCE_TOKENS)
+        issues.extend(candidate.integration_issues(data, path, repo_root, agent_root,
+                                                   _admitted_sources=allowed))
     return issues
+
+
 def check_governance_evidence_claim_contract(agent_root):
     path = agent_root / POLICY_RELATIVE
     data, error = load_yaml(path)
@@ -461,7 +461,7 @@ def check_governance_evidence_claim_contract(agent_root):
         issues.append(f"{path}: governance contract policy fields drifted")
     for field, value in POLICY_HEADER.items():
         if data.get(field) != value:
-            issues.append(f"{path}: {field} must remain the canonical v39 value")
+            issues.append(f"{path}: {field} must remain the canonical v{ACTIVE_REGISTRY_VERSION} value")
     repo_root = agent_root.parent
     issues.extend(_journal_registry_issues(data, path))
     issues.extend(_journal_schema_issues(repo_root))

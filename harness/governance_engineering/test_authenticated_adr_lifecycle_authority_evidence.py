@@ -17,6 +17,7 @@ HARNESS_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS_ROOT))
 
 from agent_engineering.contract import EXTENSION_REFS
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.authenticated_adr_lifecycle_authority_evidence import (
     AUTHORITY_DECISION_SHA256,
     AUTHORITY_EVIDENCE,
@@ -50,7 +51,7 @@ class AuthenticatedADRLifecycleAuthorityEvidenceGovernanceTest(unittest.TestCase
         self.policy = yaml.safe_load(self.policy_path.read_text(encoding="utf-8"))
 
     def test_registry_v36_records_catalyst_only_authority_without_scope(self):
-        self.assertEqual(self.policy["version"], 39)
+        self.assertEqual(self.policy["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(
             self.policy["authenticated_adr_lifecycle_v1_go_authority_evidence"],
             AUTHORITY_EVIDENCE,

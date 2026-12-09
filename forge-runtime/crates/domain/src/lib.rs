@@ -1,6 +1,8 @@
 pub mod aero_id_profile_projection;
+mod agent_response_schema;
 pub mod approval_record_contract;
 pub mod artifact_evidence_contract;
+pub mod authorized_transaction_spec_contract;
 pub mod capability_grant_contract;
 pub mod cognitive_atom_contract;
 pub mod command_observation_evidence_contract;
@@ -11,6 +13,7 @@ pub mod evolve_repo_locator_evidence_contract;
 pub mod execution;
 pub mod governance_contract;
 mod governance_record_journal;
+pub mod grant_request_set_contract;
 mod group_agent_graph;
 mod group_agent_graph_run;
 mod group_agent_node_execution;
@@ -36,7 +39,14 @@ pub use pending_write_recovery::{
     PENDING_WRITE_RECOVERY_EVALUATION_MODE, PENDING_WRITE_RECOVERY_SCHEMA_VERSION,
     PendingWriteMetadata, project_pending_write,
 };
+pub mod pending_run_intent_recovery;
+pub use pending_run_intent_recovery::{
+    PENDING_RUN_INTENT_RECOVERY_EVALUATION_MODE, PENDING_RUN_INTENT_RECOVERY_OPERATION,
+    PENDING_RUN_INTENT_RECOVERY_SCHEMA_VERSION, PendingRunIntentRecoveryMetadata,
+    project_pending_run_intent_recovery,
+};
 pub mod platform_core_contract;
+pub mod proposal_bound_grant_request_contract;
 mod run;
 pub mod run_execution_evidence;
 mod run_journal;
@@ -49,6 +59,12 @@ mod tool;
 pub mod transition_receipt_contract;
 pub mod work_intent_contract;
 
+pub use agent_response_schema::{
+    AGENT_RESPONSE_SCHEMA_PROFILE_VERSION, AgentResponseSchema, AgentResponseSchemaConfig,
+    AgentResponseSchemaError, MAX_AGENT_RESPONSE_ANSWER_BYTES, MAX_AGENT_RESPONSE_ARRAY_ITEMS,
+    MAX_AGENT_RESPONSE_OBJECT_FIELDS, MAX_AGENT_RESPONSE_SCHEMA_BYTES,
+    MAX_AGENT_RESPONSE_SCHEMA_DEPTH, MAX_AGENT_RESPONSE_SCHEMA_NODES,
+};
 // Preserve existing Runtime API type identity; the device crate owns these
 // definitions, and device-only consumers depend directly on that crate.
 pub use event::{
@@ -329,10 +345,10 @@ pub use hub::{
 pub use hub_store::{HubEntity, HubStore, HubStoreError};
 pub use intent_run::{
     IntentRunStore, LOCAL_INTENT_RUN_PROFILE_VERSION, LocalIntentCancellation,
-    LocalIntentCancellationDisposition, LocalIntentPage, LocalIntentPageRequest,
-    LocalIntentPreparation, LocalIntentRunProfile, LocalIntentSelection, LocalIntentSummary,
-    MAX_LOCAL_INTENT_PAGE_LIMIT, MAX_LOCAL_INTENT_RUN_PROFILE_BYTES, PrepareIntentRun,
-    PreparedIntentRun, RunExecutionCheck,
+    LocalIntentCancellationDisposition, LocalIntentDiagnosis, LocalIntentExplanation,
+    LocalIntentPage, LocalIntentPageRequest, LocalIntentPreparation, LocalIntentRunProfile,
+    LocalIntentSelection, LocalIntentSummary, MAX_LOCAL_INTENT_PAGE_LIMIT,
+    MAX_LOCAL_INTENT_RUN_PROFILE_BYTES, PrepareIntentRun, PreparedIntentRun, RunExecutionCheck,
 };
 pub use model::{
     ModelEvent, ModelEventStream, ModelFinishReason, ModelProvider, ModelRequest,

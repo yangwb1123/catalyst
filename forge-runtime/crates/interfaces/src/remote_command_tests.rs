@@ -178,6 +178,7 @@ fn capture_request(stream: &mut TcpStream) -> CapturedRequest {
 
 fn assert_expected_body_fields(body: &[u8], expected: &Value) {
     if expected.is_null() {
+        assert!(body.is_empty(), "request body must be empty");
         return;
     }
     let actual: Value = serde_json::from_slice(body).unwrap();

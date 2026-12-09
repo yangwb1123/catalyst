@@ -1,0 +1,249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-bound-api-event-declarations-v1.schema.json",
+  "title": "ForgeOS source-bound API and event declarations v1",
+  "description": "Partial lexical declarations for one explicitly selected contract profile and one exact ADR-0070 source preimage. No installed route, event delivery, consumer, schema evaluation, freshness, system completeness, or authority is established.",
+  "$comment": "This schema validates decoded wire shape only. Mandatory Go Replay takes the exact expected wire, strict original ADR-0070 production, raw contract preimage, relative path and explicit profile. It binds the original regular entry, reconstructs lexical declarations, and compares canonical bytes. Schema does not verify file membership or SHA-256, equality of event discriminators or reference names to components, span ordering and containment, lexical byte/token/depth/text bounds, object uniqueness, declaration ordering, or cross-field aggregates. Successful replay is not OpenAPI or instance-schema evaluation, authorization, observation of installed routes, or evidence of transport, consumer, compatibility, impact, or current state.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_event_coverage", "api_version", "atomic", "canonicalization", "consumer_status",
+    "contract_profile", "declarations_sha256", "event_contract", "freshness_status", "http_contract",
+    "project_id", "run_id", "schema_evaluation_status", "source", "system_knowledge_status",
+    "transport_status"
+  ],
+  "properties": {
+    "api_event_coverage": {"const": "partial"},
+    "api_version": {"const": "forgeos.governance.source-bound-api-event-declarations/v1"},
+    "atomic": {"const": false},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "consumer_status": {"const": "not_observed"},
+    "contract_profile": {"enum": [
+      "closed-fixed-event-envelope-json-schema-2020-12",
+      "openapi-3.1.0-json-local-payload-declarations"
+    ]},
+    "declarations_sha256": {"$ref": "#/$defs/sha256"},
+    "event_contract": {},
+    "freshness_status": {"const": "unknown"},
+    "http_contract": {},
+    "project_id": {"$ref": "#/$defs/identifier"},
+    "run_id": {"$ref": "#/$defs/identifier"},
+    "schema_evaluation_status": {"const": "not_performed"},
+    "source": {"$ref": "#/$defs/sourceEvidence"},
+    "system_knowledge_status": {"const": "unknown"},
+    "transport_status": {"const": "not_observed"}
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "contract_profile": {"const": "closed-fixed-event-envelope-json-schema-2020-12"},
+        "event_contract": {"$ref": "#/$defs/eventContract"},
+        "http_contract": {"type": "null"}
+      }
+    },
+    {
+      "properties": {
+        "contract_profile": {"const": "openapi-3.1.0-json-local-payload-declarations"},
+        "event_contract": {"type": "null"},
+        "http_contract": {"$ref": "#/$defs/httpContract"}
+      }
+    }
+  ],
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "declarations_digest_domain": "forgeos.governance.source-bound-api-event-declarations.v1",
+    "declarations_digest_preimage": "The entire compact canonical projection with only declarations_sha256 set to the empty string.",
+    "source_digest_semantics": "Content SHA-256 covers the exact raw contract source bytes. All other source digests are copied from the bound ADR-0070 production and keep its domains."
+  },
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"
+    },
+    "contractPath": {
+      "type": "string", "minLength": 5, "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/){0,255}[^/\\\\]*\\.json(?![\\s\\S])",
+      "not": {"anyOf": [
+        {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+        {"pattern": "(?:^|/)(?:\\.[gG][iI][tT]|\\.[fF][oO][rR][gG][eE]|\\.[aA][wW][sS]|\\.[aA][zZ][uU][rR][eE]|\\.[gG][nN][uU][pP][gG]|\\.[sS][sS][hH]|[sS][eE][cC][rR][eE][tT][sS])(?:/|(?![\\s\\S]))"},
+        {"pattern": "(?:^|/)\\.[eE][nN][vV]\\.[^/]*(?![\\s\\S])"},
+        {"pattern": "(?:^|/)(?:[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS]|[sS][eE][rR][vV][iI][cC][eE]-[aA][cC][cC][oO][uU][nN][tT])\\.[jJ][sS][oO][nN](?![\\s\\S])"}
+      ]},
+      "$comment": "Go enforces canonical UTF-8, the 16384-byte limit, the full ADR-0070 path policy and exact regular-entry binding."
+    },
+    "sourceEvidence": {
+      "description": "References one explicit included regular ADR-0070 entry and its exact raw JSON source bytes.",
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "bytes", "content_sha256", "entry_sha256", "envelope_sha256", "manifest_sha256",
+        "path", "path_sha256", "snapshot_sha256"
+      ],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 524288},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "envelope_sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/contractPath"},
+        "path_sha256": {"$ref": "#/$defs/sha256"},
+        "snapshot_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "byteRange": {
+      "description": "Zero-based half-open byte range in the exact raw JSON preimage, not a decoded string index.",
+      "type": "object", "additionalProperties": false,
+      "required": ["end_byte", "start_byte"],
+      "properties": {
+        "end_byte": {"type": "integer", "minimum": 1, "maximum": 524288},
+        "start_byte": {"type": "integer", "minimum": 0, "maximum": 524287}
+      },
+      "$comment": "Replay checks start < end, source.bytes containment and exact token/value membership inside the correct source document."
+    },
+    "eventName": {
+      "type": "string", "minLength": 3, "maxLength": 160,
+      "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[a-z][a-z0-9_]{0,63}){1,7}(?![\\s\\S])"
+    },
+    "eventSchemaURI": {
+      "description": "Literal bounded schema identifier; neither a network instruction nor a resolved schema location.",
+      "type": "string", "maxLength": 512,
+      "pattern": "^https://(?=[a-z0-9.-]{1,253}/)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?/(?:(?!\\.{1,2}(?:/|(?![\\s\\S])))[a-z0-9._-]+/)*(?!\\.{1,2}(?![\\s\\S]))[a-z0-9._-]+(?![\\s\\S])"
+    },
+    "eventContract": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "event_type", "event_type_range", "fields", "range", "schema_id", "schema_id_range",
+        "schema_uri", "schema_uri_range", "schema_version", "schema_version_range"
+      ],
+      "properties": {
+        "event_type": {"$ref": "#/$defs/eventName"},
+        "event_type_range": {"$ref": "#/$defs/byteRange"},
+        "fields": {
+          "type": "array", "minItems": 3, "maxItems": 128, "items": {"$ref": "#/$defs/eventField"},
+          "allOf": [
+            {
+              "contains": {"properties": {"name": {"const": "event_type"}, "required": {"const": true}}},
+              "minContains": 1, "maxContains": 1
+            },
+            {
+              "contains": {"properties": {"name": {"const": "schema_id"}, "required": {"const": true}}},
+              "minContains": 1, "maxContains": 1
+            },
+            {
+              "contains": {"properties": {"name": {"const": "schema_version"}, "required": {"const": true}}},
+              "minContains": 1, "maxContains": 1
+            }
+          ]
+        },
+        "range": {"$ref": "#/$defs/byteRange"},
+        "schema_id": {"$ref": "#/$defs/eventName"},
+        "schema_id_range": {"$ref": "#/$defs/byteRange"},
+        "schema_uri": {"$ref": "#/$defs/eventSchemaURI"},
+        "schema_uri_range": {"$ref": "#/$defs/byteRange"},
+        "schema_version": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "schema_version_range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "eventField": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "property_range", "required", "required_range"],
+      "properties": {
+        "name": {"type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9_]*(?![\\s\\S])"},
+        "property_range": {"$ref": "#/$defs/byteRange"},
+        "required": {"type": "boolean"},
+        "required_range": {}
+      },
+      "if": {"properties": {"required": {"const": true}}},
+      "then": {"properties": {"required_range": {"$ref": "#/$defs/byteRange"}}},
+      "else": {
+        "properties": {
+          "name": {"not": {"enum": ["event_type", "schema_id", "schema_version"]}},
+          "required_range": {"type": "null"}
+        }
+      }
+    },
+    "httpText": {
+      "type": "string", "minLength": 1, "pattern": "\\S",
+      "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ufeff\\ufff9-\\ufffb\\ufffd]"},
+      "$comment": "Go checks UTF-8 byte rather than character counts, its full Unicode control/format and separator rejection, and canonical source reproduction."
+    },
+    "httpIdentifier": {
+      "type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9._-]+(?![\\s\\S])"
+    },
+    "httpPath": {
+      "type": "string", "minLength": 1, "maxLength": 512,
+      "pattern": "^/(?!(?:[A-Za-z0-9._~\\-]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[A-Za-z0-9._~\\-]+(?:/[A-Za-z0-9._~\\-]+)*/?)?(?![\\s\\S])"
+    },
+    "httpContract": {
+      "type": "object", "additionalProperties": false,
+      "required": ["openapi_version", "operations", "schemas", "title", "version"],
+      "properties": {
+        "openapi_version": {"const": "3.1.0"},
+        "operations": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"$ref": "#/$defs/httpOperation"}},
+        "schemas": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/httpSchema"}},
+        "title": {"$ref": "#/$defs/httpText", "maxLength": 256},
+        "version": {"$ref": "#/$defs/httpText", "maxLength": 128}
+      },
+      "$comment": "The exact source supports at most 128 distinct concrete paths; replay checks that aggregate limit, unique operation IDs, the native ordering and all token bindings."
+    },
+    "httpOperation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["method", "operation_id", "path", "range", "request_body", "responses"],
+      "properties": {
+        "method": {"enum": ["GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH", "TRACE"]},
+        "operation_id": {"$ref": "#/$defs/httpIdentifier"},
+        "path": {"$ref": "#/$defs/httpPath"},
+        "range": {"$ref": "#/$defs/byteRange"},
+        "request_body": {},
+        "responses": {"type": "array", "minItems": 1, "maxItems": 50, "items": {"$ref": "#/$defs/httpResponse"}}
+      },
+      "if": {"properties": {"method": {"enum": ["POST", "PUT", "PATCH"]}}},
+      "then": {"properties": {"request_body": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/httpRequestBody"}]}}},
+      "else": {"properties": {"request_body": {"type": "null"}}}
+    },
+    "httpSchema": {
+      "description": "An opaque declared local component payload schema, not its evaluated schema.",
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "range"],
+      "properties": {
+        "name": {"$ref": "#/$defs/httpIdentifier"},
+        "range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "httpSchemaUse": {
+      "description": "A directly declared application/json reference to a local payload component. Replay verifies the literal reference and its exact selected component; no external reference or evaluation is represented.",
+      "type": "object", "additionalProperties": false,
+      "required": ["component", "component_range", "media_type", "reference", "reference_range"],
+      "properties": {
+        "component": {"$ref": "#/$defs/httpIdentifier"},
+        "component_range": {"$ref": "#/$defs/byteRange"},
+        "media_type": {"const": "application/json"},
+        "reference": {"type": "string", "pattern": "^#/components/schemas/[A-Za-z0-9._-]{1,128}(?![\\s\\S])"},
+        "reference_range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "httpRequestBody": {
+      "type": "object", "additionalProperties": false,
+      "required": ["range", "required", "required_declared", "schema"],
+      "properties": {
+        "range": {"$ref": "#/$defs/byteRange"},
+        "required": {"type": "boolean"},
+        "required_declared": {"type": "boolean"},
+        "schema": {"$ref": "#/$defs/httpSchemaUse"}
+      },
+      "if": {"properties": {"required_declared": {"const": false}}},
+      "then": {"properties": {"required": {"const": false}}}
+    },
+    "httpResponse": {
+      "type": "object", "additionalProperties": false,
+      "required": ["range", "schema", "status"],
+      "properties": {
+        "range": {"$ref": "#/$defs/byteRange"},
+        "schema": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/httpSchemaUse"}]},
+        "status": {"type": "string", "minLength": 3, "maxLength": 3, "pattern": "^[1-5][0-9]{2}$"}
+      }
+    }
+  }
+}

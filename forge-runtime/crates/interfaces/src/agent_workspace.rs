@@ -40,6 +40,7 @@ pub(crate) fn validate_execution(
     ensure_dev_supported(matches!(
         &execution.provider,
         RunProvider::OpenAiAgent { dev: true, .. }
+            | RunProvider::OpenAiAgentJsonSchema { dev: true, .. }
     ))?;
     validate_resume_workspace_identity(
         execution,
@@ -63,6 +64,11 @@ pub(crate) fn runtime_tools(
 ) -> Result<(ToolCatalog, Vec<Capability>), Box<dyn Error>> {
     let mut tools = ToolCatalog::default();
     if let RunProvider::OpenAiAgent {
+        dev,
+        toolset_version,
+        ..
+    }
+    | RunProvider::OpenAiAgentJsonSchema {
         dev,
         toolset_version,
         ..
@@ -107,13 +113,24 @@ fn missing() -> RuntimeError {
 }
 
 fn validate_toolset_version(execution: &RunExecution) -> Result<(), RuntimeError> {
-    let RunProvider::OpenAiAgent {
-        toolset_version, ..
-    } = &execution.provider
-    else {
-        return Ok(());
+    let (toolset_version, supported) = match &execution.provider {
+        RunProvider::OpenAiAgent {
+            toolset_version, ..
+        } => (
+            toolset_version,
+            [LEGACY_AGENT_TOOLSET_VERSION, CURRENT_AGENT_TOOLSET_VERSION].contains(toolset_version),
+        ),
+        RunProvider::OpenAiAgentJsonSchema {
+            toolset_version,
+            response_format,
+            ..
+        } => (
+            toolset_version,
+            *toolset_version == CURRENT_AGENT_TOOLSET_VERSION && response_format.validate().is_ok(),
+        ),
+        _ => return Ok(()),
     };
-    if [LEGACY_AGENT_TOOLSET_VERSION, CURRENT_AGENT_TOOLSET_VERSION].contains(toolset_version) {
+    if supported {
         return Ok(());
     }
     Err(RuntimeError::Protocol(format!(

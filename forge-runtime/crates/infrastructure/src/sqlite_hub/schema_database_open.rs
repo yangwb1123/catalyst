@@ -11,11 +11,32 @@ use super::{
     migrate_or_validate, read_only_schema_required, schema_version, unsupported_schema,
 };
 
+#[path = "schema_open_flight.rs"]
+mod flight;
+
 const OPEN_RETRY_TIMEOUT: Duration = Duration::from_secs(15);
 const OPEN_RETRY_DELAY: Duration = Duration::from_millis(10);
 const OPEN_RETRY_MAX_DELAY: Duration = Duration::from_millis(100);
 
 pub(in crate::sqlite_hub) fn open_database(path: &Path) -> Result<Connection, HubStoreError> {
+    location::prepare(path)?;
+    match flight::admit(location::open_key(path)?) {
+        flight::Admission::Leader(leader) => {
+            let result = open_with_retry(path);
+            leader.finish(result.as_ref().map(|_| ()).map_err(Clone::clone));
+            result
+        }
+        flight::Admission::Follower(follower) => {
+            // A sibling's own initialization is not an external writer lock.
+            // Do not spend this opener's SQLite retry budget waiting for it.
+            follower.wait()?;
+            // Success is a wakeup, not authority to skip path or schema checks.
+            open_with_retry(path)
+        }
+    }
+}
+
+fn open_with_retry(path: &Path) -> Result<Connection, HubStoreError> {
     let deadline = Instant::now() + OPEN_RETRY_TIMEOUT;
     let mut retry_delay = OPEN_RETRY_DELAY;
     loop {

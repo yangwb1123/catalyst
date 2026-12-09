@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-bound-openapi-declared-compatibility-v1.schema.json",
+  "title": "ForgeOS source-bound declared OpenAPI compatibility v1",
+  "description": "A directed, selected-document comparison of explicitly captured OpenAPI wire declarations. The roles do not attest chronology or ancestry. No deployed behavior, receiver compatibility, migration, reversibility, system impact, schema evaluation, authorization, or gate result is established.",
+  "$comment": "This validates only decoded report shape. Mandatory Go ReplayHTTPCompatibility independently binds both exact source observations to their role-specific ADR-0070 production, checks common project/path/profile, rebuilds native proof/artifact digests and all delta reasons and canonical ordering, then compares complete canonical output. Schema alone does not establish exact SHA-256 identity, range order/containment, source membership, path/key equality across witnesses, complete operation/component absence, or proof continuity. The same-schema source path vocabulary does not make a protected/absent selection an observed source. No schema or instance evaluation is performed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "atomic", "authority", "baseline", "candidate", "canonicalization",
+    "comparison_direction", "comparison_scope", "compatibility", "component_changes",
+    "freshness_status", "g3_eligible", "migration_status", "operations", "project_id",
+    "report_sha256", "requires_investigation", "reversibility_status", "selected_path",
+    "source_ancestry_status", "system_impact_status", "unknown_reason_codes"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.source-bound-openapi-declared-compatibility/v1"},
+    "atomic": {"const": false},
+    "authority": {"const": "none"},
+    "baseline": {"$ref": "#/$defs/side"},
+    "candidate": {"$ref": "#/$defs/side"},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "comparison_direction": {"const": "baseline_client_to_candidate_contract"},
+    "comparison_scope": {"const": "selected_openapi_wire_declarations_only"},
+    "compatibility": {"enum": ["additive", "breaking", "compatible", "unknown"]},
+    "component_changes": {
+      "type": "array", "maxItems": 512, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/componentDelta"},
+      "allOf": [
+        {"contains": {"properties": {"baseline": {"type": "object"}}}, "minContains": 0, "maxContains": 256},
+        {"contains": {"properties": {"candidate": {"type": "object"}}}, "minContains": 0, "maxContains": 256}
+      ]
+    },
+    "freshness_status": {"const": "unknown"},
+    "g3_eligible": {"const": false},
+    "migration_status": {"const": "not_evaluated"},
+    "operations": {
+      "type": "array", "maxItems": 1024, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/operationDelta"}
+    },
+    "project_id": {"$ref": "#/$defs/identifier"},
+    "report_sha256": {"$ref": "#/$defs/sha256"},
+    "requires_investigation": {"const": true},
+    "reversibility_status": {"const": "unknown"},
+    "selected_path": {"$ref": "#/$defs/selectedPath"},
+    "source_ancestry_status": {"const": "unknown"},
+    "system_impact_status": {"const": "unknown"},
+    "unknown_reason_codes": {
+      "type": "array", "minItems": 2, "maxItems": 5, "uniqueItems": true,
+      "items": {
+        "enum": [
+          "api_identity_metadata_changed", "baseline_contract_not_observed", "baseline_contract_unsupported_document",
+          "candidate_contract_not_observed", "candidate_contract_unsupported_document", "deployed_interface_not_observed",
+          "opaque_component_map_changed", "retained_operation_compatibility_unresolved", "system_impact_not_established"
+        ]
+      },
+      "allOf": [
+        {"contains": {"const": "deployed_interface_not_observed"}},
+        {"contains": {"const": "system_impact_not_established"}}
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {"$ref": "#/$defs/bothObserved"},
+      "then": {"properties": {"operations": {"allOf": [
+        {"contains": {"properties": {"baseline": {"type": "object"}}}, "minContains": 1, "maxContains": 512},
+        {"contains": {"properties": {"candidate": {"type": "object"}}}, "minContains": 1, "maxContains": 512}
+      ]}}},
+      "else": {"properties": {
+        "operations": {"maxItems": 0}, "component_changes": {"maxItems": 0},
+        "unknown_reason_codes": {"not": {"contains": {"const": "api_identity_metadata_changed"}}}
+      }}
+    },
+    {
+      "if": {"properties": {"baseline": {"properties": {"status": {"const": "not_observed"}}}}},
+      "then": {"properties": {"unknown_reason_codes": {"contains": {"const": "baseline_contract_not_observed"}}}},
+      "else": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "baseline_contract_not_observed"}}}}}
+    },
+    {
+      "if": {"properties": {"baseline": {"properties": {"status": {"const": "unsupported_document"}}}}},
+      "then": {"properties": {"unknown_reason_codes": {"contains": {"const": "baseline_contract_unsupported_document"}}}},
+      "else": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "baseline_contract_unsupported_document"}}}}}
+    },
+    {
+      "if": {"properties": {"candidate": {"properties": {"status": {"const": "not_observed"}}}}},
+      "then": {"properties": {"unknown_reason_codes": {"contains": {"const": "candidate_contract_not_observed"}}}},
+      "else": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "candidate_contract_not_observed"}}}}}
+    },
+    {
+      "if": {"properties": {"candidate": {"properties": {"status": {"const": "unsupported_document"}}}}},
+      "then": {"properties": {"unknown_reason_codes": {"contains": {"const": "candidate_contract_unsupported_document"}}}},
+      "else": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "candidate_contract_unsupported_document"}}}}}
+    },
+    {
+      "if": {"properties": {"component_changes": {"minItems": 1}}},
+      "then": {"properties": {"unknown_reason_codes": {"contains": {"const": "opaque_component_map_changed"}}}},
+      "else": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "opaque_component_map_changed"}}}}}
+    },
+    {
+      "if": {"$ref": "#/$defs/hasUnknownOperation"},
+      "then": {"properties": {"unknown_reason_codes": {"contains": {"const": "retained_operation_compatibility_unresolved"}}}},
+      "else": {"properties": {"unknown_reason_codes": {"not": {"contains": {"const": "retained_operation_compatibility_unresolved"}}}}}
+    },
+    {
+      "if": {"properties": {"operations": {"contains": {"properties": {"status": {"const": "breaking"}}}}}},
+      "then": {"properties": {"compatibility": {"const": "breaking"}}},
+      "else": {
+        "if": {"anyOf": [
+          {"not": {"$ref": "#/$defs/bothObserved"}},
+          {"$ref": "#/$defs/hasUnknownOperation"},
+          {"properties": {"component_changes": {"minItems": 1}}},
+          {"properties": {"unknown_reason_codes": {"contains": {"const": "api_identity_metadata_changed"}}}}
+        ]},
+        "then": {"properties": {"compatibility": {"const": "unknown"}}},
+        "else": {
+          "if": {"properties": {"operations": {"contains": {"properties": {"status": {"const": "added"}}}}}},
+          "then": {"properties": {"compatibility": {"const": "additive"}}},
+          "else": {"properties": {"compatibility": {"const": "compatible"}}}
+        }
+      }
+    }
+  ],
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "report_digest_domain": "forgeos.governance.source-bound-openapi-declared-compatibility.v1",
+    "report_digest_preimage": "The entire compact canonical report with only report_sha256 set to the empty string.",
+    "component_body_digest_semantics": "Raw SHA-256 of exactly range[start_byte:end_byte] in that side's selected source, not a syntax-normalized schema or whole source digest."
+  },
+  "$defs": {
+    "sha256": {"$ref": "source-bound-api-event-declarations-v1.schema.json#/$defs/sha256"},
+    "identifier": {"$ref": "source-bound-api-event-declarations-v1.schema.json#/$defs/identifier"},
+    "httpIdentifier": {"$ref": "source-bound-api-event-declarations-v1.schema.json#/$defs/httpIdentifier"},
+    "httpPath": {"$ref": "source-bound-api-event-declarations-v1.schema.json#/$defs/httpPath"},
+    "byteRange": {"$ref": "source-bound-api-event-declarations-v1.schema.json#/$defs/byteRange"},
+    "selectedPath": {
+      "type": "string", "minLength": 5, "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/){0,255}[^/\\\\]*\\.json(?![\\s\\S])",
+      "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+      "$comment": "The Go binding additionally checks UTF-8 byte bounds and exact ADR-0070 capture membership when observing a source."
+    },
+    "bothObserved": {
+      "properties": {
+        "baseline": {"properties": {"status": {"const": "observed"}}},
+        "candidate": {"properties": {"status": {"const": "observed"}}}
+      }
+    },
+    "hasUnknownOperation": {
+      "properties": {"operations": {"contains": {"properties": {"status": {"const": "unknown"}}}}}
+    },
+    "side": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "artifact_sha256", "declarations_sha256", "paths_range", "project_id", "run_id",
+        "source", "source_envelope_sha256", "source_manifest_sha256", "source_snapshot_sha256", "status"
+      ],
+      "properties": {
+        "artifact_sha256": {"type": "string"},
+        "declarations_sha256": {"type": "string"},
+        "paths_range": {},
+        "project_id": {"$ref": "#/$defs/identifier"},
+        "run_id": {"$ref": "#/$defs/identifier"},
+        "source": {},
+        "source_envelope_sha256": {"$ref": "#/$defs/sha256"},
+        "source_manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "source_snapshot_sha256": {"$ref": "#/$defs/sha256"},
+        "status": {"enum": ["not_observed", "observed", "unsupported_document"]}
+      },
+      "oneOf": [
+        {"properties": {
+          "status": {"const": "not_observed"}, "source": {"type": "null"},
+          "artifact_sha256": {"const": ""}, "declarations_sha256": {"const": ""}, "paths_range": {"type": "null"}
+        }},
+        {"properties": {
+          "status": {"const": "unsupported_document"}, "source": {"$ref": "#/$defs/sourceEvidence"},
+          "artifact_sha256": {"const": ""}, "declarations_sha256": {"const": ""}, "paths_range": {"type": "null"}
+        }},
+        {"properties": {
+          "status": {"const": "observed"}, "source": {
+            "$ref": "#/$defs/sourceEvidence",
+            "properties": {"bytes": {"minimum": 1}, "path": {"$ref": "source-bound-api-event-declarations-v1.schema.json#/$defs/contractPath"}}
+          },
+          "artifact_sha256": {"$ref": "#/$defs/sha256"}, "declarations_sha256": {"$ref": "#/$defs/sha256"},
+          "paths_range": {"$ref": "#/$defs/byteRange"}
+        }}
+      ]
+    },
+    "sourceEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["bytes", "content_sha256", "entry_sha256", "envelope_sha256", "manifest_sha256", "path", "path_sha256", "snapshot_sha256"],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 0, "maximum": 524288},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "envelope_sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/selectedPath"},
+        "path_sha256": {"$ref": "#/$defs/sha256"},
+        "snapshot_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "componentDelta": {
+      "type": "object", "additionalProperties": false,
+      "required": ["baseline", "candidate", "name", "status"],
+      "properties": {
+        "baseline": {}, "candidate": {}, "name": {"$ref": "#/$defs/httpIdentifier"},
+        "status": {"enum": ["added", "changed_bytes", "removed"]}
+      },
+      "oneOf": [
+        {"properties": {"status": {"const": "added"}, "baseline": {"type": "null"}, "candidate": {"$ref": "#/$defs/componentWitness"}}},
+        {"properties": {"status": {"const": "removed"}, "baseline": {"$ref": "#/$defs/componentWitness"}, "candidate": {"type": "null"}}},
+        {"properties": {
+          "status": {"const": "changed_bytes"}, "baseline": {"$ref": "#/$defs/componentWitness"},
+          "candidate": {"$ref": "#/$defs/componentWitness"}
+        }}
+      ]
+    },
+    "componentWitness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["body_sha256", "range"],
+      "properties": {"body_sha256": {"$ref": "#/$defs/sha256"}, "range": {"$ref": "#/$defs/byteRange"}}
+    },
+    "operationDelta": {
+      "type": "object", "additionalProperties": false,
+      "required": ["baseline", "candidate", "method", "path", "reasons", "status"],
+      "properties": {
+        "baseline": {}, "candidate": {},
+        "method": {"enum": ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"]},
+        "path": {"$ref": "#/$defs/httpPath"},
+        "reasons": {"type": "array", "maxItems": 6, "uniqueItems": true},
+        "status": {"enum": ["added", "breaking", "unchanged", "unknown"]}
+      },
+      "oneOf": [
+        {"properties": {
+          "status": {"const": "added"}, "baseline": {"type": "null"},
+          "candidate": {"$ref": "#/$defs/operationWitness"}, "reasons": {"const": ["operation_added"]}
+        }},
+        {"properties": {
+          "status": {"const": "breaking"}, "baseline": {"$ref": "#/$defs/operationWitness"},
+          "candidate": {"type": "null"}, "reasons": {"const": ["operation_removed"]}
+        }},
+        {"properties": {
+          "status": {"const": "breaking"}, "baseline": {"$ref": "#/$defs/operationWitness"},
+          "candidate": {"$ref": "#/$defs/operationWitness"},
+          "reasons": {
+            "contains": {"const": "request_body_required"},
+            "items": {"anyOf": [
+              {"const": "request_body_required"},
+              {"enum": ["request_body_presence_changed", "request_body_schema_reference_changed"]},
+              {"$ref": "#/$defs/otherOperationReason"}
+            ]}
+          }
+        }},
+        {"properties": {
+          "status": {"const": "unknown"}, "baseline": {"$ref": "#/$defs/operationWitness"},
+          "candidate": {"$ref": "#/$defs/operationWitness"},
+          "reasons": {
+            "minItems": 1, "items": {"anyOf": [
+              {"enum": ["request_body_presence_changed", "request_body_schema_reference_changed", "request_body_requirement_relaxed"]},
+              {"$ref": "#/$defs/otherOperationReason"}
+            ]}
+          }
+        }},
+        {"properties": {
+          "status": {"const": "unchanged"}, "baseline": {"$ref": "#/$defs/operationWitness"},
+          "candidate": {"$ref": "#/$defs/operationWitness"}, "reasons": {"const": []}
+        }}
+      ],
+      "allOf": [
+        {
+          "if": {"properties": {"method": {"enum": ["GET", "HEAD", "OPTIONS", "TRACE", "DELETE"]}}},
+          "then": {"properties": {
+            "baseline": {"properties": {"request_body": {"type": "null"}}},
+            "candidate": {"properties": {"request_body": {"type": "null"}}}
+          }}
+        },
+        {
+          "if": {"properties": {"baseline": {"type": "object"}, "candidate": {"type": "object"}}},
+          "then": {"allOf": [
+            {
+              "if": {"allOf": [
+                {"not": {"properties": {"baseline": {"$ref": "#/$defs/requiredBodyWitness"}}}},
+                {"properties": {"candidate": {"$ref": "#/$defs/requiredBodyWitness"}}}
+              ]},
+              "then": {"properties": {"reasons": {"contains": {"const": "request_body_required"}}}},
+              "else": {"properties": {"reasons": {"not": {"contains": {"const": "request_body_required"}}}}}
+            },
+            {
+              "if": {"allOf": [
+                {"properties": {"baseline": {"$ref": "#/$defs/requiredBodyWitness"}}},
+                {"not": {"properties": {"candidate": {"$ref": "#/$defs/requiredBodyWitness"}}}}
+              ]},
+              "then": {"properties": {"reasons": {"contains": {"const": "request_body_requirement_relaxed"}}}},
+              "else": {"properties": {"reasons": {"not": {"contains": {"const": "request_body_requirement_relaxed"}}}}}
+            },
+            {
+              "if": {"oneOf": [
+                {"properties": {"baseline": {"properties": {"request_body": {"type": "null"}}}}},
+                {"properties": {"candidate": {"properties": {"request_body": {"type": "null"}}}}}
+              ]},
+              "then": {"properties": {"reasons": {"contains": {"const": "request_body_presence_changed"}}}},
+              "else": {"properties": {"reasons": {"not": {"contains": {"const": "request_body_presence_changed"}}}}}
+            },
+            {
+              "if": {"properties": {"reasons": {"contains": {"const": "request_body_schema_reference_changed"}}}},
+              "then": {"properties": {
+                "baseline": {"properties": {"request_body": {"type": "object"}}},
+                "candidate": {"properties": {"request_body": {"type": "object"}}}
+              }}
+            }
+          ]}
+        }
+      ]
+    },
+    "otherOperationReason": {"enum": [
+      "operation_id_changed", "response_body_presence_changed",
+      "response_schema_reference_changed", "response_status_set_changed"
+    ]},
+    "operationWitness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["operation_id", "range", "request_body"],
+      "properties": {
+        "operation_id": {"$ref": "#/$defs/httpIdentifier"},
+        "range": {"$ref": "#/$defs/byteRange"},
+        "request_body": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object", "additionalProperties": false, "required": ["range", "required"],
+              "properties": {"range": {"$ref": "#/$defs/byteRange"}, "required": {"type": "boolean"}}
+            }
+          ]
+        }
+      }
+    },
+    "requiredBodyWitness": {
+      "type": "object",
+      "properties": {"request_body": {"type": "object", "properties": {"required": {"const": true}}}}
+    }
+  }
+}

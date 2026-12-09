@@ -1,0 +1,255 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-bound-data-lifecycle-preview-v1.schema.json",
+  "title": "ForgeOS source-bound data lifecycle preview v1",
+  "description": "Advisory inventory of selected lexical SQLite evidence, unchosen deletion alternatives, and required investigation. A valid report does not establish personal data, an applied migration, or permission to change data.",
+  "$comment": "Shape validation does not verify canonical bytes, capture membership, source byte ranges, order, equality between selector and evidence, or the seal. Replay must reconstruct the artifacts from the original capture and source bytes. A missing selection or unobserved table is not evidence of absence or no impact.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "alternatives", "api_version", "asset", "atomic", "authorization", "canonicalization",
+    "capture", "freshness_status", "impact_status", "migration", "migration_execution_status",
+    "pii_status", "report_sha256", "requires_investigation", "review_requests", "selected_alternative",
+    "system_knowledge_status", "unobserved_surfaces"
+  ],
+  "properties": {
+    "alternatives": {"const": [
+      {
+        "decision_status": "not_evaluated", "id": "anonymize_and_retain",
+        "requirements": ["audit_and_authorization", "backup_and_replica_residue", "legal_holds_and_retention", "reidentification_assessment", "transformation_and_retained_minimum"],
+        "reversibility_status": "unknown",
+        "tradeoffs": ["retained_transformed_records", "transformation_and_reidentification_limits"]
+      },
+      {
+        "decision_status": "not_evaluated", "id": "hard_delete",
+        "requirements": ["audit_and_authorization", "cascade_and_dependent_records", "legal_holds_and_retention", "purge_reconciliation", "restore_from_backup_rehearsal"],
+        "reversibility_status": "unknown",
+        "tradeoffs": ["physical_removal_candidate", "restore_depends_on_independent_recovery"]
+      },
+      {
+        "decision_status": "not_evaluated", "id": "soft_delete",
+        "requirements": ["audit_and_authorization", "default_query_filter_coverage", "legal_holds_and_retention", "restore_and_purge_rehearsal", "uniqueness_and_visibility"],
+        "reversibility_status": "unknown",
+        "tradeoffs": ["continued_storage_and_access_risk", "filter_and_restore_controls"]
+      }
+    ]},
+    "api_version": {"const": "forgeos.governance.source-bound-data-lifecycle-preview/v1"},
+    "asset": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/assetEvidence"}]},
+    "atomic": {"const": false},
+    "authorization": {"const": "none"},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "capture": {"$ref": "#/$defs/capture"},
+    "freshness_status": {"const": "unknown"},
+    "impact_status": {"const": "unknown"},
+    "migration": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/migrationEvidence"}]},
+    "migration_execution_status": {"const": "not_observed"},
+    "pii_status": {"const": "not_verified"},
+    "report_sha256": {"$ref": "#/$defs/sha256"},
+    "requires_investigation": {"const": true},
+    "review_requests": {"const": [
+      {"lane": "data", "proof_kinds": ["classification", "foreign_key_and_migration", "retention_strategy"], "status": "requires_investigation"},
+      {"lane": "qa", "proof_kinds": ["filter_regression", "migration_and_restore_rehearsal", "negative_authorization"], "status": "requires_investigation"},
+      {"lane": "release", "proof_kinds": ["deployment_rollback_plan", "restore_terminal_evidence", "rollout_and_monitoring"], "status": "requires_investigation"},
+      {"lane": "security", "proof_kinds": ["access_control_and_audit", "erasure_and_reidentification", "legal_hold_evidence"], "status": "requires_investigation"}
+    ]},
+    "selected_alternative": {"type": "null"},
+    "system_knowledge_status": {"const": "unknown"},
+    "unobserved_surfaces": {"const": [
+      "api_behavior", "audit_behavior", "backend_use_case", "deployed_schema", "erasure",
+      "migration_execution", "query_filter", "rbac", "restore_validation", "retention_execution",
+      "test_execution", "ui_behavior"
+    ]}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"asset": {"type": "null"}}},
+      "then": {"properties": {"migration": {"anyOf": [
+        {"type": "null"}, {"type": "object", "properties": {"status": {"const": "asset_not_selected"}}}
+      ]}}},
+      "else": {"properties": {"migration": {"anyOf": [
+        {"type": "null"},
+        {"type": "object", "properties": {
+          "constant": {"$ref": "#/$defs/carrierConstant"},
+          "status": {"enum": ["selected_table_not_observed", "declared_table_observed"]}
+        }}
+      ]}}}
+    },
+    {
+      "if": {"properties": {"asset": {"type": "object", "properties": {"classification_status": {"const": "not_declared"}}}}},
+      "then": {"properties": {"migration": {"anyOf": [
+        {"type": "null"},
+        {"type": "object", "properties": {
+          "columns": {"type": "array", "items": {"type": "object", "properties": {"classification": {"const": "not_declared"}}}},
+          "unmatched_classifications": {"const": []}
+        }}
+      ]}}}
+    }
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}(?![\\s\\S])"},
+    "captureIdentifier": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"
+    },
+    "assetIdentifier": {
+      "type": "string", "minLength": 1, "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9._-]*(?![\\s\\S])"
+    },
+    "bareIdentifier": {
+      "type": "string", "minLength": 1, "maxLength": 128,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])"
+    },
+    "nativeSQLIdentifier": {
+      "type": "string", "minLength": 1, "maxLength": 128,
+      "pattern": "^[a-z_][a-z0-9_]*(?![\\s\\S])",
+      "not": {"enum": [
+        "alter", "as", "check", "collate", "constraint", "create", "default", "delete",
+        "drop", "exists", "foreign", "if", "index", "insert", "key", "not", "null", "on",
+        "pragma", "primary", "references", "select", "table", "temporary", "trigger", "unique",
+        "update", "view", "where", "without"
+      ]}
+    },
+    "carrierConstant": {"$ref": "#/$defs/bareIdentifier", "not": {"const": "_"}},
+    "nativeCarrierConstant": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])",
+      "not": {"const": "_"}
+    },
+    "sourcePath": {
+      "type": "string", "minLength": 1, "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/){0,255}[^/\\\\]+(?![\\s\\S])",
+      "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"}
+    },
+    "rustPath": {"$ref": "#/$defs/sourcePath", "pattern": "\\.rs(?![\\s\\S])"},
+    "capture": {
+      "type": "object", "additionalProperties": false,
+      "required": ["envelope_sha256", "manifest_sha256", "project_id", "run_id", "snapshot_sha256"],
+      "properties": {
+        "envelope_sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "project_id": {"$ref": "#/$defs/captureIdentifier"},
+        "run_id": {"$ref": "#/$defs/captureIdentifier"},
+        "snapshot_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "sourceProof": {
+      "type": "object", "additionalProperties": false,
+      "required": ["bytes", "content_sha256", "entry_sha256", "path", "path_sha256"],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 262144},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/sourcePath"},
+        "path_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "assetEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["asset_id", "classification_status", "migration", "source"],
+      "properties": {
+        "asset_id": {"$ref": "#/$defs/assetIdentifier"},
+        "classification_status": {"enum": ["declared_only", "not_declared"]},
+        "migration": {"$ref": "#/$defs/migrationSelector"},
+        "source": {
+          "$ref": "#/$defs/sourceProof", "type": "object",
+          "properties": {
+            "bytes": {"type": "integer", "maximum": 65536},
+            "path": {"type": "string", "pattern": "\\.json(?![\\s\\S])"}
+          }
+        }
+      }
+    },
+    "migrationSelector": {
+      "type": "object", "additionalProperties": false,
+      "required": ["constant", "path", "table"],
+      "properties": {
+        "constant": {"$ref": "#/$defs/carrierConstant"},
+        "path": {"$ref": "#/$defs/rustPath"},
+        "table": {"$ref": "#/$defs/bareIdentifier"}
+      }
+    },
+    "migrationEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "artifact_sha256", "columns", "constant", "declarations_sha256", "gap_count",
+        "indexes", "source", "status", "table", "unmatched_classifications"
+      ],
+      "properties": {
+        "artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "columns": {"type": "array", "maxItems": 5460, "items": {"$ref": "#/$defs/columnEvidence"}},
+        "constant": {"$ref": "#/$defs/nativeCarrierConstant"},
+        "declarations_sha256": {"$ref": "#/$defs/sha256"},
+        "gap_count": {"type": "integer", "minimum": 0, "maximum": 16384},
+        "indexes": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/indexEvidence"}},
+        "source": {"$ref": "#/$defs/sourceProof", "type": "object", "properties": {"path": {"$ref": "#/$defs/rustPath"}}},
+        "status": {"enum": ["asset_not_selected", "declared_table_observed", "selected_table_not_observed"]},
+        "table": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/tableEvidence"}]},
+        "unmatched_classifications": {"type": "array", "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/bareIdentifier"}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "declared_table_observed"}}},
+          "then": {"properties": {"columns": {"type": "array", "minItems": 1}, "table": {"$ref": "#/$defs/tableEvidence"}}},
+          "else": {"properties": {"columns": {"const": []}, "indexes": {"const": []}, "table": {"type": "null"}}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "asset_not_selected"}}},
+          "then": {"properties": {"unmatched_classifications": {"const": []}}}
+        }
+      ]
+    },
+    "byteRange": {
+      "type": "object", "additionalProperties": false,
+      "required": ["end_byte", "start_byte"],
+      "properties": {
+        "end_byte": {"type": "integer", "minimum": 1, "maximum": 262144},
+        "start_byte": {"type": "integer", "minimum": 0, "maximum": 262143}
+      },
+      "$comment": "Replay verifies a nonempty half-open range in the exact source, containment, and the bytes of the declaration."
+    },
+    "tableEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "name_range", "source_range"],
+      "properties": {
+        "name": {"$ref": "#/$defs/nativeSQLIdentifier"},
+        "name_range": {"$ref": "#/$defs/byteRange"},
+        "source_range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "columnEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["classification", "declared_type", "name", "name_range", "reference", "source_range"],
+      "properties": {
+        "classification": {"enum": ["not_declared", "not_personal_data", "personal_data", "unknown"]},
+        "declared_type": {
+          "type": "string", "minLength": 4, "maxLength": 7,
+          "pattern": "^(?:[Bb][Ll][Oo][Bb]|[Ii][Nn][Tt][Ee][Gg][Ee][Rr]|[Nn][Uu][Mm][Ee][Rr][Ii][Cc]|[Rr][Ee][Aa][Ll]|[Tt][Ee][Xx][Tt])(?![\\s\\S])"
+        },
+        "name": {"$ref": "#/$defs/nativeSQLIdentifier"},
+        "name_range": {"$ref": "#/$defs/byteRange"},
+        "reference": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/referenceEvidence"}]},
+        "source_range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "referenceEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["column", "resolution", "source_range", "table"],
+      "properties": {
+        "column": {"$ref": "#/$defs/nativeSQLIdentifier"},
+        "resolution": {"enum": ["declared_in_selected_source", "unresolved_in_selected_source"]},
+        "source_range": {"$ref": "#/$defs/byteRange"},
+        "table": {"$ref": "#/$defs/nativeSQLIdentifier"}
+      }
+    },
+    "indexEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["columns", "name", "source_range", "unique"],
+      "properties": {
+        "columns": {"type": "array", "minItems": 1, "maxItems": 8189, "items": {"$ref": "#/$defs/nativeSQLIdentifier"}},
+        "name": {"$ref": "#/$defs/nativeSQLIdentifier"},
+        "source_range": {"$ref": "#/$defs/byteRange"},
+        "unique": {"type": "boolean"}
+      }
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/declared-go-event-publish-association-v1.schema.json",
+  "title": "ForgeOS explicit Go event publish association v1",
+  "description": "A declaration linking one exact native Go direct call target to one declared event sender. This is not an execution, delivery, or system impact observation.",
+  "$comment": "Resolve references offline from the frozen local HTTP and event contracts. Shape validation does not verify compact canonical bytes, the 32768-byte cap, source membership, raw digest equality, or the referenced byte range. Go derives the HTTP and event witnesses from one bounded capture and requires an exact match before emitting a declared link. A well-formed input may remain unmatched. Neither this declaration nor its replay grants execution or approval authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["api_version","event_sender","go_call_edge_id","go_target","http_contract","http_route_binding"],
+  "properties": {
+    "api_version": {"const":"forgeos.governance.declared-go-event-publish-association/v1"},
+    "event_sender": {"$ref":"#/$defs/eventSender"},
+    "go_call_edge_id": {"$ref":"source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/overlayEdgeID"},
+    "go_target": {"$ref":"#/$defs/goTarget"},
+    "http_contract": {"$ref":"#/$defs/peerSource"},
+    "http_route_binding": {"$ref":"#/$defs/peerSource"}
+  },
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 32768,
+    "evidence_digest_semantics": "Hashes cover raw peer source bytes; the definition is a zero-based half-open range in the exact Go bytes. Reference only stable native IDs and peer preimages, not a report or capture containing the declaration itself."
+  },
+  "$defs": {
+    "sha256": {"$ref":"source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/hash"},
+    "eventSender": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoint","source_content_sha256"],
+      "properties": {
+        "endpoint": {"$ref":"source-bound-event-topology-prescan-v1.schema.json#/$defs/endpointSelector"},
+        "source_content_sha256": {"$ref":"#/$defs/sha256"}
+      }
+    },
+    "goTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["definition","node_id"],
+      "properties": {
+        "definition": {"$ref":"#/$defs/definition"},
+        "node_id": {"$ref":"source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/overlayNodeID"}
+      }
+    },
+    "definition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content_sha256","end_byte","path","start_byte"],
+      "properties": {
+        "content_sha256": {"$ref":"#/$defs/sha256"},
+        "end_byte": {"type":"integer","minimum":1,"maximum":9223372036854775807},
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384,
+          "pattern": "^(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/)*[^/\\\\]*\\.go(?![\\s\\S])",
+          "not": {"pattern":"[\\u0000-\\u001f\\u007f-\\u009f]"}
+        },
+        "start_byte": {"type":"integer","minimum":0,"maximum":9223372036854775806}
+      },
+      "$comment": "The Go decoder requires start_byte < end_byte. The matched native source has tighter evidence limits; an unmatched declaration alone does not create a Go range witness."
+    },
+    "peerSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content_sha256","path"],
+      "properties": {
+        "content_sha256": {"$ref":"#/$defs/sha256"},
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384,
+          "pattern": "^(?!(?:[A-Za-z0-9._-]+/)*\\.{1,2}(?:/|(?![\\s\\S])))[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*(?![\\s\\S])"
+        }
+      }
+    }
+  }
+}

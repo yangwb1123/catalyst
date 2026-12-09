@@ -5,6 +5,13 @@ The local Rust Dev Agent and Conversation Hub can be distributed as one
 manifest, dependency inspection, offline smoke report, and SHA-256 checksums.
 Packaging does not grant formal repository acceptance or publish a release.
 
+The intended audience is developers using a trusted local Linux workstation.
+The preview covers local project inspection, explicit edits and verification,
+durable sessions, and inspectable Runs with explicit recovery. Remote Prompt
+submission does not automatically start execution. Real-provider task quality,
+additional platforms, distribution licensing and a public stable release remain
+separate release requirements.
+
 ## Use a package
 
 Extract the archive, enter its directory, and verify its contents:
@@ -58,6 +65,99 @@ plaintext and may be sent to the configured provider. Long-lived Hub state has
 no automatic retention quota. Remote commands require separate services and
 authentication; advanced Graph operations may require a matching Go Core binary.
 
+An EXECUTE-assembled server can expose owner-scoped execution-consent admission.
+Use `remote execution-consent preview CONVERSATION_ID` first, then pass its exact
+Project/profile/digest anchors to `--idempotency-key KEY remote execution-consent
+grant CONVERSATION_ID ... --expires-at-ms MS --confirm-execution-profile`.
+Revoke with `--idempotency-key KEY remote execution-consent revoke GRANT_ID`.
+Grant and revoke send at most one write and never retry automatically; retry an
+uncertain write manually with the same 1..128-byte key. A replay receipt is
+historical and does not prove current consent. The commands create no Run, lease,
+device action, or Runner contact. Ordinary OFF/OBSERVE assembly returns `404` for
+the consent GET, POST, and DELETE routes.
+
+The interactive path keeps the key process-local and requires a retained
+preview for the selected Conversation:
+
+```text
+./forge-runtime remote tui
+open CONVERSATION_ID
+execution-consent-preview
+execution-consent-grant --expires-at-ms MS --confirm-execution-profile
+retry
+execution-consent-revoke GRANT_ID
+retry
+```
+
+Grant and revoke send once and never retry automatically. On an uncertain
+result, explicit `retry` reuses the same path, idempotency key, and body; replay
+output is historical. EOF, oversized input, and explicit discard emit recovery
+anchors without credentials, Prompt text, or request bodies. This path creates
+no Run, lease, device action, dispatch, or Runner contact. Web/App/Mobile
+consent mutation remains outside this preview.
+
+### Back up before upgrading
+
+Successful Agent read tools (`list_files`, `search_text`, `read_file`, including
+allowlisted reads), `edit_file`, and `exec_command` now write content-free Evidence v2. It binds
+the complete local Attempt/target descriptor and invocation/journal identities to
+the environment observation and rendered-output SHA-256, byte count and truncation
+flag. Only the Evidence excludes raw paths, arguments, output, workspace content,
+environment values and credentials. Under the existing journal contract, the
+surrounding Hub still stores raw tool arguments (including paths, programs and
+argv) and raw tool output/results. Errors and cancellation produce no evidence.
+WorkspaceEdit evidence covers only the existing local `edit_file` create/replace
+success path; the rest of the Local ABI, remote execution and OS sandboxing remain
+outside this slice.
+
+The new binary reads legacy Evidence v1 and historical events without evidence,
+including successful `edit_file` events. Older preview binaries, including
+`d28fd85fb2dc` and `d5044380c6e5`, reject WorkspaceEdit-v2 and other v2 journal
+records even without a SQLite schema migration. Explicitly create a consistent Hub backup
+before upgrading, using SQLite's backup API, `VACUUM INTO`, or an offline copy
+after all writers have stopped. Retain the old compatible package with that
+snapshot, and retain the matching new package with post-upgrade v2 data.
+Automatic schema-migration backups do not protect wire changes without a
+migration. Restoring the pre-upgrade snapshot with its old package restores only
+that snapshot and excludes later data; it does not downgrade v2 records.
+
+### Request a JSON answer
+
+On Unix, save this complete schema body as
+`/path/to/project/result-schema.json`:
+
+```json
+{
+  "type": "object",
+  "properties": {"answer": {"type": "string"}},
+  "required": ["answer"],
+  "additionalProperties": false
+}
+```
+
+```sh
+./forge-runtime --state-dir ./forge-state --json -C /path/to/project \
+  agent --model MODEL --response-schema result-schema.json "Inspect the project."
+```
+
+`--json` still emits JSONL events; `--response-schema` constrains the final answer.
+Relative paths use `-C`. The schema must be a regular file, at most 16 KiB;
+symlinks and FIFOs are rejected. Its root must be an object. Supported types are
+`object`, `array`, `string`, `number`, `boolean` and `null`; every object lists all
+property names in `required` and uses `additionalProperties: false`, and arrays
+require `items`. Other types and keywords, including `integer`, `enum`, annotations
+and `$ref`, are rejected.
+Schema shapes are bounded to depth 8, 128 schema nodes and 64 properties per
+object. Answers are bounded to 64 KiB, depth 8, 4,096 JSON value nodes, 64 fields
+per object and 256 items per array. Invalid JSON, duplicate keys, fences or schema
+mismatches fail without answer repair or automatic retry. Tool effects are not
+rolled back; `--dev` permissions stay unchanged.
+
+The schema is sent on every provider request and stored in the plaintext Hub.
+Resume uses its persisted copy. The new `open_ai_agent_json_schema` provider kind
+is rejected by older binaries; this feature makes no physical database migration.
+Provider/model compatibility still needs separate verification.
+
 ## Build from source
 
 Build prerequisites are Python 3.10+, Git, the pinned Rust toolchain, a native C
@@ -91,11 +191,79 @@ The generated directory contains:
 
 - `forge-runtime`: the stripped executable, which can be copied alone.
 - `README.md`, `manifest.json`, `dependencies.txt`, and `build.log`.
-- `smoke.py` and `smoke-report.json`: optional test driver and observed results.
+- `license-inventory.json` and `THIRD_PARTY_NOTICES.txt`: selected Cargo package
+  declarations and collected source notices, with file hashes and explicit limits.
+- `forge_runtime_model_validation.py` and its two sibling helper modules:
+  optional Python tooling for explicit model task verification.
+- `smoke.py`, `forge_runtime_release_evidence.py`, and `smoke-report.json`:
+  optional test driver, its closed Evidence v2 profiles, and observed results.
 - `SHA256SUMS`: checksums of all other package files.
 
 The sibling `.tar.gz.sha256` verifies the archive itself. The package is unsigned;
 checksums detect byte changes but do not establish publisher identity.
+
+License materials are collected offline from the CLI's normal/build dependency
+graph for the package target, including build tools and procedural macros.
+They preserve declared license expressions and matching source notice files;
+an identified SQLite source-header notice is included with its byte range and
+source hash. This is a source-material inventory, not an exact list of linked
+code or a determination that redistribution requirements have been satisfied.
+Native source headers outside the explicit excerpt and system libraries need
+separate review; `dependencies.txt` identifies dynamic library dependencies.
+No project license is selected by the packager. Missing local license
+declarations and distribution clearance stay unresolved in the inventory.
+
+## Prepare model task verification
+
+The optional Python 3.10+ verifier uses the packaged executable and a disposable
+two-file workspace. Its default command only hashes the binary and writes a
+`not_executed` report; it starts no Agent or provider request and needs no key:
+
+```sh
+python3 -B forge_runtime_model_validation.py ./forge-runtime ./model-plan.json \
+  --model MODEL --endpoint https://YOUR_PROVIDER/v1
+```
+
+The optional `--json-schema-output` flag prepares the same two-file scenario
+with the native `--response-schema` answer mode. Preparation still starts no
+Runtime or provider request:
+
+```sh
+python3 -B forge_runtime_model_validation.py ./forge-runtime ./schema-model-plan.json \
+  --model MODEL --endpoint https://YOUR_PROVIDER/v1 --json-schema-output
+```
+
+To execute the read-only scenario, configure `OPENAI_API_KEY` in your environment,
+copy the binary SHA-256 from the manifest or preparation report, and choose a new
+report filename. Both execution flags and the exact binary pin are required:
+
+```sh
+python3 -B forge_runtime_model_validation.py ./forge-runtime ./model-check.json \
+  --model MODEL --endpoint https://YOUR_PROVIDER/v1 \
+  --binary-sha256 BINARY_SHA256 --execute --acknowledge-provider-cost
+```
+
+Include `--json-schema-output` in the execution command to test that mode;
+omitting it retains the original answer mode and strict answer checks.
+
+Execution may incur provider charges even when verification fails. The fixed
+bounds are four turns, eight tool calls, 512 output tokens per turn, 180 seconds
+for the Agent and 30 seconds for the durable inspection. These are not a hard
+currency or input-token cap. The tool runs no edit or process tools, performs no
+automatic retry/resume, and uses no existing Hub or project. Its temporary binary,
+workspace and plaintext Hub are removed on completion and handled failures.
+Abrupt termination can leave private temporary state and a non-success report;
+this does not provide OS isolation or guaranteed secure erasure.
+
+Verification requires successful reads of both generated files, the expected
+structured answer, and an independently inspected durable journal matching the
+emitted events and read-only configuration. Public reports contain digests,
+counts and fixed failure codes, without raw output, the endpoint or credentials.
+Token usage and actual cost remain unknown because this CLI does not persist
+those totals. A passing report describes one observed task through the chosen
+endpoint; it does not authenticate model identity, establish release readiness or
+modify the package manifest's `real_model_validated` field. Existing reports are
+preserved; use a new destination for every attempt.
 
 ## Validate a package
 
@@ -110,9 +278,18 @@ temporary state/workspace directories, and checks version/help output, durable
 sessions and deterministic runs, idempotent replay, missing credentials, and
 Agent read/edit/execute loops against loopback Responses fixtures. The execution
 fixture must return exit code zero. No real model or paid request is made.
+Successful read, edit and process results must contain strict Evidence v2 matching
+the Run, invocation, branch-specific local target/environment/effect and exact
+rendered-output digest; missing, legacy or cross-branch evidence cannot pass this
+new-package check.
 This validates runtime plumbing, not real-model quality or remote deployment.
+The fixture also takes a consistent SQLite backup after all commands have exited,
+opens it in a separate state directory, checks database integrity and references,
+and compares the restored sessions and complete Run journal through the binary.
+This is a local completed-Run restore check, not a production disaster-recovery
+or interrupted-effect recovery certification.
 
 The packager does not run full repository acceptance. Before a stable public
-release, complete that acceptance, platform compatibility checks, and the
-distribution license/third-party notices. This tooling does not infer or add a
+release, complete that acceptance, platform compatibility checks, and review
+the distribution license and collected third-party materials. This tooling does not infer or add a
 project license, signing identity, deployment approval, or external publication.

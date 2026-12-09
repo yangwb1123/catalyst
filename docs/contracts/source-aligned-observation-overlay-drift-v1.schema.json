@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-aligned-observation-overlay-drift-v1.schema.json",
+  "title": "ForgeOS source-aligned observation overlay drift v1",
+  "description": "Compares only previously selected release and event source witnesses with the exact regular paths visible in one supplied ADR-0070 comparison capture.",
+  "$comment": "This schema checks decoded shape, not exact evidence identity, digest equality, canonical ordering, or replay. Cold replay reconstructs the baseline base index and overlay from the original inputs, derives the report from the strict comparison capture, and compares the entire canonical wire byte-for-byte. The report seal is SHA-256 over the UTF-8 domain forgeos.governance.source-aligned-observation-overlay-drift.v1, one NUL, and canonical JSON with only report_sha256 set to the empty string.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "atomic", "authority", "baseline", "baseline_base_index", "baseline_overlay",
+    "canonicalization", "comparison", "freshness_status", "impact_status", "investigation_required",
+    "missing_witness_profiles", "report_sha256", "rows", "system_knowledge_status"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.source-aligned-observation-overlay-drift/v1"},
+    "atomic": {"const": false},
+    "authority": {"const": "none"},
+    "baseline": {"$ref": "#/$defs/captureAnchor"},
+    "baseline_base_index": {"$ref": "#/$defs/baseIndexIdentity"},
+    "baseline_overlay": {"$ref": "#/$defs/overlayIdentity"},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "comparison": {"$ref": "#/$defs/captureAnchor"},
+    "freshness_status": {"const": "unknown"},
+    "impact_status": {"const": "unknown"},
+    "investigation_required": {"const": true},
+    "missing_witness_profiles": {
+      "type": "array",
+      "description": "The sorted set of source witness profiles not observed in the baseline overlay, including unselected families.",
+      "enum": [
+        [],
+        ["asyncapi-3.0-declarations-v1"],
+        ["explicit-event-topology-registry-v1"],
+        ["forgeos-closed-deploy-planning-workflow-v1"],
+        ["asyncapi-3.0-declarations-v1", "explicit-event-topology-registry-v1"],
+        ["asyncapi-3.0-declarations-v1", "forgeos-closed-deploy-planning-workflow-v1"],
+        ["explicit-event-topology-registry-v1", "forgeos-closed-deploy-planning-workflow-v1"],
+        ["asyncapi-3.0-declarations-v1", "explicit-event-topology-registry-v1", "forgeos-closed-deploy-planning-workflow-v1"]
+      ]
+    },
+    "report_sha256": {"$ref": "#/$defs/sha256"},
+    "rows": {
+      "type": "array", "maxItems": 34, "uniqueItems": true, "items": {"$ref": "#/$defs/row"},
+      "allOf": [
+        {"type": "array", "contains": {"$ref": "#/$defs/hasAsyncBaseline"}, "minContains": 0, "maxContains": 32},
+        {"type": "array", "contains": {"$ref": "#/$defs/hasRegistryBaseline"}, "minContains": 0, "maxContains": 1},
+        {"type": "array", "contains": {"$ref": "#/$defs/hasReleaseBaseline"}, "minContains": 0, "maxContains": 1}
+      ]
+    },
+    "system_knowledge_status": {"const": "unknown"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"rows": {"type": "array", "contains": {"$ref": "#/$defs/hasAsyncBaseline"}}}},
+      "then": {"properties": {"missing_witness_profiles": {"type": "array", "not": {"contains": {"const": "asyncapi-3.0-declarations-v1"}}}}},
+      "else": {"properties": {"missing_witness_profiles": {"type": "array", "contains": {"const": "asyncapi-3.0-declarations-v1"}}}}
+    },
+    {
+      "if": {"properties": {"rows": {"type": "array", "contains": {"$ref": "#/$defs/hasRegistryBaseline"}}}},
+      "then": {"properties": {"missing_witness_profiles": {"type": "array", "not": {"contains": {"const": "explicit-event-topology-registry-v1"}}}}},
+      "else": {"properties": {"missing_witness_profiles": {"type": "array", "contains": {"const": "explicit-event-topology-registry-v1"}}}}
+    },
+    {
+      "if": {"properties": {"rows": {"type": "array", "contains": {"$ref": "#/$defs/hasReleaseBaseline"}}}},
+      "then": {"properties": {"missing_witness_profiles": {"type": "array", "not": {"contains": {"const": "forgeos-closed-deploy-planning-workflow-v1"}}}}},
+      "else": {"properties": {"missing_witness_profiles": {"type": "array", "contains": {"const": "forgeos-closed-deploy-planning-workflow-v1"}}}}
+    }
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {"type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"},
+    "repoPath": {
+      "type": "string", "minLength": 1, "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/){0,255}[^/\\\\]+(?![\\s\\S])",
+      "not": {"anyOf": [
+        {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+        {"pattern": "(?:^|/)(?:\\.[gG][iI][tT]|\\.[fF][oO][rR][gG][eE]|\\.[aA][wW][sS]|\\.[aA][zZ][uU][rR][eE]|\\.[gG][nN][uU][pP][gG]|\\.[sS][sS][hH]|[sS][eE][cC][rR][eE][tT][sS])(?:/|(?![\\s\\S]))"},
+        {"pattern": "(?:^|/)\\.[eE][nN][vV]\\.[^/]*(?![\\s\\S])"},
+        {"pattern": "(?:^|/)(?:\\.[dD][oO][cC][kK][eE][rR][cC][fF][gG]|\\.[eE][nN][vV]|\\.[nN][eE][tT][rR][cC]|\\.[nN][pP][mM][rR][cC]|\\.[pP][yY][pP][iI][rR][cC]|[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS](?:\\.[jJ][sS][oO][nN])?|[sS][eE][rR][vV][iI][cC][eE]-[aA][cC][cC][oO][uU][nN][tT]\\.[jJ][sS][oO][nN]|[iI][dD]_[dD][sS][aA]|[iI][dD]_[eE][cC][dD][sS][aA]|[iI][dD]_[eE][dD]25519|[iI][dD]_[rR][sS][aA]|[kK][uU][bB][eE][cC][oO][nN][fF][iI][gG])(?![\\s\\S])"},
+        {"pattern": "\\.(?:[jJ][kK][sS]|[kK][eE][yY]|[kK][eE][yY][sS][tT][oO][rR][eE]|[pP]12|[pP][fF][xX]|[pP][eE][mM])(?![\\s\\S])"}
+      ]}
+    },
+    "captureAnchor": {
+      "type": "object", "additionalProperties": false,
+      "required": ["envelope_sha256", "manifest_sha256", "project_id", "run_id", "snapshot_sha256"],
+      "properties": {
+        "envelope_sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "project_id": {"$ref": "#/$defs/identifier"},
+        "run_id": {"$ref": "#/$defs/identifier"},
+        "snapshot_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "artifactIdentity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["api_version", "artifact_sha256", "seal_sha256"],
+      "properties": {
+        "api_version": {"type": "string"},
+        "artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "seal_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "baseIndexIdentity": {
+      "type": "object",
+      "$ref": "#/$defs/artifactIdentity",
+      "properties": {"api_version": {"const": "forgeos.governance.source-aligned-partial-observation-index/v2"}}
+    },
+    "overlayIdentity": {
+      "type": "object",
+      "$ref": "#/$defs/artifactIdentity",
+      "properties": {"api_version": {"const": "forgeos.governance.source-aligned-observation-overlay/v1"}}
+    },
+    "sourceWitness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["bytes", "content_sha256", "entry_sha256", "path", "path_sha256", "profile"],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 0, "maximum": 67108864},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/repoPath"},
+        "path_sha256": {"$ref": "#/$defs/sha256"},
+        "profile": {"enum": ["forgeos-closed-deploy-planning-workflow-v1", "asyncapi-3.0-declarations-v1", "explicit-event-topology-registry-v1"]}
+      }
+    },
+    "releaseWitness": {
+      "type": "object",
+      "$ref": "#/$defs/sourceWitness",
+      "properties": {
+        "path": {"const": ".agent/workflows/deploy.yml"},
+        "profile": {"const": "forgeos-closed-deploy-planning-workflow-v1"}
+      }
+    },
+    "asyncWitness": {
+      "type": "object",
+      "$ref": "#/$defs/sourceWitness",
+      "properties": {
+        "path": {"type": "string", "pattern": "\\.json(?![\\s\\S])"},
+        "profile": {"const": "asyncapi-3.0-declarations-v1"}
+      }
+    },
+    "registryWitness": {
+      "type": "object",
+      "$ref": "#/$defs/sourceWitness",
+      "properties": {
+        "path": {"type": "string", "pattern": "^(?:[A-Za-z0-9._-]{1,255}/)*[A-Za-z0-9._-]{1,255}(?![\\s\\S])"},
+        "profile": {"const": "explicit-event-topology-registry-v1"}
+      }
+    },
+    "hasAsyncBaseline": {"type": "object", "required": ["baseline"], "properties": {"baseline": {"$ref": "#/$defs/asyncWitness"}}},
+    "hasRegistryBaseline": {"type": "object", "required": ["baseline"], "properties": {"baseline": {"$ref": "#/$defs/registryWitness"}}},
+    "hasReleaseBaseline": {"type": "object", "required": ["baseline"], "properties": {"baseline": {"$ref": "#/$defs/releaseWitness"}}},
+    "row": {
+      "type": "object", "additionalProperties": false,
+      "required": ["attachment_profile", "baseline", "comparison", "entry_metadata_status", "reason", "requires_investigation", "retire_previous_evidence", "status"],
+      "properties": {
+        "attachment_profile": {"enum": ["forgeos-closed-deploy-planning-workflow-v1", "explicit-asyncapi-event-topology-prescan-v1"]},
+        "baseline": {"$ref": "#/$defs/sourceWitness"},
+        "comparison": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sourceWitness"}]},
+        "entry_metadata_status": {"enum": ["not_evaluated", "changed", "matched"]},
+        "reason": {"enum": ["exact_regular_path_not_observed", "declared_regular_bytes_differ", "declared_bytes_match_entry_metadata_changed", "declared_regular_bytes_match"]},
+        "requires_investigation": {"type": "boolean"},
+        "retire_previous_evidence": {"type": "boolean"},
+        "status": {"enum": ["not_visible", "bytes_changed", "bytes_match"]}
+      },
+      "allOf": [{"$ref": "#/$defs/rowProfiles"}, {"$ref": "#/$defs/rowOutcome"}]
+    },
+    "rowProfiles": {
+      "type": "object",
+      "oneOf": [
+        {"properties": {
+          "attachment_profile": {"const": "forgeos-closed-deploy-planning-workflow-v1"},
+          "baseline": {"type": "object", "$ref": "#/$defs/releaseWitness", "properties": {"bytes": {"type": "integer", "minimum": 1, "maximum": 65536}}},
+          "comparison": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/releaseWitness"}]}
+        }},
+        {"properties": {
+          "attachment_profile": {"const": "explicit-asyncapi-event-topology-prescan-v1"},
+          "baseline": {"type": "object", "$ref": "#/$defs/asyncWitness", "properties": {"bytes": {"type": "integer", "minimum": 1, "maximum": 524288}}},
+          "comparison": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/asyncWitness"}]}
+        }},
+        {"properties": {
+          "attachment_profile": {"const": "explicit-asyncapi-event-topology-prescan-v1"},
+          "baseline": {"type": "object", "$ref": "#/$defs/registryWitness", "properties": {"bytes": {"type": "integer", "minimum": 1, "maximum": 65536}}},
+          "comparison": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/registryWitness"}]}
+        }}
+      ]
+    },
+    "rowOutcome": {
+      "type": "object",
+      "oneOf": [
+        {"properties": {
+          "comparison": {"type": "null"},
+          "entry_metadata_status": {"const": "not_evaluated"},
+          "reason": {"const": "exact_regular_path_not_observed"},
+          "requires_investigation": {"const": true},
+          "retire_previous_evidence": {"const": true},
+          "status": {"const": "not_visible"}
+        }},
+        {"properties": {
+          "comparison": {"$ref": "#/$defs/sourceWitness"},
+          "entry_metadata_status": {"const": "not_evaluated"},
+          "reason": {"const": "declared_regular_bytes_differ"},
+          "requires_investigation": {"const": true},
+          "retire_previous_evidence": {"const": true},
+          "status": {"const": "bytes_changed"}
+        }},
+        {"properties": {
+          "comparison": {"$ref": "#/$defs/sourceWitness"},
+          "entry_metadata_status": {"const": "changed"},
+          "reason": {"const": "declared_bytes_match_entry_metadata_changed"},
+          "requires_investigation": {"const": true},
+          "retire_previous_evidence": {"const": false},
+          "status": {"const": "bytes_match"}
+        }},
+        {"properties": {
+          "comparison": {"$ref": "#/$defs/sourceWitness"},
+          "entry_metadata_status": {"const": "matched"},
+          "reason": {"const": "declared_regular_bytes_match"},
+          "requires_investigation": {"const": false},
+          "retire_previous_evidence": {"const": false},
+          "status": {"const": "bytes_match"}
+        }}
+      ]
+    }
+  }
+}

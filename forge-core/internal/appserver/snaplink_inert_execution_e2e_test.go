@@ -23,7 +23,12 @@ func TestSnaplinkAuthenticatedInertExecutionToRustHubWhenConfigured(t *testing.T
 	client, inert := fixture.server.Client(), fixture.server
 	conversation := snaplinkCreateProjectConversation(t, client, inert.URL, fixture.tokenA, fixture.projectID)
 	preview := snaplinkPreviewExecutionConsent(t, client, inert.URL, fixture.tokenA, conversation.ID, fixture.projectID, fixture.profile)
-	grant := snaplinkGrantExecutionConsent(t, client, inert.URL, fixture.tokenA, conversation.ID, preview)
+	fixture.assertTUIConsentRetry(t, conversation.ID, preview)
+	if os.Getenv("FORGE_CONSOLE_E2E") == "1" {
+		fixture.assertConsoleAPIConsentRetry(t, conversation.ID, preview)
+		fixture.assertConsoleGateConsentRetry(t, conversation.ID, preview)
+	}
+	grant := fixture.grantConsentWithCLI(t, conversation.ID, preview)
 	first := snaplinkSubmitPendingIntent(t, client, inert.URL, fixture.tokenB, conversation.ID, "snaplink-execution-submit", 1,
 		"prompt sent from client B", fixture.projectID, fixture.profile)
 	snaplinkAssertPendingIntentViews(t, client, inert.URL, fixture.tokenB, conversation.ID, first)
@@ -41,7 +46,9 @@ func TestSnaplinkAuthenticatedInertExecutionToRustHubWhenConfigured(t *testing.T
 		)
 	}
 	fixture.assertConsentRevocation(t, conversation.ID, grant.Grant.GrantID, first)
-	assertSnaplinkInertProductionRoutesClosed(t, fixture.authenticator, fixture.bridge, fixture.tokenB, conversation.ID)
+	assertSnaplinkInertProductionRoutesClosed(
+		t, fixture.authenticator, fixture.bridge, fixture.tokenB, conversation.ID, grant.Grant.GrantID,
+	)
 }
 
 type snaplinkInertExecutionFixture struct {
@@ -50,6 +57,7 @@ type snaplinkInertExecutionFixture struct {
 	authenticator                                 *authn.Authenticator
 	bridge                                        *runtimebridge.Client
 	recorder                                      *conversationHTTPRecorder
+	consentFault                                  *executionConsentMutationFault
 	deviceInventorySource                         *fixtureDeviceInventoryReadSource
 	server                                        *httptest.Server
 }
@@ -84,6 +92,7 @@ func newSnaplinkInertExecutionFixture(t *testing.T, executable string) *snaplink
 	t.Cleanup(closeSnaplink)
 	authenticator := newSnaplinkE2EAuthenticator(t, issuer, ssoClient)
 	recorder := &conversationHTTPRecorder{}
+	consentFault := &executionConsentMutationFault{}
 	inertRoutes := newConversationRoutesWithInertExecutionAPI(bridge, profiles)
 	// The inventory route is mounted only in this test process. The production
 	// route constructor remains unchanged and therefore still returns 404.
@@ -97,11 +106,12 @@ func newSnaplinkInertExecutionFixture(t *testing.T, executable string) *snaplink
 		Enabled: true, Source: deviceInventorySource,
 	}))
 	testRoutes.Handle("/", inertRoutes)
-	apiHandler := recorder.wrap(authenticator.Handler(testRoutes))
+	apiHandler := recorder.wrap(consentFault.wrap(authenticator.Handler(testRoutes)))
 	inert := newSnaplinkInertExecutionServer(t, apiHandler)
 	return &snaplinkInertExecutionFixture{
 		executable: executable, projectID: projectID, issuer: issuer, tokenA: tokenA, tokenB: tokenB,
 		profile: profile, authenticator: authenticator, bridge: bridge, recorder: recorder,
+		consentFault:          consentFault,
 		deviceInventorySource: deviceInventorySource, server: inert,
 	}
 }
@@ -236,12 +246,8 @@ func (fixture *snaplinkInertExecutionFixture) runTUIClients(t *testing.T, conver
 
 func (fixture *snaplinkInertExecutionFixture) assertConsentRevocation(t *testing.T, conversationID, grantID string, first intentmodel.PendingRunIntentSubmissionResult) {
 	t.Helper()
-	client, inert, tokenA, tokenB := fixture.server.Client(), fixture.server, fixture.tokenA, fixture.tokenB
-	revocation := snaplinkConversationRequest(t, client, inert.URL, tokenA, http.MethodDelete,
-		executionConsentCollectionPath+"/"+grantID, "snaplink-execution-revoke", "")
-	if revocation.StatusCode != http.StatusOK {
-		t.Fatalf("Snaplink consent revoke status=%d body=%q", revocation.StatusCode, readConversationClientBody(t, revocation))
-	}
+	client, inert, tokenB := fixture.server.Client(), fixture.server, fixture.tokenB
+	fixture.revokeConsentWithCLI(t, grantID)
 	afterRevoke := snaplinkConversationRequest(t, client, inert.URL, tokenB, http.MethodPost,
 		conversationCollectionPath+"/"+conversationID+"/run-intents", "snaplink-execution-after-revoke",
 		`{"content":"new task after revoke","expected_version":2}`)
@@ -258,14 +264,24 @@ func (fixture *snaplinkInertExecutionFixture) assertConsentRevocation(t *testing
 	}
 }
 
-func assertSnaplinkInertProductionRoutesClosed(t *testing.T, authenticator *authn.Authenticator, bridge *runtimebridge.Client, tokenB, conversationID string) {
+func assertSnaplinkInertProductionRoutesClosed(
+	t *testing.T,
+	authenticator *authn.Authenticator,
+	bridge *runtimebridge.Client,
+	tokenB string,
+	conversationID string,
+	grantID string,
+) {
 	t.Helper()
 	production := authenticator.Handler(newConversationRoutes(bridge))
-	for _, path := range []string{
-		conversationCollectionPath + "/" + conversationID + "/execution-consents",
-		conversationCollectionPath + "/" + conversationID + "/run-intents",
+	for _, requestCase := range []struct{ method, path string }{
+		{http.MethodGet, conversationCollectionPath + "/" + conversationID + "/execution-consents"},
+		{http.MethodPost, conversationCollectionPath + "/" + conversationID + "/execution-consents"},
+		{http.MethodDelete, executionConsentCollectionPath + "/" + grantID},
+		{http.MethodGet, conversationCollectionPath + "/" + conversationID + "/run-intents"},
+		{http.MethodPost, conversationCollectionPath + "/" + conversationID + "/run-intents"},
 	} {
-		request, err := http.NewRequest(http.MethodGet, "http://forge.test"+path, nil)
+		request, err := http.NewRequest(requestCase.method, "http://forge.test"+requestCase.path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -273,7 +289,8 @@ func assertSnaplinkInertProductionRoutesClosed(t *testing.T, authenticator *auth
 		recorder := httptest.NewRecorder()
 		production.ServeHTTP(recorder, request)
 		if recorder.Code != http.StatusNotFound {
-			t.Fatalf("production execution path %s status=%d body=%q", path, recorder.Code, recorder.Body.String())
+			t.Fatalf("production execution path %s %s status=%d body=%q",
+				requestCase.method, requestCase.path, recorder.Code, recorder.Body.String())
 		}
 	}
 }

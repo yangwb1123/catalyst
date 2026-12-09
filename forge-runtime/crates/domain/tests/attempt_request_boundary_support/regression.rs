@@ -1,6 +1,20 @@
 use super::{check_consumer_fixture, check_lifecycle_consumer_fixture, metadata};
 
 #[test]
+fn explicit_f0_opt_in_cannot_be_moved_extended_or_reused() {
+    let source = include_str!("../../../application/tests/local_execution_target_same_tree.rs");
+    let exact = Some(super::codegen::REVIEWED_F0_OPT_IN_SOURCE);
+    let check = |text, path| super::lex::check_no_attempt_consumer(text, true, path);
+    assert!(check(source, exact).is_ok());
+    for path in [None, Some("crates/application/tests/other.rs")] {
+        assert!(check(source, path).is_err());
+    }
+    let drifted = format!("// Different source\n{source}");
+    assert!(check(&drifted, exact).is_err());
+    assert!(check("#[test]\n#[ignore]\nfn hidden() {}", exact).is_err());
+}
+
+#[test]
 fn dependency_review_remains_exact_for_features_aliases_and_build_hooks() {
     let path = "crates/interfaces/Cargo.toml";
     let source = include_str!("../../../interfaces/Cargo.toml");

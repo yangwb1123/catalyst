@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import stat
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from architecture_decision_record_v2 import validate_document_bytes
 from decision_capsule_contract import SUCCESS_MARKER, load_golden
 from decision_capsule_contract.constants import ATTESTATION_FIELDS
@@ -30,7 +31,7 @@ RUST_REGISTRATION = "forge-runtime/crates/domain/src/lib.rs"
 SCAFFOLD_STATE = ".agent/scaffold-state.json"
 CATALYST_REPOSITORY_FLAVOR = "catalyst_source"
 SCAFFOLDED_REPOSITORY_FLAVOR = "scaffolded_project"
-ROUTE_INCLUSION_SHA256 = "ad2bab6f4ce95f37875f86ba9c547442c723b5688ad4922df395a8667c064d85"
+ROUTE_INCLUSION_SHA256 = "ff3794e9b7f3ce33cdf2a4154caa44ff99b91c0347d069ecb68662d2b1a3a144"
 SCOPE_SHA256 = "8ba82b638e8031f0d1be2b9ea6d522a4b9cf064a4ed532e1f0d3281f2dfe874c"
 SEMANTIC_DECISION_SHA256 = "89c5fb87b1abdd7f8b3fe3cf7bc8759aa43739dfad5f4c79102ba2a26bb4e54b"
 SEMANTIC_DECISION_BODY_SHA256 = "f2b943ad8ec4eac2ac906f6b177313b8ca4a4cc36e64f3ca2f7240657543f820"
@@ -204,7 +205,7 @@ REFERENCE_IMPLEMENTATIONS = {
 }
 NON_CAPABILITY = (
     "ADR-0092/0093 only validate an exact caller-supplied Decision Capsule "
-    "structural replay DAG; Registry v39 keeps both replay controls and all "
+    "structural replay DAG; Registry v44 keeps both replay controls and all "
     "thirty-two attestations false, resolves no external history or Reflection "
     "report, evaluates no model, rule or world state, authenticates no source, "
     "principal, authority, Approval, Grant, result or binding, performs no "
@@ -219,7 +220,7 @@ DETECTOR_ID = "governance.decision_capsule_structural_replay_core_v1_candidate"
 DETECTOR = {
     "argv": ["python3", CHECKER, "--golden", "."],
     "adapter": "standalone.decisionCapsuleStructuralReplayCoreV1PinnedGolden",
-    "positive": "test_registry_is_v39_scope_neutral_structural_candidate",
+    "positive": "test_registry_is_v44_scope_neutral_structural_candidate",
     "negative": "test_scope_argv_authority_completion_and_distribution_drift_fail_closed",
 }
 def _mapping(value): return value if isinstance(value, dict) else {}
@@ -262,8 +263,8 @@ def repository_flavor_issues(repo_root):
     return []
 def registry_issues(data, path):
     issues = []
-    if data.get("version") != 39:
-        issues.append(f"{path}: Decision Capsule candidate requires Registry v39")
+    if data.get("version") != ACTIVE_REGISTRY_VERSION:
+        issues.append(f"{path}: Decision Capsule candidate requires Registry v{ACTIVE_REGISTRY_VERSION}")
     if data.get("decision_capsule_structural_replay_core_v1_candidate_contract") != CONTRACT:
         issues.append(f"{path}: Decision Capsule candidate contract drifted")
     if data.get("scope") != EXPECTED_SCOPE:

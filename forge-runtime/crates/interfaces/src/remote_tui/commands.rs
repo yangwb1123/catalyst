@@ -71,6 +71,7 @@ fn handle_exit<W: Write>(
             state.pending_prompt = None;
             state.pending_run_intent = None;
             state.pending_create = None;
+            state.pending_execution_consent = None;
             return Ok(true);
         }
         writeln!(writer, "A write may have been accepted. Enter retry, or quit --discard-pending to print recovery data and exit.")

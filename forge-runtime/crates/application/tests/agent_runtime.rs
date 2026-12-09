@@ -9,7 +9,9 @@ use std::{
 use forge_runtime_application::{AgentRuntime, ToolCatalog};
 use forge_runtime_domain::{
     Cancellation, Capability, LimitKind, Message, ModelEvent, ModelEventStream, ModelFinishReason,
-    ModelProvider, ModelRequest, RunLimits, RunOutcome, RunRequest, RuntimeEventKind, ToolCall,
+    ModelProvider, ModelRequest, RunLimits, RunOutcome, RunRequest, RuntimeEvent, RuntimeEventKind,
+    ToolCall,
+    execution::fabric::{ExecutionEvidence, WorkspaceReadToolName},
 };
 use forge_runtime_infrastructure::{
     CapStdWorkspaceFactory, MemoryEventSink, ReadFileTool, ScriptedProvider,
@@ -117,17 +119,57 @@ async fn executes_a_tool_and_finishes_with_strictly_ordered_events() {
             "run_finished",
         ]
     );
-    for (index, event) in events.iter().enumerate() {
-        assert_eq!(event.seq, u64::try_from(index + 1).expect("small fixture"));
-        assert_eq!(event.session_id, "session-1");
-        assert_eq!(event.run_id, "run-1");
-    }
+    assert_event_envelopes(events);
+    assert_read_file_evidence(events);
     let tool_results = result
         .messages
         .iter()
         .filter(|message| matches!(message, Message::Tool { .. }))
         .count();
     assert_eq!(tool_results, 1);
+}
+
+fn assert_event_envelopes(events: &[RuntimeEvent]) {
+    for (index, event) in events.iter().enumerate() {
+        assert_eq!(event.seq, u64::try_from(index + 1).expect("small fixture"));
+        assert_eq!(event.session_id, "session-1");
+        assert_eq!(event.run_id, "run-1");
+    }
+}
+
+fn assert_read_file_evidence(events: &[RuntimeEvent]) {
+    let started_sequence = events.iter().find_map(|event| match &event.kind {
+        RuntimeEventKind::ToolStarted { call } if call.name == "read_file" => Some(event.seq),
+        _ => None,
+    });
+    let evidence = events.iter().find_map(|event| match &event.kind {
+        RuntimeEventKind::ToolFinished {
+            name,
+            execution_evidence,
+            ..
+        } if name == "read_file" => execution_evidence.as_ref(),
+        _ => None,
+    });
+    let ExecutionEvidence::LocalWorkspaceReadV2(evidence) = evidence.expect("read evidence") else {
+        panic!("read_file must emit workspace-read v2 evidence");
+    };
+    assert_eq!(evidence.tool_name, WorkspaceReadToolName::ReadFile);
+    assert_eq!(evidence.attempt.tool_invocation.session_id, "session-1");
+    assert_eq!(evidence.attempt.tool_invocation.run_id, "run-1");
+    assert_eq!(evidence.attempt.tool_invocation.tool_call_id, "call-1");
+    assert_eq!(
+        evidence.attempt.tool_invocation.tool_started_sequence,
+        started_sequence.expect("read start")
+    );
+    assert_eq!(evidence.observation.rendered_output_bytes, 5);
+    assert!(!evidence.observation.output_truncated);
+    assert_content_free(evidence);
+}
+
+fn assert_content_free(evidence: &impl serde::Serialize) {
+    let encoded = serde_json::to_string(evidence).expect("evidence serializes");
+    assert!(!encoded.contains("note.txt"));
+    assert!(!encoded.contains("hello"));
 }
 
 #[cfg(unix)]

@@ -1,0 +1,42 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Synthetic order status fixture",
+    "version": "1.0.0",
+    "description": "Isolated scenario contract; not a deployed order API."
+  },
+  "paths": {
+    "/orders/status": {
+      "patch": {
+        "operationId": "changeOrderStatus",
+        "summary": "Submit a synthetic order status command",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderStatusChange"}}}
+        },
+        "responses": {
+          "204": {"description": "Synthetic status command completed"},
+          "400": {"description": "Invalid synthetic status command"},
+          "404": {"description": "Synthetic order not found"},
+          "409": {"description": "Synthetic status command conflicts with fixture state"},
+          "415": {"description": "Unsupported fixture request content type"}
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "OrderStatusChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "commandId": {"type": "string"},
+          "expectedVersion": {"type": "integer"},
+          "orderId": {"type": "string"},
+          "status": {"type": "string", "enum": ["pending", "paid", "shipped"]}
+        },
+        "required": ["commandId", "expectedVersion", "orderId", "status"]
+      }
+    }
+  }
+}

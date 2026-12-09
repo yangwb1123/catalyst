@@ -50,7 +50,7 @@ pub(super) fn execution(value: &RunExecution) -> Result<(), RunStoreError> {
                 return Err(invalid("local intent Agent execution binding is invalid"));
             }
         }
-        RunProvider::OpenAiResponses { .. } => {
+        RunProvider::OpenAiResponses { .. } | RunProvider::OpenAiAgentJsonSchema { .. } => {
             return Err(invalid(
                 "local intent profile requires a supported local Run provider",
             ));

@@ -14,10 +14,20 @@ import sys
 import tarfile
 import tempfile
 
+from forge_runtime_license_materials import write_materials
+
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "x86_64-unknown-linux-gnu"
 SOURCE_PATHS = ["forge-runtime", "scripts/package_forge_runtime.py",
-                "scripts/forge_runtime_release_smoke.py"]
+                "scripts/forge_runtime_release_smoke.py",
+                "scripts/forge_runtime_release_evidence.py",
+                "scripts/forge_runtime_license_materials.py",
+                "scripts/forge_runtime_model_validation.py",
+                "scripts/forge_runtime_model_validation_process.py",
+                "scripts/forge_runtime_model_validation_evidence.py"]
+MODEL_VALIDATION_FILES = ["forge_runtime_model_validation.py",
+                          "forge_runtime_model_validation_process.py",
+                          "forge_runtime_model_validation_evidence.py"]
 
 
 def capture(command, cwd=ROOT):
@@ -130,15 +140,38 @@ def verify_version(binary, version):
 
 def run_smoke(binary, package):
     shutil.copy2(ROOT / "scripts/forge_runtime_release_smoke.py", package / "smoke.py")
+    shutil.copy2(ROOT / "scripts/forge_runtime_release_evidence.py",
+                 package / "forge_runtime_release_evidence.py")
     print("Checking standalone binary with offline provider fixtures...", flush=True)
-    subprocess.run([sys.executable, str(package / "smoke.py"), str(binary),
-                    str(package / "smoke-report.json")], cwd=package, check=True, timeout=180)
+    smoke_env = os.environ.copy()
+    smoke_env["PYTHONDONTWRITEBYTECODE"] = "1"
+    subprocess.run([sys.executable, "-B", str(package / "smoke.py"), str(binary),
+                    str(package / "smoke-report.json")], cwd=package, env=smoke_env,
+                   check=True, timeout=180)
     report = json.loads((package / "smoke-report.json").read_text(encoding="utf-8"))
     if report["status"] != "passed" or report["binary_sha256"] != digest(binary):
         raise ValueError("smoke report does not attest the packaged binary")
 
 
-def write_manifest(package, binary, version, source, dependencies):
+def model_validation_tool(package, binary):
+    for name in MODEL_VALIDATION_FILES:
+        shutil.copy2(ROOT / "scripts" / name, package / name)
+    with tempfile.TemporaryDirectory(prefix="forge-model-plan-check-") as temporary:
+        report = Path(temporary) / "plan.json"
+        subprocess.run([
+            sys.executable, "-B", str(package / MODEL_VALIDATION_FILES[0]), str(binary), str(report),
+            "--model", "packaging-check-model", "--endpoint", "https://provider.invalid/v1",
+        ], cwd=package, env={"PATH": "", "LANG": "C.UTF-8"}, check=True, timeout=15,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        plan = json.loads(report.read_text(encoding="utf-8"))
+        if (plan["status"] != "not_executed" or plan["execution_requested"] is not False
+                or plan["binary_sha256"] != digest(binary)):
+            raise ValueError("model validation tool did not prepare the packaged binary")
+    return {"entrypoint": MODEL_VALIDATION_FILES[0], "files": MODEL_VALIDATION_FILES,
+            "default_status": "not_executed", "requires_explicit_cost_acknowledgment": True}
+
+
+def write_manifest(package, binary, version, source, dependencies, licenses, validation_tool):
     manifest = {
         "name": "forge-runtime", "version": version,
         "release_channel": "local-developer-preview", "target": TARGET,
@@ -153,6 +186,8 @@ def write_manifest(package, binary, version, source, dependencies):
         "binary": binary.name, "binary_size_bytes": binary.stat().st_size,
         "binary_sha256": digest(binary),
         "cargo_lock_sha256": digest(ROOT / "forge-runtime/Cargo.lock"),
+        "license_materials": licenses,
+        "model_validation_tool": validation_tool,
         "validation_report": "smoke-report.json", "real_model_validated": False,
         "cross_device_validated": False, "cross_distribution_validated": False,
         "formal_repository_acceptance": "not established by this packaging command",
@@ -245,9 +280,11 @@ def package_preview(output):
             verify_version(binary, version)
             dependencies = inspect_binary(binary, package)
             run_smoke(binary, package)
+            licenses = write_materials(package, ROOT, TARGET)
+            validation_tool = model_validation_tool(package, binary)
             if source_snapshot() != source:
                 raise ValueError("source changed during packaging; rerun on a stable worktree")
-            write_manifest(package, binary, version, source, dependencies)
+            write_manifest(package, binary, version, source, dependencies, licenses, validation_tool)
             archive = Path(temporary) / (name + ".tar.gz")
             checksum = archive_package(package, archive, write_checksums(package))
             publish_locally(package, archive, checksum, output)

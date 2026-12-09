@@ -104,9 +104,40 @@ fn queue_parser_preserves_cursor_and_exact_intent_selection() {
     assert_eq!(limit, 2);
     assert_eq!(cursor.submitted_at_ms, 17);
     assert_eq!(cursor.intent_id, "i:x");
-    for operation in ["show-intent", "cancel-intent"] {
+    for operation in ["show-intent", "explain-intent", "cancel-intent"] {
         let command = format!("-C /p run {operation} i --owner o");
         assert!(parse_tokens(command.split_whitespace().map(str::to_owned)).is_ok());
+    }
+}
+
+#[test]
+fn explain_intent_requires_exact_read_only_selection() {
+    let command = "-C /p run explain-intent i --owner o";
+    let parsed = parse_tokens(command.split_whitespace().map(str::to_owned)).unwrap();
+    assert_eq!(
+        parsed.command,
+        Command::Run(RunCommand::IntentQueue(IntentQueueCommand::Explain {
+            intent_id: "i".into(),
+            owner: "o".into()
+        }))
+    );
+    for command in [
+        "run explain-intent i --owner o",
+        "--group g run explain-intent i --owner o",
+        "-C /p run explain-intent i",
+        "-C /p run explain-intent --owner o",
+        "-C /p run explain-intent i --owner o --owner o",
+        "-C /p run explain-intent i --owner o --profile p",
+        "-C /p run explain-intent i --owner o --limit 1",
+        "-C /p run explain-intent i --owner o --before 1:i",
+        "-C /p run explain-intent i --owner o --execute",
+        "-C /p run explain-intent i --owner o --retry",
+        "-C /p --idempotency-key k run explain-intent i --owner o",
+    ] {
+        assert!(
+            parse_tokens(command.split_whitespace().map(str::to_owned)).is_err(),
+            "{command}"
+        );
     }
 }
 

@@ -1,0 +1,52 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Synthetic Taskd contract declaration",
+    "version": "0.0.0-proposed",
+    "description": "Synthetic parser fixture; not a deployed or validated Taskd interface."
+  },
+  "paths": {
+    "/tasks": {
+      "post": {
+        "operationId": "createTask",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateTask"}}}
+        },
+        "responses": {
+          "400": {"description": "Example response with no declared content"},
+          "201": {
+            "description": "Example task",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Task"}}}
+          }
+        }
+      },
+      "get": {
+        "operationId": "listTasks",
+        "responses": {
+          "200": {
+            "description": "Example task list",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TaskList"}}}
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "TaskList": {"type": "array", "items": {"type": "object"}},
+      "Task": {
+        "type": "object",
+        "required": ["id", "title"],
+        "properties": {"id": {"type": "string"}, "title": {"type": "string"}},
+        "additionalProperties": false
+      },
+      "CreateTask": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {"title": {"type": "string"}},
+        "additionalProperties": false
+      }
+    }
+  }
+}

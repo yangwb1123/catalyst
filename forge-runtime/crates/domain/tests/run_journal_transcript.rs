@@ -2,16 +2,15 @@ use forge_runtime_domain::{
     LimitKind, Message, PROTOCOL_VERSION, RUN_STORE_VERSION, RunExecution, RunInspection,
     RunJournalCursor, RunLimits, RunOutcome, RunProvider, RunRecord, RunRecoveryState,
     RuntimeEvent, RuntimeEventKind, ToolCall,
-    execution::fabric::{
-        EXECUTION_FABRIC_ABI_VERSION, ExecutionEvidence, ExecutionEvidenceSource, ExecutionTarget,
-        LocalProcessObservation,
-    },
+    execution::fabric::{ExecutionEvidence, ExecutionTarget},
 };
 use serde_json::json;
 
 const PROMPT: &str = "inspect README";
 const REJECTION_MESSAGE: &str = "tool call was not executed";
 
+#[path = "support/run_journal_evidence_v2_cases.rs"]
+mod evidence_v2_tests;
 #[path = "support/run_journal_transcript_cases.rs"]
 mod tests;
 

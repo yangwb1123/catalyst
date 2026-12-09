@@ -7,9 +7,9 @@ use forge_runtime_infrastructure::{
 use super::{
     AgentRuntime, BeginRunDisposition, Cancellation, ConversationHistoryBridge, HumanEventSink,
     MAX_HISTORY_CONTENT_BYTES, PreparedRun, RunInspection, RunRecoveryState, RunResult, RunService,
-    RuntimeError, StartMode, StartOptions, StartOutput, agent_workspace, cancellation_listener,
+    RuntimeError, StartMode, StartOptions, StartOutput, cancellation_listener,
     execution_for_opened, reconcile_terminal, reconcile_terminal_by_id, run_provider,
-    runtime_request,
+    runtime_for_prepared, runtime_request,
 };
 use crate::runtime_domain::{
     BeginRunResult, EventSink, Message, PROTOCOL_VERSION, RuntimeEventKind,
@@ -87,13 +87,7 @@ async fn start_created_seeded_agent(
         history,
         disposition: seed.disposition,
     };
-    let (tools, allowed_capabilities) =
-        agent_workspace::runtime_tools(&prepared.run.execution, prepared.agent_workspace.as_ref())?;
-    let workspace_factory = agent_workspace::runtime_factory(
-        &prepared.run.execution,
-        prepared.agent_workspace.clone(),
-    )?;
-    let runtime = AgentRuntime::new(provider, tools, workspace_factory);
+    let (runtime, allowed_capabilities) = runtime_for_prepared(&prepared, provider)?;
     let request = runtime_request(&prepared, allowed_capabilities);
     let result = execute_seeded_resume(
         &runtime,

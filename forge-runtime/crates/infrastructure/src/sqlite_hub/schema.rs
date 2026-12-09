@@ -9,6 +9,9 @@ pub(super) use database_open::{
     open_database, open_existing_current_read_only_database,
     open_existing_dispatch_preflight_read_only_database,
 };
+#[cfg(test)]
+#[path = "tests/schema_v9_checkpoint/checkpoint.rs"]
+pub(super) mod checkpoint_test_support;
 #[path = "schema_location.rs"]
 mod location;
 #[path = "schema_contract/reentry.rs"]
@@ -89,6 +92,10 @@ fn migrate_or_validate_after_version_read(
     version: i64,
 ) -> Result<(), OpenAttemptError> {
     if version == SCHEMA_VERSION {
+        // Preserve the guarantee that a live writer lock is reported, without
+        // doing a full contract check while holding it.
+        begin_schema_write_transaction(connection)?;
+        connection.execute_batch("ROLLBACK")?;
         return validate_current_in_read_transaction(connection);
     }
     // Build the immutable expected-schema cache before taking SQLite's writer
@@ -96,16 +103,13 @@ fn migrate_or_validate_after_version_read(
     // be expensive; holding BEGIN IMMEDIATE during that work made concurrent
     // first opens exhaust the bounded BUSY/LOCKED retry deadline. Do not
     // validate the target here: another opener may already have migrated it
-    // since the version read. Re-read and validate together under the lock.
+    // since the version read. Re-read under the lock before choosing whether
+    // to migrate atomically or only validate a current read snapshot.
     contract::prepare_expected_schemas()?;
     migrate_or_validate_with_before_final(connection, |_| Ok(()))
 }
 
 fn validate_current_in_read_transaction(connection: &Connection) -> Result<(), OpenAttemptError> {
-    // Preserve open's existing guarantee that a live writer lock is reported,
-    // while keeping full current-schema validation out of the write lock.
-    begin_schema_write_transaction(connection)?;
-    connection.execute_batch("ROLLBACK")?;
     connection.execute_batch("BEGIN")?;
     let result = validate_current_schema(connection);
     match result {
@@ -138,17 +142,32 @@ fn migrate_or_validate_with_before_final(
     connection: &Connection,
     before_final: impl FnOnce(&Connection) -> Result<(), OpenAttemptError>,
 ) -> Result<(), OpenAttemptError> {
+    match migrate_in_write_transaction(connection, before_final)? {
+        SchemaWrite::Migrated => Ok(()),
+        // A concurrent opener finished the migration. We already checked
+        // writer admission; never serialize current-schema scans as writers.
+        SchemaWrite::AlreadyCurrent => validate_current_in_read_transaction(connection),
+    }
+}
+
+enum SchemaWrite {
+    AlreadyCurrent,
+    Migrated,
+}
+
+fn migrate_in_write_transaction(
+    connection: &Connection,
+    before_final: impl FnOnce(&Connection) -> Result<(), OpenAttemptError>,
+) -> Result<SchemaWrite, OpenAttemptError> {
     begin_schema_write_transaction(connection)?;
-    // Data-bearing rebuilds DROP parent tables whose children still carry
-    // rows; under FK enforcement the implicit DELETE violates ON DELETE
-    // RESTRICT mid-batch. Deferring re-checks every FK against the final
-    // (consistent) state at COMMIT (Stage-02 Finding 1).
-    connection.execute_batch("PRAGMA defer_foreign_keys = ON")?;
-    let result = validate_locked_schema(connection, before_final);
+    let result = migrate_locked_schema(connection, before_final);
     match result {
-        Ok(()) => {
-            connection.execute_batch("COMMIT")?;
-            Ok(())
+        Ok(action) => {
+            connection.execute_batch(match action {
+                SchemaWrite::AlreadyCurrent => "ROLLBACK",
+                SchemaWrite::Migrated => "COMMIT",
+            })?;
+            Ok(action)
         }
         Err(error) => {
             let _ = connection.execute_batch("ROLLBACK");
@@ -164,22 +183,26 @@ fn begin_schema_write_transaction(connection: &Connection) -> Result<(), OpenAtt
     Ok(())
 }
 
-fn validate_locked_schema(
+fn migrate_locked_schema(
     connection: &Connection,
     before_final: impl FnOnce(&Connection) -> Result<(), OpenAttemptError>,
-) -> Result<(), OpenAttemptError> {
+) -> Result<SchemaWrite, OpenAttemptError> {
     let version = schema_version(connection)?;
-    let endpoint_only_v25 = contract::validate_migration_source(connection, version)?;
     if version == SCHEMA_VERSION {
-        return Ok(());
+        return Ok(SchemaWrite::AlreadyCurrent);
     }
+    // Data-bearing rebuilds DROP parent tables whose children still carry
+    // rows; defer foreign-key checks until the final consistent state.
+    connection.execute_batch("PRAGMA defer_foreign_keys = ON")?;
+    let endpoint_only_v25 = contract::validate_migration_source(connection, version)?;
     if endpoint_only_v25 {
         migrate_endpoint_only_v25_to_current(connection)?;
     } else {
         migrate_to_current(connection, version)?;
     }
     before_final(connection)?;
-    contract::validate_version(connection, SCHEMA_VERSION).map_err(Into::into)
+    contract::validate_version(connection, SCHEMA_VERSION)?;
+    Ok(SchemaWrite::Migrated)
 }
 
 fn migrate_endpoint_only_v25_to_current(connection: &Connection) -> Result<(), OpenAttemptError> {

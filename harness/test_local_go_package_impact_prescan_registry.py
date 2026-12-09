@@ -7,6 +7,7 @@ import unittest
 import yaml
 
 from agent_engineering.support import engineering, make_temp_repo
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.registry_contract import (
     IMPACT_PRESCAN_NON_CAPABILITY,
     LOCAL_GO_PACKAGE_IMPACT_PRESCAN,
@@ -31,7 +32,7 @@ class LocalGoPackageImpactPrescanRegistryTest(unittest.TestCase):
 
     def test_live_registry_is_pure_evaluator_not_producer(self):
         _, data = self.load_policy()
-        self.assertEqual(data["version"], 39)
+        self.assertEqual(data["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(data["scope"]["shipped_evaluators"],
                          ["local_go_package_impact_prescan", "graph_snapshot",
                           "graph_snapshot_test_source",

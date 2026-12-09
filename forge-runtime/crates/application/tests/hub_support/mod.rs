@@ -69,6 +69,27 @@ impl MemoryHubStore {
 }
 
 impl HubStore for MemoryHubStore {
+    fn conversation_by_id(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Option<Conversation>, HubStoreError> {
+        Ok(self
+            .state()?
+            .conversations
+            .iter()
+            .find(|conversation| conversation.id == conversation_id)
+            .cloned())
+    }
+
+    fn project_by_path(&self, absolute_path: &Path) -> Result<Option<Project>, HubStoreError> {
+        Ok(self
+            .state()?
+            .projects
+            .iter()
+            .find(|project| project.path.as_os_str() == absolute_path.as_os_str())
+            .cloned())
+    }
+
     fn open_project(&self, absolute_path: &Path) -> Result<Project, HubStoreError> {
         let mut state = self.state()?;
         if let Some(project) = state

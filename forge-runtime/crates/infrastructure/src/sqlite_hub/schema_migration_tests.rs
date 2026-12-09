@@ -103,6 +103,8 @@ mod schema_v6_migration_tests;
 mod schema_v7_migration_tests;
 #[path = "tests/schema_v8_migration.rs"]
 mod schema_v8_migration_tests;
+#[path = "tests/schema_v9_checkpoint.rs"]
+mod schema_v9_checkpoint_tests;
 #[path = "tests/schema_v9_migration.rs"]
 mod schema_v9_migration_tests;
 #[path = "../../tests/sqlite_group_agent_graph_execution_schedule_support/mod.rs"]

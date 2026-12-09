@@ -44,6 +44,47 @@ fn show_is_metadata_only_unless_reveal_is_explicit() {
 }
 
 #[test]
+fn provenance_requires_one_exact_read_only_selector() {
+    let parsed = parse(&[
+        "--json",
+        "governance",
+        "journal",
+        "provenance",
+        "claim-record",
+    ]);
+    assert!(parsed.json);
+    assert_eq!(
+        parsed.command,
+        Command::Governance(GovernanceCommand::Journal(
+            GovernanceJournalCommand::Provenance {
+                claim_record_id: "claim-record".into(),
+            }
+        ))
+    );
+    for tokens in [
+        vec!["governance", "journal", "provenance"],
+        vec!["governance", "journal", "provenance", "claim", "second"],
+        vec![
+            "governance",
+            "journal",
+            "provenance",
+            "claim",
+            "--include-record",
+        ],
+        vec![
+            "--idempotency-key",
+            "unused",
+            "governance",
+            "journal",
+            "provenance",
+            "claim",
+        ],
+    ] {
+        assert!(parse_tokens(tokens.into_iter().map(str::to_owned)).is_err());
+    }
+}
+
+#[test]
 fn list_accepts_bounded_filters_in_any_supported_order() {
     let parsed = parse(&[
         "governance",

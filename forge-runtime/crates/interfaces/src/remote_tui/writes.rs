@@ -29,6 +29,9 @@ pub(super) async fn retry_pending<W: Write>(
     state: &mut TuiState,
     writer: &mut W,
 ) -> Result<(), RemoteError> {
+    if state.pending_execution_consent.is_some() {
+        return super::execution_consent::retry_pending(client, state, writer).await;
+    }
     if let Some(conversation_id) = state
         .pending_prompt
         .as_ref()
@@ -56,7 +59,10 @@ pub(super) async fn retry_pending<W: Write>(
     Ok(())
 }
 
-fn pending_write_blocks<W: Write>(state: &TuiState, writer: &mut W) -> Result<bool, RemoteError> {
+pub(super) fn pending_write_blocks<W: Write>(
+    state: &TuiState,
+    writer: &mut W,
+) -> Result<bool, RemoteError> {
     if state.has_pending_write() {
         writeln!(
             writer,

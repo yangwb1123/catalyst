@@ -168,7 +168,7 @@ fn is_bidi(value: char) -> bool {
     )
 }
 
-fn valid_batch_id(value: &str) -> bool {
+pub(super) fn valid_batch_id(value: &str) -> bool {
     value
         .strip_prefix(GOVERNANCE_RECORD_BATCH_ID_PREFIX)
         .is_some_and(lower_sha256)
@@ -273,7 +273,7 @@ pub(crate) fn validate_filter(
     Ok(())
 }
 
-fn lower_sha256(value: &str) -> bool {
+pub(super) fn lower_sha256(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()

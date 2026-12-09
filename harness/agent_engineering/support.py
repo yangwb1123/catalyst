@@ -14,6 +14,7 @@ REPO_ROOT = HARNESS_DIR.parent
 CHECKER = HARNESS_DIR / "agent_engineering_check.py"
 sys.path.insert(0, str(HARNESS_DIR))
 from agent_engineering.contract import PROJECT_REFS  # noqa: E402
+from governance_engineering.transaction_preflight_candidate import GO_PACKAGE as PREFLIGHT_GO_SOURCE  # noqa: E402
 import agent_engineering_check as engineering  # noqa: E402
 
 
@@ -59,16 +60,24 @@ def make_temp_repo():
         "skills/project-snapshot", "skills/context-engineering",
         "skills/evidence-claim-management", "skills/policy-authority",
         "skills/adr-governance", "skills/knowledge-graph-curation",
-        "skills/change-impact-cost-risk",
+        "skills/change-impact-cost-risk", "skills/change-intake-orchestration",
     ):
         _copy_tree(REPO_ROOT / relative, root / relative)
     for relative in (
         "forge-core/internal/kerneloperationalcontract",
         "forge-core/internal/kerneldecisioncontract",
         "forge-core/internal/decisioncapsulecontract",
+        "forge-core/internal/authorizedtransactionspeccontract",
+        "forge-core/internal/proposalboundgrantrequestcontract",
+        "forge-core/internal/grantrequestsetcontract",
+        "forge-core/internal/planningownergraphsnapshot",
+        PREFLIGHT_GO_SOURCE,
         "forge-runtime/crates/domain/src/kernel_operational_contract",
         "forge-runtime/crates/domain/src/kernel_decision_contract",
         "forge-runtime/crates/domain/src/decision_capsule_contract",
+        "forge-runtime/crates/domain/src/authorized_transaction_spec_contract",
+        "forge-runtime/crates/domain/src/proposal_bound_grant_request_contract",
+        "forge-runtime/crates/domain/src/grant_request_set_contract",
         "forge-runtime/crates/domain/src/lib.rs",
     ):
         _copy_optional_source(REPO_ROOT / relative, root / relative)

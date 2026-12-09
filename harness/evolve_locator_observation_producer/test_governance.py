@@ -12,6 +12,7 @@ import yaml
 HARNESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS))
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 import governance_engineering_check as governance
 from agent_engineering.support import engineering, make_temp_repo, replace_once
 
@@ -28,7 +29,7 @@ class EvolveLocatorProducerGovernanceTest(unittest.TestCase):
     def test_registry_freezes_exact_v10_shipped_scope(self):
         path = self.agent_root / "engineering" / "governance-contracts.yml"
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        self.assertEqual(data["version"], 39)
+        self.assertEqual(data["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(
             data["local_evolve_repo_locator_observation_producer"],
             governance.LOCAL_EVOLVE_LOCATOR_OBSERVATION_PRODUCER,

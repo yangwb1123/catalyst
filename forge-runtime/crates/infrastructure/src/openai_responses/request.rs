@@ -73,7 +73,7 @@ pub(super) fn validate_request_bytes(
     Ok(())
 }
 
-fn canonical_json_bytes(value: Value) -> Result<Vec<u8>, ProviderError> {
+pub(super) fn canonical_json_bytes(value: Value) -> Result<Vec<u8>, ProviderError> {
     serde_json::to_vec(&sort_json(value))
         .map_err(|_| protocol_error("provider request could not be encoded"))
 }

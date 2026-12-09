@@ -27,6 +27,12 @@ func DecodeCanonicalAssessment(data []byte) (map[string]any, error) {
 	return decodeCanonicalDocument(data, maxAssessmentBytes, validateAssessment)
 }
 
+// DecodeCanonicalRequestedAction validates an exact detached action without
+// requiring, evaluating or asserting any Grant.
+func DecodeCanonicalRequestedAction(data []byte) (map[string]any, error) {
+	return decodeCanonicalDocument(data, maxAssessmentRequestBytes, validateRequestedAction)
+}
+
 // CanonicalVocabularyJSON validates and encodes a vocabulary without mutation.
 func CanonicalVocabularyJSON(vocabulary map[string]any) ([]byte, error) {
 	return encodeValidated(vocabulary, validateVocabulary)

@@ -3,6 +3,8 @@ use crate::args::parse_tokens;
 
 #[path = "remote_args/changes_tests.rs"]
 mod changes_tests;
+#[path = "remote_args/execution_consent_args_tests.rs"]
+mod execution_consent_args_tests;
 #[path = "remote_args/execution_preview_tests.rs"]
 mod execution_preview_tests;
 #[path = "remote_args/pending_run_intents_tests.rs"]
@@ -137,6 +139,22 @@ fn remote_mutations_require_explicit_idempotency_keys() {
             "1",
             "hello",
         ],
+        vec![
+            "remote",
+            "execution-consent",
+            "grant",
+            "conversation-1",
+            "--expected-project-id",
+            "project-1",
+            "--expected-profile-id",
+            "profile-1",
+            "--expected-profile-sha256",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "--expires-at-ms",
+            "1000",
+            "--confirm-execution-profile",
+        ],
+        vec!["remote", "execution-consent", "revoke", "grant-1"],
     ] {
         let error = parse_tokens(tokens.into_iter().map(str::to_owned)).unwrap_err();
         assert!(error.contains("explicit --idempotency-key"));

@@ -26,6 +26,8 @@ mod client_run_timeline_tests;
 mod credentials;
 #[path = "remote_command_dispatch/mod.rs"]
 mod dispatch;
+#[path = "remote_command/remote_execution_consent_mutation.rs"]
+mod execution_consent_mutation;
 #[path = "remote_command/remote_execution_consent_preview.rs"]
 mod execution_consent_preview;
 #[path = "remote_command/remote_execution_reconciliation_preview.rs"]

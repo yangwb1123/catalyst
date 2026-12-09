@@ -87,10 +87,6 @@ fn assert_execution_consent_rejects_invalid_options() {
         .is_err()
     );
     assert!(
-        parse_remote_command(&["remote", "execution-consent", "grant", "conversation-17",])
-            .is_err()
-    );
-    assert!(
         parse_remote_command(&[
             "remote",
             "execution-consent",

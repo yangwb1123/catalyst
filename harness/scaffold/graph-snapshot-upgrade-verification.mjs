@@ -8,7 +8,7 @@ import { GRAPH_SNAPSHOT_EXPECTED_FILES } from './graph-snapshot-copy-fragment.mj
 
 
 export const GRAPH_SNAPSHOT_LEGACY_FILES = GRAPH_SNAPSHOT_EXPECTED_FILES;
-export const GRAPH_SNAPSHOT_REGISTRY_VERSION = 39;
+export const GRAPH_SNAPSHOT_REGISTRY_VERSION = 45;
 
 export function assertGraphSnapshotRegistryVersion(target) {
   const registry = readFileSync(

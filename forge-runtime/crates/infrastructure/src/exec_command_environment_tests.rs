@@ -1,7 +1,8 @@
 use std::ffi::OsString;
 
 use forge_runtime_domain::execution::fabric::{
-    ENVIRONMENT_DIGEST_ALGORITHM, EnvironmentDigest, MAX_ENVIRONMENT_DIGEST_ENTRIES,
+    ENVIRONMENT_DIGEST_ALGORITHM, EnvironmentDigest, EnvironmentNotCapturedReason,
+    MAX_ENVIRONMENT_DIGEST_ENTRIES,
 };
 
 use super::{
@@ -68,8 +69,13 @@ fn malformed_or_unbounded_safe_values_fail_closed_without_leaking_input() {
     let EnvironmentDigest::NotCaptured { reason } = environment.digest else {
         panic!("oversized value must not produce a captured digest");
     };
-    assert!(reason.contains("exceeds capture bound"));
-    assert!(!reason.contains(&oversized));
+    assert_eq!(
+        reason,
+        EnvironmentNotCapturedReason::SafeEnvironmentValueExceedsCaptureBound
+    );
+    let encoded = serde_json::to_string(&EnvironmentDigest::NotCaptured { reason })
+        .expect("typed failure reason serializes");
+    assert!(!encoded.contains(&oversized));
     // The digest fails closed, while the command path retains the valid
     // allowlisted entry for compatibility with the existing environment
     // filtering behavior.
@@ -81,7 +87,9 @@ fn malformed_or_unbounded_safe_values_fail_closed_without_leaking_input() {
     ]);
     assert!(matches!(
         duplicate.digest,
-        EnvironmentDigest::NotCaptured { reason } if reason.contains("duplicate")
+        EnvironmentDigest::NotCaptured {
+            reason: EnvironmentNotCapturedReason::SafeEnvironmentDuplicateNames
+        }
     ));
 }
 
@@ -90,7 +98,9 @@ fn missing_path_fails_closed_without_a_partial_captured_digest() {
     let environment = capture_from([(OsString::from("HOME"), OsString::from("/fixture/home"))]);
     assert!(matches!(
         environment.digest,
-        EnvironmentDigest::NotCaptured { reason } if reason.contains("PATH")
+        EnvironmentDigest::NotCaptured {
+            reason: EnvironmentNotCapturedReason::SafeEnvironmentMissingPath
+        }
     ));
 }
 
@@ -105,7 +115,9 @@ fn invalid_utf8_safe_values_fail_closed() {
     ]);
     assert!(matches!(
         environment.digest,
-        EnvironmentDigest::NotCaptured { reason } if reason.contains("UTF-8")
+        EnvironmentDigest::NotCaptured {
+            reason: EnvironmentNotCapturedReason::SafeEnvironmentValueInvalidUtf8
+        }
     ));
     assert_eq!(environment.entries.len(), 1);
 }
@@ -124,7 +136,9 @@ fn invalid_utf8_environment_names_fail_closed() {
     ]);
     assert!(matches!(
         environment.digest,
-        EnvironmentDigest::NotCaptured { reason } if reason.contains("name") && reason.contains("UTF-8")
+        EnvironmentDigest::NotCaptured {
+            reason: EnvironmentNotCapturedReason::SafeEnvironmentNameInvalidUtf8
+        }
     ));
     assert_eq!(environment.entries.len(), 1);
 }
@@ -146,9 +160,19 @@ fn environment_digest_validation_rejects_malformed_captured_values() {
         sha256: "a".repeat(64),
         entry_count: MAX_ENVIRONMENT_DIGEST_ENTRIES + 1,
     }));
+    assert!(is_valid_environment_digest(
+        &EnvironmentDigest::NotCaptured {
+            reason: EnvironmentNotCapturedReason::SafeEnvironmentSerializationFailed,
+        }
+    ));
     assert!(!is_valid_environment_digest(
         &EnvironmentDigest::NotCaptured {
-            reason: String::new(),
+            reason: EnvironmentNotCapturedReason::WorkspaceReadHasNoChildProcessEnvironment,
+        }
+    ));
+    assert!(!is_valid_environment_digest(
+        &EnvironmentDigest::NotCaptured {
+            reason: EnvironmentNotCapturedReason::WorkspaceEditHasNoChildProcessEnvironment,
         }
     ));
 }

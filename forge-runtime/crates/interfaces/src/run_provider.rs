@@ -22,6 +22,14 @@ pub fn for_execution(execution: &RunExecution) -> Result<Arc<dyn ModelProvider>,
         | RunProvider::OpenAiAgent {
             endpoint, model, ..
         } => live_provider(endpoint, model),
+        RunProvider::OpenAiAgentJsonSchema {
+            endpoint,
+            model,
+            response_format,
+            ..
+        } => Ok(Arc::new(
+            configured_provider(endpoint, model)?.with_response_schema(response_format)?,
+        )),
     }
 }
 
@@ -38,13 +46,20 @@ pub fn preflight_agent(model: Option<&str>) -> Result<(), Box<dyn Error>> {
 }
 
 fn live_provider(endpoint: &str, model: &str) -> Result<Arc<dyn ModelProvider>, Box<dyn Error>> {
+    Ok(Arc::new(configured_provider(endpoint, model)?))
+}
+
+fn configured_provider(
+    endpoint: &str,
+    model: &str,
+) -> Result<OpenAiResponsesProvider, Box<dyn Error>> {
     let api_key = api_key()?;
     let provider = if endpoint == OPENAI_BASE_URL {
         OpenAiResponsesProvider::new(endpoint, model, api_key)?
     } else {
         OpenAiResponsesProvider::new_self_hosted(endpoint, model, api_key)?
     };
-    Ok(Arc::new(provider))
+    Ok(provider)
 }
 
 fn api_key() -> Result<String, Box<dyn Error>> {

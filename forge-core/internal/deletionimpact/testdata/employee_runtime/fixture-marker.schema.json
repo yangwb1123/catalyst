@@ -1,0 +1,1 @@
+{"$id":"https://example.test/synthetic-employee-runtime-fixture-marker.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"properties":{"event_type":{"const":"fixture.marker"},"schema_id":{"const":"fixture.marker"},"schema_version":{"const":1}},"required":["event_type","schema_id","schema_version"],"type":"object"}

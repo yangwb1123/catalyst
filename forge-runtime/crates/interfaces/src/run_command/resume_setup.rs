@@ -80,6 +80,7 @@ fn runtime_for(
         agent_workspace::runtime_tools(execution, agent_workspace.as_ref())?;
     let workspace_factory = agent_workspace::runtime_factory(execution, agent_workspace)?;
     let runtime = AgentRuntime::new(provider, tools, workspace_factory);
+    let runtime = crate::agent_response_schema::configure_runtime(runtime, execution)?;
     let runtime = match check {
         Some(check) => runtime.with_execution_check(check),
         None => runtime,

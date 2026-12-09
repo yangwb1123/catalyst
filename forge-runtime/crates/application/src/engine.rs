@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use crate::runtime_domain::{
-    Cancellation, EventSink, LimitKind, Message, ModelProvider, ModelRequest, RunExecutionCheck,
-    RunOutcome, RunRequest, RunResult, RuntimeEventKind, ToolCall, WorkspaceReadCapability,
-    WorkspaceReadFactory,
+    AgentResponseSchema, Cancellation, EventSink, LimitKind, Message, ModelProvider, ModelRequest,
+    RunExecution, RunExecutionCheck, RunOutcome, RunRequest, RunResult, RuntimeEventKind, ToolCall,
+    WorkspaceReadCapability, WorkspaceReadFactory,
 };
 
 use crate::{
@@ -30,6 +30,7 @@ pub struct AgentRuntime {
     tools: ToolCatalog,
     workspace_factory: Arc<dyn WorkspaceReadFactory>,
     execution_check: Option<Arc<dyn RunExecutionCheck>>,
+    response_schema: Option<AgentResponseSchema>,
 }
 
 struct ResumeDriver<'request, 'borrow, 'sink> {
@@ -51,6 +52,7 @@ impl AgentRuntime {
             tools,
             workspace_factory,
             execution_check: None,
+            response_schema: None,
         }
     }
 
@@ -60,6 +62,14 @@ impl AgentRuntime {
     #[must_use]
     pub fn with_execution_check(mut self, check: Arc<dyn RunExecutionCheck>) -> Self {
         self.execution_check = Some(check);
+        self
+    }
+
+    /// Requires the final completed answer to satisfy a validated response schema.
+    /// Tool turns, limits and cancellation retain their existing semantics.
+    #[must_use]
+    pub fn with_response_schema(mut self, schema: AgentResponseSchema) -> Self {
+        self.response_schema = Some(schema);
         self
     }
 
@@ -108,7 +118,7 @@ impl AgentRuntime {
             }
             Err(error) => Err(RuntimeError::Workspace(error.to_string())),
         };
-        Self::finish_run(result, &mut emitter)
+        self.finish_run(result, &mut emitter)
     }
 
     fn emit_run_start(
@@ -357,10 +367,53 @@ impl AgentRuntime {
         Ok(action)
     }
 
+    fn bind_resume_response_schema(&self, execution: &RunExecution) -> Result<Self, RuntimeError> {
+        let schema = match &execution.provider {
+            crate::runtime_domain::RunProvider::OpenAiAgentJsonSchema {
+                response_format, ..
+            } => Some(response_format.validate().map_err(|_| {
+                RuntimeError::Protocol("persisted response schema configuration is invalid".into())
+            })?),
+            _ => None,
+        };
+        if self.response_schema.as_ref().is_some_and(|requested| {
+            schema
+                .as_ref()
+                .is_none_or(|stored| requested.schema() != stored.schema())
+        }) {
+            return Err(RuntimeError::Protocol(
+                "response schema disagrees with persisted execution configuration".into(),
+            ));
+        }
+        Ok(Self {
+            provider: self.provider.clone(),
+            tools: self.tools.clone(),
+            workspace_factory: self.workspace_factory.clone(),
+            execution_check: self.execution_check.clone(),
+            response_schema: schema,
+        })
+    }
+
+    fn validate_outcome(&self, outcome: &RunOutcome) -> Result<(), RuntimeError> {
+        if let Some(schema) = &self.response_schema
+            && let RunOutcome::Completed { answer } = outcome
+        {
+            schema
+                .validate_answer(answer)
+                .map_err(|_| RuntimeError::ResponseSchema)?;
+        }
+        Ok(())
+    }
+
     fn finish_run(
+        &self,
         result: Result<RunResult, RuntimeError>,
         emitter: &mut EventEmitter<'_>,
     ) -> Result<RunResult, RuntimeError> {
+        let result = result.and_then(|result| {
+            self.validate_outcome(&result.outcome)?;
+            Ok(result)
+        });
         match result {
             Ok(result) => {
                 emitter.emit(RuntimeEventKind::RunFinished {

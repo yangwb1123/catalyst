@@ -4,10 +4,14 @@ mod hub_support;
 mod aggregate_versions;
 #[path = "hub_contract/bootstrap.rs"]
 mod bootstrap;
+#[path = "hub_contract/conversation_lookup.rs"]
+mod conversation_lookup;
 #[path = "hub_contract/owned_changes.rs"]
 mod owned_changes;
 #[path = "hub_contract/owned_runs.rs"]
 mod owned_runs;
+#[path = "hub_contract/project_lookup.rs"]
+mod project_lookup;
 
 use std::{path::Path, sync::Arc};
 
@@ -22,36 +26,6 @@ use forge_runtime_domain::{
     MAX_CONVERSATION_PROMPT_PAGE_LIMIT,
 };
 use hub_support::MemoryHubStore;
-
-#[test]
-fn open_project_requires_a_normalized_absolute_path() {
-    let service = service();
-
-    assert!(matches!(
-        service.open_project(Path::new("relative/project")),
-        Err(HubError::InvalidProjectPath)
-    ));
-    assert!(matches!(
-        service.open_project(Path::new("/workspace/../escape")),
-        Err(HubError::InvalidProjectPath)
-    ));
-    for path in [
-        "/workspace/./frontend",
-        "/workspace//frontend",
-        "/workspace/frontend/",
-    ] {
-        assert!(matches!(
-            service.open_project(Path::new(path)),
-            Err(HubError::InvalidProjectPath)
-        ));
-    }
-
-    let project = service
-        .open_project(Path::new("/workspace/frontend"))
-        .expect("absolute project opens");
-    assert_eq!(project.name, "frontend");
-    assert_eq!(project.path, Path::new("/workspace/frontend"));
-}
 
 #[test]
 fn global_and_scoped_snapshots_expose_expected_conversations() {

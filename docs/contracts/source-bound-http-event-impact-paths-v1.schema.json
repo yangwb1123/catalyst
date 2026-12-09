@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-bound-http-event-impact-paths-v1.schema.json",
+  "title": "ForgeOS source-bound HTTP/event impact paths v1",
+  "description": "An exact HTTP direct-call witness joined through one captured publish declaration to the selected event sender, optionally followed by native declaration paths. Runtime effects, currentness and system impact remain unobserved or unknown.",
+  "$comment": "Use frozen HTTP/event schema resources offline. Go ReplayHTTPEventBridge rebuilds the checked index and native observations from the same exact bounded capture and compares canonical bytes. Shape alone cannot validate digest preimages, raw source bytes/ranges, native ID equality or membership, association identity, graph continuity, shortest paths, or bounded aggregate wire size. An empty suffix is not a no-impact result and no shape confers G3 or authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "association", "atomic", "authority", "bridge", "canonicalization", "delivery_status", "event", "event_match",
+    "freshness_status", "g3_eligible", "http", "http_prefix", "project_id", "report_sha256", "requires_investigation", "run_id",
+    "source_envelope_sha256", "source_manifest_sha256", "source_snapshot_sha256", "system_impact_status", "trace_status", "unknown_reason_codes"
+  ],
+  "properties": {
+    "api_version": {"const":"forgeos.governance.source-bound-http-event-impact-paths/v1"},
+    "association": {"oneOf":[{"type":"null"},{"$ref":"#/$defs/association"}]},
+    "atomic": {"const":false},
+    "authority": {"const":"none"},
+    "bridge": {"oneOf":[{"type":"null"},{"$ref":"#/$defs/bridge"}]},
+    "canonicalization": {"const":"forgeos.canonical-json/v1"},
+    "delivery_status": {"const":"not_observed"},
+    "event": {"$ref":"#/$defs/nativeIdentity"},
+    "event_match": {"oneOf":[{"type":"null"},{"$ref":"#/$defs/eventMatch"}]},
+    "freshness_status": {"const":"unknown"},
+    "g3_eligible": {"const":false},
+    "http": {"$ref":"#/$defs/nativeIdentity"},
+    "http_prefix": {"oneOf":[{"type":"null"},{"$ref":"#/$defs/httpCallPrefix"}]},
+    "project_id": {"$ref":"#/$defs/identifier"},
+    "report_sha256": {"$ref":"#/$defs/sha256"},
+    "requires_investigation": {"const":true},
+    "run_id": {"$ref":"#/$defs/identifier"},
+    "source_envelope_sha256": {"$ref":"#/$defs/sha256"},
+    "source_manifest_sha256": {"$ref":"#/$defs/sha256"},
+    "source_snapshot_sha256": {"$ref":"#/$defs/sha256"},
+    "system_impact_status": {"const":"unknown"},
+    "trace_status": {"enum":["unknown","declared_publisher_link_observed","declared_cross_surface_paths_observed"]},
+    "unknown_reason_codes": {"type":"array","minItems":2,"maxItems":3,"uniqueItems":true,"items":{"type":"string"}}
+  },
+  "oneOf": [
+    {"$ref":"#/$defs/unknownTrace"},
+    {"$ref":"#/$defs/publisherOnlyTrace"},
+    {"$ref":"#/$defs/downstreamTrace"}
+  ],
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "report_digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "report_digest_domain": "forgeos.governance.source-bound-http-event-impact-paths.v1",
+    "report_digest_preimage": "The whole canonical report with only report_sha256 set to the empty string.",
+    "bridge_identity_domain": "forgeos.governance.declared-publish-association.identity.v1",
+    "evidence_digest_semantics": "Upstream artifact SHA-256 hashes exact native wire bytes, distinct from the native report seal. Replay checks the association path and raw hash, the original native HTTP prefix, the exact sender and all native suffix edge evidence."
+  },
+  "$defs": {
+    "sha256": {"$ref":"source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/hash"},
+    "identifier": {"$ref":"source-bound-declared-event-impact-paths-v1.schema.json#/$defs/identifier"},
+    "eventNodeID": {"$ref":"source-bound-declared-event-impact-paths-v1.schema.json#/$defs/nodeID"},
+    "eventNode": {"$ref":"source-bound-declared-event-impact-paths-v1.schema.json#/$defs/endpointEvidence"},
+    "association": {
+      "$ref": "source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/binding",
+      "properties": {"path":{"pattern":"\\.json(?![\\s\\S])"}}
+    },
+    "httpCallPrefix": {
+      "$ref": "source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/witnessPath",
+      "properties": {"steps":{"$ref":"source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/callSteps"}}
+    },
+    "nativeIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_sha256","report_sha256"],
+      "properties": {
+        "artifact_sha256": {"$ref":"#/$defs/sha256"},
+        "report_sha256": {"$ref":"#/$defs/sha256"}
+      }
+    },
+    "bridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edge_id","from_node_id","relation","to_node_id"],
+      "properties": {
+        "edge_id": {"type":"string","minLength":93,"maxLength":93,"pattern":"^declared-publish-association-[0-9a-f]{64}(?![\\s\\S])"},
+        "from_node_id": {"$ref":"source-bound-http-contract-impact-prescan-v1.schema.json#/$defs/overlayNodeID"},
+        "relation": {"const":"declared_publish_association"},
+        "to_node_id": {"$ref":"#/$defs/eventNodeID"}
+      }
+    },
+    "eventMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edges","nodes","paths","seed_node_id"],
+      "properties": {
+        "edges": {"type":"array","maxItems":96,"uniqueItems":true,"items":{"$ref":"source-bound-declared-event-impact-paths-v1.schema.json#/$defs/edge"}},
+        "nodes": {"type":"array","minItems":1,"maxItems":97,"uniqueItems":true,"items":{"$ref":"#/$defs/eventNode"},"contains":{"$ref":"#/$defs/sendNode"}},
+        "paths": {"type":"array","maxItems":96,"uniqueItems":true,"items":{"$ref":"source-bound-declared-event-impact-paths-v1.schema.json#/$defs/path"}},
+        "seed_node_id": {"$ref":"#/$defs/eventNodeID"}
+      }
+    },
+    "sendNode": {"$ref":"#/$defs/eventNode","properties":{"operation":{"properties":{"action":{"const":"send"}}}}},
+    "unknownTrace": {
+      "properties": {
+        "trace_status": {"const":"unknown"},
+        "bridge": {"type":"null"},
+        "event_match": {"type":"null"},
+        "http_prefix": {"type":"null"}
+      },
+      "oneOf": [
+        {"properties":{"unknown_reason_codes":{"const":["index_not_bound_to_supplied_capture","runtime_event_delivery_not_observed","system_impact_not_established"]}}},
+        {"properties":{"association":{"type":"null"},"unknown_reason_codes":{"const":["explicit_publish_association_not_observed","runtime_event_delivery_not_observed","system_impact_not_established"]}}},
+        {
+          "properties": {
+            "association": {"$ref":"#/$defs/association"},
+            "unknown_reason_codes": {"enum":[
+              ["declared_native_http_call_not_observed","runtime_event_delivery_not_observed","system_impact_not_established"],
+              ["declared_event_sender_not_bound_to_selected_route_and_seed","runtime_event_delivery_not_observed","system_impact_not_established"]
+            ]}
+          }
+        }
+      ]
+    },
+    "joinedTrace": {
+      "properties": {
+        "association": {"$ref":"#/$defs/association"},
+        "bridge": {"$ref":"#/$defs/bridge"},
+        "event_match": {"$ref":"#/$defs/eventMatch"},
+        "http_prefix": {"$ref":"#/$defs/httpCallPrefix"}
+      }
+    },
+    "publisherOnlyTrace": {
+      "$ref": "#/$defs/joinedTrace",
+      "properties": {
+        "trace_status": {"const":"declared_publisher_link_observed"},
+        "event_match": {"properties":{"edges":{"maxItems":0},"nodes":{"maxItems":1},"paths":{"maxItems":0}}},
+        "unknown_reason_codes": {"const":["no_bound_downstream_event_path_observed","runtime_event_delivery_not_observed","system_impact_not_established"]}
+      }
+    },
+    "downstreamTrace": {
+      "$ref": "#/$defs/joinedTrace",
+      "properties": {
+        "trace_status": {"const":"declared_cross_surface_paths_observed"},
+        "event_match": {"properties":{"edges":{"minItems":1},"nodes":{"minItems":2},"paths":{"minItems":1}}},
+        "unknown_reason_codes": {"const":["runtime_event_delivery_not_observed","system_impact_not_established"]}
+      }
+    }
+  }
+}

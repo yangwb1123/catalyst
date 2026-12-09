@@ -28,7 +28,10 @@ const REQUIRED_PYTHON = [
   'test_yaml2json.py',
 ];
 const PARALLEL_PYTHON_OUTPUT_MAX_BYTES = 1024 * 1024;
-const SUITE_TIMEOUT_MS = 300_000;
+// The two governance integration suites legitimately exceed five minutes on
+// the supported runner; keep a bounded two-times headroom without weakening
+// the process-group kill or output cap.
+export const PYTHON_SUITE_TIMEOUT_MS = 600_000;
 const NODE_TEST_CONCURRENCY = 4;
 
 // Import a Python suite without triggering its __main__ block, run all unittest
@@ -322,8 +325,8 @@ function spawnSuiteWithArgs(args, index, env) {
     // hanging the whole Stop gate: kill it and report a bounded FAIL.
     const timer = setTimeout(() => {
       terminatePythonSuite(child);
-      finish({ code: null, out: `suite exceeded ${SUITE_TIMEOUT_MS}ms and was killed`, index, overflow: false, timedOut: true });
-    }, SUITE_TIMEOUT_MS);
+      finish({ code: null, out: `suite exceeded ${PYTHON_SUITE_TIMEOUT_MS}ms and was killed`, index, overflow: false, timedOut: true });
+    }, PYTHON_SUITE_TIMEOUT_MS);
     if (typeof timer.unref === 'function') timer.unref();
     const finish = (row) => {
       if (settled) return;

@@ -1,8 +1,14 @@
 mod cli_intent_run_support;
 #[path = "cli_intent_run/execution.rs"]
 mod execution;
+#[path = "cli_intent_run/explanation.rs"]
+mod explanation;
+#[path = "cli_intent_run/failure_privacy.rs"]
+mod failure_privacy;
 #[path = "cli_intent_run/network_boundary.rs"]
 mod network_boundary;
+#[path = "cli_intent_run/project_lookup.rs"]
+mod project_lookup;
 #[path = "cli_intent_run/runtime_boundary.rs"]
 mod runtime_boundary;
 

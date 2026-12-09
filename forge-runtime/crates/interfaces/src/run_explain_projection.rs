@@ -465,6 +465,7 @@ fn provider_label(provider: &RunProvider) -> &'static str {
         RunProvider::DeterministicRead { .. } => "deterministic_read",
         RunProvider::OpenAiResponses { .. } => "openai_responses",
         RunProvider::OpenAiAgent { .. } => "openai_agent",
+        RunProvider::OpenAiAgentJsonSchema { .. } => "openai_agent_json_schema",
     }
 }
 

@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.local/contracts/authorized-transaction-spec-unsigned-projection-v1.schema.json",
+  "title": "ForgeOS unsigned AuthorizedTransactionSpec structural projection v1",
+  "description": "Structural shadow of the strict Python, Go, and Rust validators. Runtime validators additionally enforce exact canonical bytes, domain-separated digests, ordering, byte ceilings, upstream reseal identity, action scope and dual-budget relations, exact ApprovalRecord resolution, and deterministic projection equality.",
+  "$ref": "#/$defs/closure",
+  "x-forgeos-authority-semantics": {
+    "authorization_decision": "none",
+    "proposal_authority_binding_state": "unavailable_in_upstream_v1",
+    "approval_policy_state": "not_evaluated",
+    "receipt_ids": null,
+    "kernel_signature": null,
+    "all_twenty_two_attestations": false,
+    "positive_result": "STRUCTURALLY_VALID_UNSIGNED_AUTHORIZED_TRANSACTION_SPEC_PROJECTION_V1",
+    "not_authority": "No proposal-bound Grant or Approval, authentication, currentness, revocation, usage reservation or consumption, CAS, persistence, execution, effect, outcome, completion, verifier independence, PDP, route or controller."
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}(?![\\s\\S])"},
+    "approval_policy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["authority_domains", "policy_state", "record_refs", "required_threshold", "separation_of_duties_proof"],
+      "properties": {
+        "authority_domains": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 160}},
+        "policy_state": {"const": "not_evaluated"},
+        "record_refs": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/approval_ref"}},
+        "required_threshold": {"type": "null"},
+        "separation_of_duties_proof": {"type": "null"}
+      }
+    },
+    "projection": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "accountable_owner", "actor", "api_version", "approval_policy", "attestations",
+        "authorization_decision", "authorization_receipt_id", "bindings", "budget",
+        "canonicalization", "capability_grant_ref", "compensation", "completion_condition",
+        "created_at_unix_ms", "decision_transaction_id", "goal_atom_ref",
+        "grant_issuance_receipt_id", "guard_atom_refs", "idempotency_key",
+        "kernel_signature", "kind", "options", "projection_mode", "proof_obligations",
+        "proposal_authority_binding_state", "proposal_sha256", "read_artifact_receipt_refs",
+        "selected_option_id", "selection_basis_sha256", "spec_sha256", "task_binding",
+        "trigger_atom_refs", "verifier", "write_preconditions", "write_slots"
+      ],
+      "properties": {
+        "accountable_owner": {"$ref": "kernel-operational-reference-core-v1.schema.json#/$defs/principal"},
+        "actor": {"$ref": "kernel-operational-reference-core-v1.schema.json#/$defs/principal"},
+        "api_version": {"const": "forgeos.aadm.authorized-transaction-spec-unsigned-projection/v1"},
+        "approval_policy": {"$ref": "#/$defs/approval_policy"},
+        "attestations": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/attestations"},
+        "authorization_decision": {"const": "none"},
+        "authorization_receipt_id": {"type": "null"},
+        "bindings": {"$ref": "kernel-operational-reference-core-v1.schema.json#/$defs/bindings"},
+        "budget": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/budget"},
+        "canonicalization": {"const": "forgeos.canonical-json/v1"},
+        "capability_grant_ref": {"$ref": "kernel-operational-reference-core-v1.schema.json#/$defs/capability_grant_ref"},
+        "compensation": {
+          "allOf": [
+            {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/decision_transaction/properties/compensation"},
+            {"properties": {"applicability": {"const": "not_applicable"}, "capability": {"type": "null"}, "requested_action_sha256": {"type": "null"}}}
+          ]
+        },
+        "completion_condition": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/decision_transaction/properties/completion_condition"},
+        "created_at_unix_ms": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+        "decision_transaction_id": {"type": "string", "pattern": "^decision-transaction-[0-9a-f]{64}(?![\\s\\S])"},
+        "goal_atom_ref": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/atom_ref"},
+        "grant_issuance_receipt_id": {"type": "null"},
+        "guard_atom_refs": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/decision_transaction/properties/guard_atom_refs"},
+        "idempotency_key": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/identifier"},
+        "kernel_signature": {"type": "null"},
+        "kind": {"const": "AuthorizedTransactionSpecUnsignedProjection"},
+        "options": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/decision_transaction/properties/options"},
+        "projection_mode": {"const": "unsigned_pre_signing_structural_projection_only"},
+        "proof_obligations": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/decision_transaction/properties/proof_obligations"},
+        "proposal_authority_binding_state": {"const": "unavailable_in_upstream_v1"},
+        "proposal_sha256": {"$ref": "#/$defs/hash"},
+        "read_artifact_receipt_refs": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/decision_transaction/properties/read_artifact_receipt_refs"},
+        "selected_option_id": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/identifier"},
+        "selection_basis_sha256": {"$ref": "#/$defs/hash"},
+        "spec_sha256": {"$ref": "#/$defs/hash"},
+        "task_binding": {"$ref": "kernel-operational-reference-core-v1.schema.json#/$defs/task_binding"},
+        "trigger_atom_refs": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/decision_transaction/properties/trigger_atom_refs"},
+        "verifier": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/decision_transaction/properties/verifier"},
+        "write_preconditions": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/decision_transaction/properties/write_preconditions"},
+        "write_slots": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/decision_transaction/properties/write_slots"}
+      }
+    },
+    "closure": {
+      "type": "object", "additionalProperties": false,
+      "required": ["api_version", "approval_records", "attestations", "canonicalization", "capability_grant", "closure_id", "closure_sha256", "kind", "requested_action", "result", "transaction", "unsigned_spec"],
+      "properties": {
+        "api_version": {"const": "forgeos.aadm.authorized-transaction-spec-projection-closure/v1"},
+        "approval_records": {"type": "array", "maxItems": 32, "items": {"$ref": "https://forgeos.dev/contracts/approval-record-v1.schema.json#/$defs/record"}},
+        "attestations": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/attestations"},
+        "canonicalization": {"const": "forgeos.canonical-json/v1"},
+        "capability_grant": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/grant"},
+        "closure_id": {"type": "string", "pattern": "^authorized-transaction-spec-projection-closure-[0-9a-f]{64}(?![\\s\\S])"},
+        "closure_sha256": {"$ref": "#/$defs/hash"},
+        "kind": {"const": "AuthorizedTransactionSpecProjectionClosure"},
+        "requested_action": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/requested_action"},
+        "result": {"const": "STRUCTURALLY_VALID_UNSIGNED_AUTHORIZED_TRANSACTION_SPEC_PROJECTION_V1"},
+        "transaction": {"$ref": "kernel-decision-reference-core-v1.schema.json#/$defs/decision_transaction"},
+        "unsigned_spec": {"$ref": "#/$defs/projection"}
+      }
+    }
+  }
+}

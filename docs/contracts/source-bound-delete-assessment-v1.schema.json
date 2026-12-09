@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-bound-delete-assessment-v1.schema.json",
+  "title": "ForgeOS source-bound deletion assessment v1",
+  "description": "Intact evidence for a selected DELETE path, the same-capture data lifecycle preview, and independent lexical query filters for its selected table. It establishes no runtime behavior, permission, review decision, or system-level impact.",
+  "$comment": "Load the referenced contracts from the repository. Schema validation alone cannot verify exact canonical bytes, domain seals, same-capture membership, table/column/range equality across reports, or raw artifact identities. ReplayAssessment independently rebuilds and binds from the original exact inputs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "atomic", "authorization", "canonicalization", "capture", "data_lifecycle",
+    "delete_data_impact", "freshness_status", "query_filter", "report_sha256", "requires_investigation",
+    "system_impact_status"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.source-bound-delete-assessment/v1"},
+    "atomic": {"const": false},
+    "authorization": {"const": "none"},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "capture": {"$ref": "source-bound-data-lifecycle-preview-v1.schema.json#/$defs/capture"},
+    "data_lifecycle": {"$ref": "source-bound-data-lifecycle-preview-v1.schema.json"},
+    "delete_data_impact": {"$ref": "source-bound-delete-data-impact-v1.schema.json"},
+    "freshness_status": {"const": "unknown"},
+    "query_filter": {
+      "oneOf": [{"type": "null"}, {"$ref": "source-bound-sqlite-query-filter-v1.schema.json"}],
+      "description": "Independent evidence for the lifecycle table, never a claim that the DELETE path calls the query. Null when no lifecycle table is observed."
+    },
+    "report_sha256": {"$ref": "source-bound-data-lifecycle-preview-v1.schema.json#/$defs/sha256"},
+    "requires_investigation": {"const": true},
+    "system_impact_status": {"const": "unknown"}
+  },
+  "if": {
+    "properties": {
+      "data_lifecycle": {
+        "properties": {
+          "migration": {"type": "object", "properties": {"status": {"const": "declared_table_observed"}}, "required": ["status"]}
+        },
+        "required": ["migration"]
+      }
+    },
+    "required": ["data_lifecycle"]
+  },
+  "then": {"properties": {"query_filter": {"type": "object"}}},
+  "else": {"properties": {"query_filter": {"type": "null"}}},
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 6299648,
+    "report_digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "report_digest_domain": "forgeos.governance.source-bound-delete-assessment.v1",
+    "report_digest_preimage": "The complete canonical report with only the outer report_sha256 set to the empty string."
+  }
+}

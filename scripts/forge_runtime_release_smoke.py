@@ -2,15 +2,19 @@
 """Exercise a standalone release binary offline; Python is only the test driver."""
 
 import argparse
+from contextlib import closing
 import hashlib
 import http.server
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import threading
+
+import forge_runtime_release_evidence as release_evidence
 
 README_CONTENT = "Standalone binary smoke fixture.\n"
 NOTE_BEFORE = "broken\n"
@@ -46,7 +50,7 @@ def tool_stream(sequence, name, arguments):
     return frames([
         {"type": "response.output_item.added", "item": item},
         {"type": "response.function_call_arguments.done", "item_id": item["id"],
-         "name": name, "arguments": item["arguments"]},
+         "arguments": item["arguments"]},
         {"type": "response.completed",
          "response": {"status": "completed", "output": [item], "usage": None}},
     ])
@@ -223,20 +227,25 @@ class Smoke:
         self.record("missing provider key fails before database creation")
 
     def check_readonly(self):
-        responses = [tool_stream(1, "read_file", {"path": "README.md"}),
+        responses = [tool_stream(1, "list_files", {}),
+                     tool_stream(2, "search_text", {"query": "Standalone"}),
+                     tool_stream(3, "read_file", {"path": "README.md"}),
                      final_stream("read-only inspection complete")]
         with LocalResponses(responses) as server:
             process = self.run(["--state-dir", self.state, "-C", self.workspace, "agent",
                                 "--model", "offline-test-model", "inspect README.md"], server.env)
             require("read-only inspection complete" in process.stdout, "missing Agent answer")
             require("[run] completed" in process.stdout, "read-only Agent did not complete")
-            server.completed(2)
+            server.completed(4)
             names = {tool["name"] for tool in server.requests[0]["tools"]}
             require({"list_files", "read_file", "search_text"} <= names, "missing read tools")
             require(not {"edit_file", "exec_command"} & names, "read-only exposed dev tools")
-            verify_provider_output(server.requests, "call-1", README_CONTENT)
+            verify_provider_output(server.requests, "call-3", README_CONTENT)
         inspection = self.agent_inspection(process)
-        verify_tool_events(inspection["events"], {"read_file": README_CONTENT})
+        verify_tool_events(
+            inspection["events"],
+            {"list_files": None, "search_text": None, "read_file": README_CONTENT},
+        )
         self.record("Agent read-only tools and completion through a local Responses fixture")
 
     def check_dev(self):
@@ -276,6 +285,33 @@ class Smoke:
         require((self.state / "hub.sqlite3").is_file(), "Hub database is missing")
         self.record("Hub remains queryable after both provider fixtures shut down")
 
+    def check_backup_restore(self):
+        expected_run = self.query(["run", "show", self.dev_run_id])["inspection"]
+        expected_sessions = self.query(["-C", self.workspace, "session", "list"])
+        restored = self.temp / "restored-state"
+        restored.mkdir(mode=0o700)
+        database = restored / "hub.sqlite3"
+        # All fixture commands have exited. The test driver uses SQLite's
+        # consistent backup API, then opens the isolated restored state via CLI.
+        with closing(sqlite3.connect(self.state / "hub.sqlite3")) as source:
+            with closing(sqlite3.connect(database)) as destination:
+                source.backup(destination)
+                require(destination.execute("PRAGMA integrity_check").fetchall() == [("ok",)],
+                        "restored database integrity check failed")
+                require(not destination.execute("PRAGMA foreign_key_check").fetchall(),
+                        "restored database has broken references")
+        database.chmod(0o600)
+        original_state = self.state
+        self.state = restored
+        try:
+            require(self.query(["run", "show", self.dev_run_id])["inspection"] == expected_run,
+                    "restored Run differs from the original durable journal")
+            require(self.query(["-C", self.workspace, "session", "list"]) == expected_sessions,
+                    "restored session listing differs from the original")
+        finally:
+            self.state = original_state
+        self.record("consistent backup restores sessions and complete Run in isolated state")
+
     def execute(self):
         with tempfile.TemporaryDirectory(prefix="forge-binary-smoke-") as directory:
             self.prepare(Path(directory))
@@ -286,6 +322,7 @@ class Smoke:
             self.check_readonly()
             self.check_dev()
             self.check_final_hub()
+            self.check_backup_restore()
 
     def write_report(self, status, error=None):
         report = {"status": status, "binary": self.binary.name,
@@ -338,8 +375,22 @@ def verify_tool_events(events, expected):
         name = result["name"]
         require(result["is_error"] is False, f"{name} returned a tool error: {result['output']!r}")
         require(result["truncated"] is False, f"{name} output was truncated")
+        require(type(result.get("output")) is str, f"{name} output is not text")
         if expected[name] is not None:
             require(result["output"] == expected[name], f"{name} returned unexpected file content")
+    verify_local_evidence(events)
+
+
+def process_environment(value):
+    return release_evidence.process_environment(value, require)
+
+
+def local_evidence_profile(result, started):
+    return release_evidence.local_evidence_profile(result, started, require)
+
+
+def verify_local_evidence(events):
+    release_evidence.verify_local_evidence(events, require)
 
 
 def main(argv=None):

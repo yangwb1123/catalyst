@@ -8,8 +8,8 @@ use forge_runtime_domain::{
     MAX_RUN_EVENT_JSON_BYTES, PROTOCOL_VERSION, RUN_STORE_VERSION, RunOutcome, RunRecoveryState,
     RunResumePoint, RunStore, RunStoreError, RuntimeEvent, RuntimeEventKind, ToolCall,
     execution::fabric::{
-        EXECUTION_FABRIC_ABI_VERSION, ExecutionEvidence, ExecutionEvidenceSource, ExecutionTarget,
-        LocalProcessObservation,
+        AttemptRef, ExecutionAttemptV2, ExecutionEvidence, ExecutionTarget, ToolInvocationRef,
+        WorkspaceReadToolName,
     },
 };
 use forge_runtime_infrastructure::{DurableFirstEventSink, SqliteHubStore};
@@ -24,13 +24,15 @@ use run_store_support::{
 
 #[path = "sqlite_run_store/begin_and_append.rs"]
 mod begin_and_append;
+#[path = "sqlite_run_store/evidence_v2_validation.rs"]
+mod evidence_v2_validation;
 #[path = "sqlite_run_store/reconciliation.rs"]
 mod reconciliation;
 #[path = "sqlite_run_store/recovery.rs"]
 mod recovery;
 
 struct Fixture {
-    _root: TempDir,
+    root: TempDir,
     store: SqliteHubStore,
     project_id: String,
     conversation_id: String,
@@ -57,7 +59,7 @@ impl Fixture {
             .append_prompt(&conversation.id, "user", "inspect README", "prompt-key")
             .expect("Prompt");
         Self {
-            _root: root,
+            root,
             store,
             project_id: project.id,
             conversation_id: conversation.id,

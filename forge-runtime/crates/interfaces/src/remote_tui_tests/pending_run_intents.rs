@@ -58,6 +58,8 @@ fn pending_run_intent_state(
 mod instance_retry;
 #[path = "pending_run_intents/metadata.rs"]
 mod metadata;
+#[path = "pending_run_intents/recovery.rs"]
+mod recovery;
 #[path = "pending_run_intents/submission.rs"]
 mod submission;
 #[path = "pending_run_intents/timeline.rs"]

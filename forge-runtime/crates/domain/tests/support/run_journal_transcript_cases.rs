@@ -61,21 +61,17 @@ fn execution_evidence_observation_must_match_the_tool_finished_output() {
 }
 
 fn local_evidence(start_sequence: u64, output_bytes: u64) -> ExecutionEvidence {
-    ExecutionEvidence {
-        v: EXECUTION_FABRIC_ABI_VERSION,
-        attempt_ref: forge_runtime_domain::execution::fabric::AttemptRef {
+    ExecutionEvidence::legacy_local_process_v1(
+        forge_runtime_domain::execution::fabric::AttemptRef {
             session_id: "conversation-1".into(),
             run_id: "run-1".into(),
             tool_started_sequence: start_sequence,
         },
-        target_ref: ExecutionTarget::local().target_ref,
-        source: ExecutionEvidenceSource::LocalProcessObservation,
-        observation: LocalProcessObservation {
-            exit_code: Some(0),
-            rendered_output_bytes: output_bytes,
-            output_truncated: false,
-        },
-    }
+        ExecutionTarget::local().target_ref,
+        Some(0),
+        output_bytes,
+        false,
+    )
 }
 
 #[test]

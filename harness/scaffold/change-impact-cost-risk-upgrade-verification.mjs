@@ -142,7 +142,7 @@ export function assertNoChangeImpactCostRiskInstall(target) {
   }
   const registry = readFileSync(
     join(target, '.agent', 'engineering', 'governance-contracts.yml'), 'utf8');
-  assert.match(registry, /^version: 39$/m);
+  assert.match(registry, /^version: 45$/m);
   assert.match(registry, /^change_impact_cost_risk_portable_projection:$/m);
 }
 

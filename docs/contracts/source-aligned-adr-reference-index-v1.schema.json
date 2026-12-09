@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-aligned-adr-reference-index-v1.schema.json",
+  "title": "Source-aligned ADR reference index v1",
+  "description": "Closed output shape only. Cold exact replay verifies witness equality, ordering, coverage semantics and seals.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "adr_coverage", "api_version", "atomic", "authority_attested",
+    "base_api_version", "base_artifact_sha256", "base_index_sha256",
+    "canonicalization", "documents", "freshness_status", "index_sha256",
+    "project_id", "reference_resolution_status", "reference_rows", "run_id",
+    "source_envelope_sha256", "source_manifest_sha256", "source_snapshot_sha256",
+    "system_knowledge_status"
+  ],
+  "properties": {
+    "adr_coverage": { "enum": ["not_observed", "partial"] },
+    "api_version": { "const": "forgeos.governance.source-aligned-adr-reference-index/v1" },
+    "atomic": { "const": false },
+    "authority_attested": { "const": false },
+    "base_api_version": { "const": "forgeos.governance.source-aligned-partial-observation-index/v2" },
+    "base_artifact_sha256": { "$ref": "#/$defs/digest" },
+    "base_index_sha256": { "$ref": "#/$defs/digest" },
+    "canonicalization": { "const": "forgeos.canonical-json/v1" },
+    "documents": {
+      "type": "array", "maxItems": 16, "uniqueItems": true,
+      "items": { "$ref": "#/$defs/document" }
+    },
+    "freshness_status": { "const": "unknown" },
+    "index_sha256": { "$ref": "#/$defs/digest" },
+    "project_id": { "$ref": "#/$defs/identity" },
+    "reference_resolution_status": { "const": "not_performed" },
+    "reference_rows": {
+      "type": "array", "maxItems": 4096, "uniqueItems": true,
+      "items": { "$ref": "#/$defs/referenceRow" }
+    },
+    "run_id": { "$ref": "#/$defs/identity" },
+    "source_envelope_sha256": { "$ref": "#/$defs/digest" },
+    "source_manifest_sha256": { "$ref": "#/$defs/digest" },
+    "source_snapshot_sha256": { "$ref": "#/$defs/digest" },
+    "system_knowledge_status": { "const": "unknown" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "adr_coverage": { "const": "partial" } } },
+      "then": { "properties": { "documents": { "type": "array", "minItems": 1 }, "reference_rows": { "type": "array", "minItems": 1 } } },
+      "else": { "properties": { "documents": { "type": "array", "maxItems": 0 }, "reference_rows": { "type": "array", "maxItems": 0 } } }
+    }
+  ],
+  "$defs": {
+    "digest": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+    "identity": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[a-z0-9][a-z0-9._:/-]*$(?![\\s\\S])" },
+    "path": {
+      "type": "string", "minLength": 8, "maxLength": 4096,
+      "pattern": "^(?!/|[A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)[^\\\\\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]+\\.md$(?![\\s\\S])"
+    },
+    "family": {
+      "enum": [
+        "affected_node_ids", "approver_refs", "assumption_claim_ids", "context_claim_ids",
+        "decision_driver_claim_ids", "evidence_record_ids", "implementation_refs", "owner_refs",
+        "scope_refs", "supersedes"
+      ]
+    },
+    "referenceRow": {
+      "type": "object", "additionalProperties": false, "required": ["family", "paths", "token"],
+      "properties": {
+        "family": { "$ref": "#/$defs/family" },
+        "paths": {
+          "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true,
+          "items": { "$ref": "#/$defs/path" }
+        },
+        "token": { "type": "string", "minLength": 1, "maxLength": 4096, "pattern": "^[A-Za-z0-9._:/#-]+$(?![\\s\\S])" }
+      }
+    },
+    "document": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "adr_id", "artifact_sha256", "body_sha256", "bytes", "content_sha256", "declaration_sha256",
+        "document_name", "entry_sha256", "path", "path_sha256", "self_sha256", "status"
+      ],
+      "properties": {
+        "adr_id": { "type": "string", "minLength": 8, "maxLength": 8, "pattern": "^ADR-(?!0000)[0-9]{4}$" },
+        "artifact_sha256": { "$ref": "#/$defs/digest" },
+        "body_sha256": { "$ref": "#/$defs/digest" },
+        "bytes": { "type": "integer", "minimum": 1, "maximum": 262144 },
+        "content_sha256": { "$ref": "#/$defs/digest" },
+        "declaration_sha256": { "$ref": "#/$defs/digest" },
+        "document_name": {
+          "type": "string", "maxLength": 255,
+          "pattern": "^ADR-(?!0000)[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*\\.md$(?![\\s\\S])"
+        },
+        "entry_sha256": { "$ref": "#/$defs/digest" },
+        "path": { "$ref": "#/$defs/path" },
+        "path_sha256": { "$ref": "#/$defs/digest" },
+        "self_sha256": { "$ref": "#/$defs/digest" },
+        "status": { "const": "proposed" }
+      }
+    }
+  }
+}

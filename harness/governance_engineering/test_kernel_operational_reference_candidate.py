@@ -16,6 +16,7 @@ import yaml
 HARNESS_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS_ROOT))
 
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 from governance_engineering.kernel_operational_reference_candidate import (
     ATTESTATIONS,
     CANONICAL_REFS,
@@ -58,8 +59,8 @@ class KernelOperationalReferenceCandidateTest(unittest.TestCase):
         self.policy_path = self.agent / "engineering/governance-contracts.yml"
         self.policy = yaml.safe_load(self.policy_path.read_text(encoding="utf-8"))
 
-    def test_registry_is_v39_scope_neutral_structural_candidate(self):
-        self.assertEqual(39, self.policy["version"])
+    def test_registry_is_v44_scope_neutral_structural_candidate(self):
+        self.assertEqual(ACTIVE_REGISTRY_VERSION, self.policy["version"])
         self.assertEqual(
             CONTRACT,
             self.policy["kernel_operational_reference_core_v1_candidate_contract"],

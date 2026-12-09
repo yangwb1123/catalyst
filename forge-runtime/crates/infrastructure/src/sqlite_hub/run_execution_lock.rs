@@ -1,5 +1,5 @@
 use std::{
-    fs, io,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -28,10 +28,25 @@ impl SqliteHubStore {
         if !matches!(self.open_mode, SqliteHubStoreOpenMode::ReadWrite) {
             return Err(unavailable("Run execution requires a read-write Hub"));
         }
-        verify_unique_database_path(&self.database_path)?;
-        let lock_path = execution_lock_path(&self.database_path)?;
-        verify_private_parent(&lock_path)?;
-        let lock_file = open_lock_file(&lock_path).map_err(unavailable)?;
+        RunExecutionGuard::try_acquire_existing_hub(&self.database_path)
+    }
+}
+
+impl RunExecutionGuard {
+    /// Claims the existing Hub's execution slot without opening `SQLite`.
+    ///
+    /// Use before writable setup so a losing contender cannot interfere with
+    /// the owner's WAL/SHM lifecycle. Acquiring the guard does not validate the
+    /// database schema or authorize execution; the caller must still open and
+    /// validate the Hub normally.
+    ///
+    /// # Errors
+    /// Returns a conflict when already owned, or fails closed for an unsafe
+    /// database or lock path or when its identity cannot be verified.
+    pub fn try_acquire_existing_hub(database_path: &Path) -> Result<Self, RunStoreError> {
+        let database = verify_unique_database_path(database_path)?;
+        let lock_path = execution_lock_path(database_path)?;
+        let lock_file = open_lock_file(&lock_path)?;
         let opened = prepare_opened_lock(&lock_file)?;
         lock_file.try_lock().map_err(lock_error)?;
         let named = fs::symlink_metadata(&lock_path).map_err(unavailable)?;
@@ -39,13 +54,18 @@ impl SqliteHubStore {
         if !same_file(&opened, &named) {
             return Err(changed_path());
         }
-        Ok(RunExecutionGuard {
+        if !same_file(&database, &verify_unique_database_path(database_path)?) {
+            return Err(unavailable(
+                "Hub database changed while Run ownership was acquired",
+            ));
+        }
+        Ok(Self {
             _lock_file: lock_file,
         })
     }
 }
 
-fn verify_unique_database_path(path: &Path) -> Result<(), RunStoreError> {
+fn verify_unique_database_path(path: &Path) -> Result<fs::Metadata, RunStoreError> {
     let metadata = fs::symlink_metadata(path).map_err(unavailable)?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(unavailable(
@@ -62,7 +82,7 @@ fn verify_unique_database_path(path: &Path) -> Result<(), RunStoreError> {
             ));
         }
     }
-    Ok(())
+    Ok(metadata)
 }
 
 #[cfg(unix)]
@@ -94,7 +114,7 @@ fn execution_lock_path(database: &Path) -> Result<PathBuf, RunStoreError> {
     Ok(database.with_file_name(name))
 }
 
-fn verify_private_parent(path: &Path) -> Result<(), RunStoreError> {
+fn private_parent(path: &Path) -> Result<(&Path, fs::Metadata), RunStoreError> {
     let parent = path
         .parent()
         .ok_or_else(|| unavailable("Hub execution lock has no parent directory"))?;
@@ -104,7 +124,7 @@ fn verify_private_parent(path: &Path) -> Result<(), RunStoreError> {
     }
     #[cfg(unix)]
     verify_private_mode(&metadata)?;
-    Ok(())
+    Ok((parent, metadata))
 }
 
 fn verify_lock_metadata(metadata: &fs::Metadata) -> Result<(), RunStoreError> {
@@ -179,28 +199,49 @@ fn verify_private_mode(metadata: &fs::Metadata) -> Result<(), RunStoreError> {
 }
 
 #[cfg(unix)]
-fn open_lock_file(path: &Path) -> io::Result<fs::File> {
-    rustix::fs::open(
-        path,
-        rustix::fs::OFlags::RDWR
-            | rustix::fs::OFlags::CREATE
-            | rustix::fs::OFlags::CLOEXEC
-            | rustix::fs::OFlags::NOFOLLOW
-            | rustix::fs::OFlags::NONBLOCK,
-        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+fn open_lock_file(path: &Path) -> Result<fs::File, RunStoreError> {
+    use rustix::fs::{Mode, OFlags, open, openat};
+
+    let (parent_path, named_parent) = private_parent(path)?;
+    let parent = fs::File::from(
+        open(
+            parent_path,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )
+        .map_err(unavailable)?,
+    );
+    let opened_parent = parent.metadata().map_err(unavailable)?;
+    verify_private_mode(&opened_parent)?;
+    if !same_file(&opened_parent, &named_parent) {
+        return Err(changed_path());
+    }
+    let leaf = path
+        .file_name()
+        .ok_or_else(|| unavailable("Hub execution lock path has no file name"))?;
+    let lock = openat(
+        &parent,
+        leaf,
+        OFlags::RDWR | OFlags::CREATE | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+        Mode::RUSR | Mode::WUSR,
     )
-    .map(fs::File::from)
-    .map_err(Into::into)
+    .map_err(unavailable)?;
+    if !same_file(&opened_parent, &private_parent(path)?.1) {
+        return Err(changed_path());
+    }
+    Ok(fs::File::from(lock))
 }
 
 #[cfg(not(unix))]
-fn open_lock_file(path: &Path) -> io::Result<fs::File> {
+fn open_lock_file(path: &Path) -> Result<fs::File, RunStoreError> {
+    private_parent(path)?;
     fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(path)
+        .map_err(unavailable)
 }
 
 #[cfg(unix)]
@@ -309,6 +350,23 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn pre_open_guard_does_not_create_a_lock_through_a_symlinked_state_directory() {
+        let state = tempfile::TempDir::new().expect("state");
+        let database = state.path().join("hub.sqlite3");
+        SqliteHubStore::open(&database).expect("open Hub");
+        let aliases = tempfile::TempDir::new().expect("aliases");
+        let alias = aliases.path().join("state");
+        std::os::unix::fs::symlink(state.path(), &alias).expect("state directory alias");
+
+        assert!(matches!(
+            RunExecutionGuard::try_acquire_existing_hub(&alias.join("hub.sqlite3")),
+            Err(RunStoreError::Unavailable { .. })
+        ));
+        assert!(!execution_lock_path(&database).unwrap().exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn strict_umask_does_not_poison_new_coordination_file() {
         use std::os::unix::fs::PermissionsExt as _;
         use std::process::Command;
@@ -319,15 +377,15 @@ mod tests {
             "strict_umask_does_not_poison_new_coordination_file"
         );
         if let Some(path) = std::env::var_os(CHILD_PATH) {
-            let lock_file =
-                open_lock_file(Path::new(&path)).expect("create lock under strict umask");
-            prepare_opened_lock(&lock_file).expect("harden opened lock");
-            lock_file.try_lock().expect("lock hardened file");
+            let _guard = RunExecutionGuard::try_acquire_existing_hub(Path::new(&path))
+                .expect("acquire execution guard under strict umask");
             return;
         }
 
         let state = tempfile::TempDir::new().expect("state");
-        let lock_path = state.path().join("hub.sqlite3.run-execution.lock");
+        let database = state.path().join("hub.sqlite3");
+        SqliteHubStore::open(&database).expect("open Hub");
+        let lock_path = execution_lock_path(&database).unwrap();
         let executable = std::env::current_exe().expect("test executable");
         let mut command = Command::new("/bin/sh");
         command
@@ -338,7 +396,7 @@ mod tests {
             .arg("--exact")
             .arg(TEST_NAME)
             .arg("--nocapture")
-            .env(CHILD_PATH, &lock_path);
+            .env(CHILD_PATH, &database);
         let output = command.output().expect("strict-umask child");
         assert!(
             output.status.success(),

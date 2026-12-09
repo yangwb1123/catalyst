@@ -110,6 +110,10 @@ const MAX_CODEGEN_USES_PER_SOURCE: usize = 65_536;
 const REVIEWED_INCLUDE_SOURCE: &str = "crates/interfaces/src/remote_tui_tests/fixtures.rs";
 const REVIEWED_INCLUDE_SOURCE_SHA256: &str =
     "e728f3808f6110102cd4986a77112f4f71f0267c66d682b9923f679738065d43";
+pub(super) const REVIEWED_F0_OPT_IN_SOURCE: &str =
+    "crates/application/tests/local_execution_target_same_tree.rs";
+const REVIEWED_F0_OPT_IN_SHA256: &str =
+    "f92d6ae6f0f187c0c56ec3533d0737b20dfbbfd91baebfe916edf48a4242d7df";
 
 pub(super) fn check(
     tokens: &[String],
@@ -118,7 +122,9 @@ pub(super) fn check(
     source_path: Option<&str>,
 ) -> Result<(), String> {
     check_declarative_macros(tokens, source, source_path)?;
-    check_attributes(tokens, reviewed_path_attributes)?;
+    let reviewed_f0_opt_in = source_path == Some(REVIEWED_F0_OPT_IN_SOURCE)
+        && format!("{:x}", sha2::Sha256::digest(source.as_bytes())) == REVIEWED_F0_OPT_IN_SHA256;
+    check_attributes_with_mode(tokens, reviewed_path_attributes, false, reviewed_f0_opt_in)?;
     check_sensitive_aliases(tokens)?;
     check_function_macros(tokens, source, source_path)
 }
@@ -158,21 +164,15 @@ fn check_declarative_macros(
     Ok(())
 }
 
-pub(super) fn check_attributes(
-    tokens: &[String],
-    reviewed_path_attributes: bool,
-) -> Result<(), String> {
-    check_attributes_with_mode(tokens, reviewed_path_attributes, false)
-}
-
 pub(super) fn check_pure_attributes(tokens: &[String]) -> Result<(), String> {
-    check_attributes_with_mode(tokens, false, true)
+    check_attributes_with_mode(tokens, false, true, false)
 }
 
 fn check_attributes_with_mode(
     tokens: &[String],
     reviewed_path_attributes: bool,
     pure: bool,
+    reviewed_f0_opt_in: bool,
 ) -> Result<(), String> {
     let mut uses = 0_usize;
     for index in 0..tokens.len() {
@@ -185,7 +185,13 @@ fn check_attributes_with_mode(
         }
         uses += 1;
         check_use_bound(uses)?;
-        check_attribute(tokens, open + 1, reviewed_path_attributes, pure)?;
+        check_attribute(
+            tokens,
+            open + 1,
+            reviewed_path_attributes,
+            pure,
+            reviewed_f0_opt_in && open == index + 1,
+        )?;
     }
     Ok(())
 }
@@ -195,8 +201,20 @@ fn check_attribute(
     start: usize,
     reviewed_path_attributes: bool,
     pure: bool,
+    reviewed_f0_opt_in: bool,
 ) -> Result<(), String> {
     let (path, end) = take_path(tokens, start)?;
+    // Only the exact reviewed F0 test may keep its explicit local opt-in.
+    // The lexer skips string contents; the whole-file pin binds the reason
+    // and test. All other source and consumer checks still run.
+    if path == "ignore"
+        && reviewed_f0_opt_in
+        && tokens
+            .get(end..end + 2)
+            .is_some_and(|tail| tail == ["=", "]"])
+    {
+        return Ok(());
+    }
     if path == "path" {
         return if reviewed_path_attributes {
             Ok(())

@@ -1,56 +1,29 @@
-use std::{error::Error, fmt, io::Read, sync::Arc};
+use std::{error::Error, io::Read, sync::Arc};
 
 use crate::{
+    agent_response_schema,
     args::{AgentArgs, AgentCommand, Args, MAX_PROMPT_BYTES, validate_prompt},
     run_command::{self, AgentAccess, StartMode, StartOptions, StartOutput},
     run_provider,
     runtime_application::{HubService, RunService, validate_idempotency_key},
     runtime_domain::{
-        BeginRun, BeginRunDisposition, BeginRunResult, BeginRunWithPrompt, Conversation,
-        ConversationScope, RUN_STORE_VERSION, RunExecution, RunOutcome, RunStoreError,
+        AgentResponseSchemaConfig, BeginRun, BeginRunDisposition, BeginRunResult,
+        BeginRunWithPrompt, Conversation, ConversationScope, RUN_STORE_VERSION, RunExecution,
+        RunOutcome,
     },
     state_path::{hub_database_path, idempotency_key, unique_id, unix_time_millis},
 };
 use forge_runtime_infrastructure::{CapStdAgentWorkspace, SqliteHubStore};
 
+#[path = "agent_failure.rs"]
+mod failure;
 #[path = "agent_start_output.rs"]
 mod start_output;
 
+pub(crate) use failure::error_code;
+use failure::{SelectionField, idempotency_conflict, stable_execution_error, stable_setup_error};
+
 const DEFAULT_SESSION_TITLE: &str = "Forge Dev Agent";
-
-#[derive(Debug)]
-pub(crate) struct AgentExecutionError {
-    code: &'static str,
-}
-
-impl AgentExecutionError {
-    #[must_use]
-    pub(crate) const fn code(&self) -> &'static str {
-        self.code
-    }
-}
-
-impl fmt::Display for AgentExecutionError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.code == "explicit_resume_required" {
-            return formatter.write_str(
-                "agent replay is incomplete; explicit run resume is required after inspection",
-            );
-        }
-        if self.code == "execution_conflict" {
-            return formatter.write_str(
-                "another Run is executing for this Hub; inspect the announced durable Run and continue it with explicit run resume",
-            );
-        }
-        write!(
-            formatter,
-            "agent execution failed ({}); inspect the durable Run with run list and run explain",
-            self.code
-        )
-    }
-}
-
-impl Error for AgentExecutionError {}
 
 struct PreparedPrompt {
     session_id: String,
@@ -62,6 +35,7 @@ struct AgentRequest<'a> {
     prompt: &'a str,
     session: Option<&'a str>,
     model: Option<&'a str>,
+    response_schema: Option<&'a str>,
     dev: bool,
     max_turns: u32,
     max_tool_calls: u32,
@@ -83,6 +57,7 @@ async fn execute(
     agent_workspace: CapStdAgentWorkspace,
 ) -> Result<RunOutcome, Box<dyn Error>> {
     let project_path = agent_workspace.canonical_path().to_path_buf();
+    let response_format = agent_response_schema::load(request.response_schema, &project_path)?;
     let access = agent_access(request.dev);
     let execution = requested_execution(
         &agent_workspace,
@@ -91,14 +66,16 @@ async fn execute(
         request.max_turns,
         request.max_tool_calls,
         request.max_output_tokens,
+        response_format.as_ref(),
     )?;
     let (prepared, seed, store) =
-        prepare_prompt(args, &prompt, request.session, &project_path, &execution)?;
+        prepare_prompt(args, &prompt, request.session, &project_path, &execution)
+            .map_err(stable_setup_error)?;
     if seed.disposition == BeginRunDisposition::Created {
         start_output::announce(args, &prepared, &seed.run.run_id, request.dev);
     }
     run_command::start_seeded_agent(
-        start_options(args, &prepared, request, access),
+        start_options(args, &prepared, request, access, response_format.as_ref()),
         seed,
         store,
         project_path,
@@ -113,6 +90,7 @@ fn agent_request(agent: &AgentArgs) -> AgentRequest<'_> {
         prompt,
         session,
         model,
+        response_schema,
         dev,
         max_turns,
         max_tool_calls,
@@ -122,6 +100,7 @@ fn agent_request(agent: &AgentArgs) -> AgentRequest<'_> {
         prompt,
         session: session.as_deref(),
         model: model.as_deref(),
+        response_schema: response_schema.as_deref(),
         dev: *dev,
         max_turns: *max_turns,
         max_tool_calls: *max_tool_calls,
@@ -130,6 +109,12 @@ fn agent_request(agent: &AgentArgs) -> AgentRequest<'_> {
 }
 
 fn validate_agent_preflight(args: &Args, request: &AgentRequest<'_>) -> Result<(), Box<dyn Error>> {
+    #[cfg(not(unix))]
+    if request.response_schema.is_some() {
+        return Err(Box::new(
+            agent_response_schema::SchemaSelectionError::Unsupported,
+        ));
+    }
     if let Some(key) = args.idempotency_key.as_deref() {
         validate_idempotency_key(key)?;
     }
@@ -141,6 +126,7 @@ fn start_options<'a>(
     prepared: &'a PreparedPrompt,
     request: AgentRequest<'a>,
     access: AgentAccess,
+    response_format: Option<&'a AgentResponseSchemaConfig>,
 ) -> StartOptions<'a> {
     StartOptions {
         conversation_id: &prepared.session_id,
@@ -149,6 +135,7 @@ fn start_options<'a>(
         allowed_read_paths: &[],
         mode: StartMode::Agent(access),
         model: request.model,
+        response_format,
         max_output_tokens: request.max_output_tokens,
         output: if args.json {
             StartOutput::JsonLines
@@ -158,29 +145,6 @@ fn start_options<'a>(
         max_turns: request.max_turns,
         max_tool_calls: request.max_tool_calls,
     }
-}
-
-fn stable_execution_error(error: Box<dyn Error>) -> Box<dyn Error> {
-    let code = error
-        .downcast_ref::<run_command::SeededAgentReplayError>()
-        .map(run_command::SeededAgentReplayError::code)
-        .or_else(|| {
-            error
-                .downcast_ref::<crate::runtime_application::RuntimeError>()
-                .map(crate::runtime_application::RuntimeError::code)
-        })
-        .or_else(|| {
-            error
-                .downcast_ref::<RunStoreError>()
-                .and_then(run_store_execution_code)
-        })
-        .unwrap_or("agent_execution_failed");
-    drop(error);
-    Box::new(AgentExecutionError { code })
-}
-
-fn run_store_execution_code(error: &RunStoreError) -> Option<&'static str> {
-    matches!(error, RunStoreError::Conflict { .. }).then_some("execution_conflict")
 }
 
 fn resolve_prompt(argument: &str, input: &mut impl Read) -> Result<String, Box<dyn Error>> {
@@ -287,6 +251,7 @@ fn requested_execution(
     max_turns: u32,
     max_tool_calls: u32,
     max_output_tokens: u32,
+    response_format: Option<&AgentResponseSchemaConfig>,
 ) -> Result<RunExecution, Box<dyn Error>> {
     Ok(run_command::execution_for_opened(
         &StartOptions {
@@ -296,6 +261,7 @@ fn requested_execution(
             allowed_read_paths: &[],
             mode: StartMode::Agent(access),
             model,
+            response_format,
             max_output_tokens,
             output: StartOutput::Human,
             max_turns,
@@ -321,7 +287,7 @@ fn replay_existing_prompt(
     validate_existing_project(hub, project_path, &existing.project_id)?;
     validate_existing_session(hub, &existing, selected_session)?;
     if existing.execution != *execution {
-        return Err(idempotency_conflict("configuration"));
+        return Err(idempotency_conflict(SelectionField::Configuration));
     }
     let replayed = runs.begin_run_with_prompt(&BeginRunWithPrompt {
         run: BeginRun {
@@ -356,13 +322,11 @@ fn validate_existing_project(
     existing_id: &str,
 ) -> Result<(), Box<dyn Error>> {
     let matches = hub
-        .global_snapshot()?
-        .projects
-        .into_iter()
-        .any(|project| project.id == existing_id && project.path == requested_path);
+        .project_by_path(requested_path)?
+        .is_some_and(|project| project.id == existing_id);
     matches
         .then_some(())
-        .ok_or_else(|| idempotency_conflict("project"))
+        .ok_or_else(|| idempotency_conflict(SelectionField::Project))
 }
 
 fn validate_existing_session(
@@ -371,20 +335,17 @@ fn validate_existing_session(
     selected: Option<&str>,
 ) -> Result<(), Box<dyn Error>> {
     if selected.is_some_and(|session| session != existing.conversation_id) {
-        return Err(idempotency_conflict("session"));
+        return Err(idempotency_conflict(SelectionField::Session));
     }
     let scope = ConversationScope::Project(existing.project_id.clone());
-    let expected = hub.list_sessions(&scope)?.into_iter().any(|session| {
-        session.id == existing.conversation_id
-            && (selected.is_some() || session.title == DEFAULT_SESSION_TITLE)
-    });
+    let expected = hub
+        .session_by_id(&existing.conversation_id)?
+        .is_some_and(|session| {
+            session.scope == scope && (selected.is_some() || session.title == DEFAULT_SESSION_TITLE)
+        });
     expected
         .then_some(())
-        .ok_or_else(|| idempotency_conflict("session"))
-}
-
-fn idempotency_conflict(field: &str) -> Box<dyn Error> {
-    format!("agent idempotency conflict: {field} differs from the existing Run").into()
+        .ok_or_else(|| idempotency_conflict(SelectionField::Session))
 }
 
 fn selected_workspace(args: &Args) -> Result<CapStdAgentWorkspace, Box<dyn Error>> {
@@ -403,12 +364,9 @@ fn resolve_session(
 ) -> Result<Conversation, Box<dyn Error>> {
     if let Some(id) = selected {
         return service
-            .list_sessions(scope)?
-            .into_iter()
-            .find(|session| session.id == id)
-            .ok_or_else(|| {
-                format!("session '{id}' does not belong to the selected Project").into()
-            });
+            .session_by_id(id)?
+            .filter(|session| session.scope == *scope)
+            .ok_or_else(failure::session_selection_error);
     }
     let key = format!("forge-dev-agent-session:{project_id}");
     Ok(service.create_session(scope, DEFAULT_SESSION_TITLE, &key)?)

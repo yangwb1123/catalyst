@@ -10,6 +10,7 @@ pub const MAX_OUTPUT_TOKENS: u32 = 32_768;
 pub(crate) const MAX_PROMPT_BYTES: usize = 256 * 1024;
 const MAX_SESSION_BYTES: usize = 128;
 const MAX_MODEL_BYTES: usize = 128;
+const MAX_SCHEMA_PATH_BYTES: usize = 4_096;
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct AgentArgs {
@@ -22,6 +23,7 @@ pub enum AgentCommand {
         prompt: String,
         session: Option<String>,
         model: Option<String>,
+        response_schema: Option<String>,
         dev: bool,
         max_turns: u32,
         max_tool_calls: u32,
@@ -33,6 +35,7 @@ pub enum AgentCommand {
 struct Options {
     session: Option<String>,
     model: Option<String>,
+    response_schema: Option<String>,
     dev: bool,
     max_turns: Option<u32>,
     max_tool_calls: Option<u32>,
@@ -48,6 +51,7 @@ pub fn parse(tokens: &mut VecDeque<String>) -> Result<AgentArgs, String> {
             prompt,
             session: options.session,
             model: options.model,
+            response_schema: options.response_schema,
             dev: options.dev,
             max_turns: options.max_turns.unwrap_or(DEFAULT_MAX_TURNS),
             max_tool_calls: options.max_tool_calls.unwrap_or(DEFAULT_MAX_TOOL_CALLS),
@@ -93,6 +97,11 @@ fn parse_option(
             let value = option_value(tokens, option)?;
             validate_label(&value, option, MAX_MODEL_BYTES)?;
             set_once(&mut options.model, value, option)
+        }
+        "--response-schema" => {
+            let value = option_value(tokens, option)?;
+            validate_label(&value, option, MAX_SCHEMA_PATH_BYTES)?;
+            set_once(&mut options.response_schema, value, option)
         }
         "--dev" if !options.dev => {
             options.dev = true;
@@ -265,6 +274,41 @@ mod tests {
     }
 
     #[test]
+    fn response_schema_is_an_explicit_agent_only_path_option() {
+        let parsed = parse_args(["--response-schema", "result.schema.json", "inspect"])
+            .expect("schema path option");
+        let AgentCommand::Run {
+            response_schema, ..
+        } = parsed.command;
+        assert_eq!(response_schema.as_deref(), Some("result.schema.json"));
+        let parsed = parse_args(["inspect", "--response-schema", "literal.json"])
+            .expect("tokens after prompt stay literal");
+        let AgentCommand::Run {
+            prompt,
+            response_schema,
+            ..
+        } = parsed.command;
+        assert_eq!(prompt, "inspect --response-schema literal.json");
+        assert!(response_schema.is_none());
+    }
+
+    #[test]
+    fn response_schema_rejects_missing_duplicate_empty_and_control_paths() {
+        assert_error(["--response-schema"], "requires a value");
+        assert_error(["--response-schema", "--dev", "p"], "requires a value");
+        assert_error(["--response-schema", "", "p"], "non-empty");
+        assert_error(
+            ["--response-schema", "bad\npath", "p"],
+            "control characters",
+        );
+        assert_error(
+            ["--response-schema", "one", "--response-schema", "two", "p"],
+            "more than once",
+        );
+        assert_error(["--response-schemas", "one", "p"], "unknown agent option");
+    }
+
+    #[test]
     fn missing_prompt_and_unknown_or_duplicate_options_fail() {
         assert_error([], "agent prompt is required");
         assert_error(["--"], "agent prompt is required");
@@ -341,6 +385,7 @@ mod tests {
                 prompt: prompt.into(),
                 session: session.map(str::to_owned),
                 model: model.map(str::to_owned),
+                response_schema: None,
                 dev,
                 max_turns,
                 max_tool_calls,

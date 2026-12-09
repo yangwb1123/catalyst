@@ -1,9 +1,9 @@
 api_version: forgeos.agent-engineering/v1
 kind: GovernanceContractRegistry
 status: active_contract
-runtime_binding: cross_language_codec_local_journal_semantic_view_atom_projection_context_package_capability_grant_approval_record_transition_receipt_and_knowledge_update_proposal_contract_only_authenticated_bootstrap_repo_read_grant_issuance_authenticated_bootstrap_repo_read_execution_artifact_command_evolve_locator_adapters_local_gate_command_evolve_locator_and_go_package_dependency_graph_producers_shadow_local_go_package_impact_prescan_graph_snapshot_partial_projector_and_proposed_adr_v2_capability_registry_exact_resolver_and_planning_capability_ownership_projection_and_project_source_snapshot_evaluators_with_linux_local_project_source_snapshot_producer_and_portable_context_engineering_skill_and_portable_evidence_claim_validation_skill_and_portable_policy_authority_declaration_assessment_skill_and_portable_adr_governance_proposed_document_validation_skill_and_portable_knowledge_graph_curation_partial_projection_skill_and_portable_change_impact_cost_risk_lexical_prescan_projection_skill_and_proposed_work_intent_v1_candidate_contract_source_distribution_only_and_proposed_authenticated_adr_approval_v1_structural_prerequisite_candidate_source_distribution_only_with_catalyst_repository_only_go_authority_evidence_and_proposed_authenticated_adr_lifecycle_v1_structural_candidate_source_distribution_only_with_catalyst_repository_only_authenticated_adr_lifecycle_v1_go_authority_evidence_and_source_only_governance_distribution_and_proposed_legacy_governance_read_import_v1_unverified_read_only_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_parity_and_proposed_kernel_operational_reference_core_v1_structural_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_and_rust_parity_and_proposed_kernel_decision_reference_core_v1_structural_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_and_rust_parity_and_proposed_decision_capsule_structural_replay_core_v1_structural_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_and_rust_parity
+runtime_binding: cross_language_codec_local_journal_semantic_view_atom_projection_context_package_capability_grant_approval_record_transition_receipt_and_knowledge_update_proposal_contract_only_authenticated_bootstrap_repo_read_grant_issuance_authenticated_bootstrap_repo_read_execution_artifact_command_evolve_locator_adapters_local_gate_command_evolve_locator_and_go_package_dependency_graph_producers_shadow_local_go_package_impact_prescan_graph_snapshot_partial_projector_and_proposed_adr_v2_capability_registry_exact_resolver_and_planning_capability_ownership_projection_and_project_source_snapshot_evaluators_with_linux_local_project_source_snapshot_producer_and_portable_context_engineering_skill_and_portable_evidence_claim_validation_skill_and_portable_policy_authority_declaration_assessment_skill_and_portable_adr_governance_proposed_document_validation_skill_and_portable_knowledge_graph_curation_partial_projection_skill_and_portable_change_impact_cost_risk_lexical_prescan_projection_skill_and_proposed_work_intent_v1_candidate_contract_source_distribution_only_and_proposed_authenticated_adr_approval_v1_structural_prerequisite_candidate_source_distribution_only_with_catalyst_repository_only_go_authority_evidence_and_proposed_authenticated_adr_lifecycle_v1_structural_candidate_source_distribution_only_with_catalyst_repository_only_authenticated_adr_lifecycle_v1_go_authority_evidence_and_source_only_governance_distribution_and_proposed_legacy_governance_read_import_v1_unverified_read_only_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_parity_and_proposed_kernel_operational_reference_core_v1_structural_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_and_rust_parity_and_proposed_kernel_decision_reference_core_v1_structural_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_and_rust_parity_and_proposed_decision_capsule_structural_replay_core_v1_structural_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_and_rust_parity_and_portable_change_intake_orchestration_exact_work_intent_v1_validation_skill_and_proposed_authorized_transaction_spec_unsigned_projection_v1_structural_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_and_rust_parity_and_proposed_proposal_bound_grant_request_v1_structural_binding_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_and_rust_parity_and_proposed_grant_request_set_v1_structural_aggregation_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_and_rust_parity_and_proposed_planning_capability_owner_partial_graph_snapshot_v1_candidate_with_source_only_python_distribution_and_catalyst_repository_only_go_parity_and_proposed_transaction_consistency_preflight_v1_catalyst_source_governance_only
 owner: governance
-version: 39
+version: 45
 completion_authority: forge_accept
 
 scope:
@@ -2473,6 +2473,399 @@ decision_capsule_structural_replay_core_v1_candidate_contract:
     world_state_resolution_attestation: false
   persistence: none
 
+authorized_transaction_spec_unsigned_projection_v1_candidate_contract:
+  profile_id: authorized_transaction_spec_unsigned_projection_v1
+  decision_status: proposed
+  delivery: source_distributed_python_structural_projection_with_catalyst_repository_only_go_and_rust_parity
+  mode: exact_caller_supplied_unsigned_authorized_transaction_spec_projection_closure_validation
+  identity:
+    two_object_projection_closure: true
+    exact_upstream_record_embedding: true
+    projection_specific_domain_seals: true
+  input_boundary:
+    checker_argv: [python3, harness/authorized_transaction_spec_contract_check.py, --golden, .]
+    detector_validates_only_the_pinned_golden: true
+    explicit_file_mode_is_standalone_not_registry_supplied: true
+    stdin_repository_discovery_clock_database_network_or_cache: false
+  implementation:
+    python: source_distributed_strict_pure_contract_with_existing_prior_dependencies
+    go: catalyst_repository_only_cross_language_parity_not_scaffolded
+    rust: catalyst_repository_only_cross_language_parity_not_scaffolded
+    rust_registration: unique_module_declaration_not_whole_file_pinned
+    exact_three_language_golden: true
+  source_distribution:
+    copies_exact_thirteen_file_core_and_three_file_governance: true
+    reuses_prior_dependencies_without_reownership: true
+    copies_go_rust_or_runtime_registration: false
+    installs_skill_route_adapter_service_product_command_pdp_controller_or_runtime: false
+    adds_registry_scope_kind_evaluator_producer_projector_or_runtime_profile: false
+  completion:
+    unsigned_authorized_transaction_spec_structural_projection_repository_slice_complete: true
+    authorized_transaction_spec_complete: false
+    proposal_authority_binding_complete: false
+    authorization_receipt_complete: false
+    grant_issuance_receipt_complete: false
+    kernel_signature_complete: false
+    authenticated_pdp_complete: false
+    controller_complete: false
+    authority_promotion_complete: false
+  effective_semantics:
+    authorization_decision: none
+    proposal_authority_binding_state: unavailable_in_upstream_v1
+    approval_policy_state: not_evaluated
+    authorization_receipt_id: null
+    grant_issuance_receipt_id: null
+    kernel_signature: null
+    required_threshold: null
+    separation_of_duties_proof: null
+    required_compensation_supported: false
+  positive_result: STRUCTURALLY_VALID_UNSIGNED_AUTHORIZED_TRANSACTION_SPEC_PROJECTION_V1
+  attestations:
+    approval_authentication_attestation: false
+    authority_attestation: false
+    authorization_attestation: false
+    binding_authentication_attestation: false
+    cas_attestation: false
+    completion_attestation: false
+    content_provenance_attestation: false
+    effect_attestation: false
+    event_append_attestation: false
+    execution_attestation: false
+    grant_authentication_attestation: false
+    hard_guard_attestation: false
+    instruction_attestation: false
+    outcome_attestation: false
+    permission_attestation: false
+    persistence_attestation: false
+    principal_authentication_attestation: false
+    source_resolution_attestation: false
+    transition_attestation: false
+    truth_attestation: false
+    usage_measurement_attestation: false
+    verifier_independence_attestation: false
+  persistence: none
+
+proposal_bound_grant_request_v1_candidate_contract:
+  profile_id: proposal_bound_grant_request_v1
+  decision_status: proposed
+  delivery: source_distributed_python_structural_binding_with_catalyst_repository_only_go_and_rust_parity
+  mode: exact_caller_supplied_proposal_bound_grant_request_closure_validation
+  identity:
+    request_and_outer_closure: true
+    complete_grant_and_ordered_approval_envelope_digests: true
+    structural_binding_without_authority_promotion: true
+  input_boundary:
+    checker_argv: [python3, harness/proposal_bound_grant_request_contract_check.py, --golden, .]
+    detector_validates_only_the_pinned_golden: true
+    explicit_file_mode_is_standalone_not_registry_supplied: true
+    stdin_repository_discovery_clock_database_network_or_cache: false
+  implementation:
+    python: source_distributed_strict_pure_contract_with_prior_dependencies
+    go: catalyst_repository_only_cross_language_parity_not_scaffolded
+    rust: catalyst_repository_only_cross_language_parity_not_scaffolded
+    rust_registration: unique_module_declaration_not_whole_file_pinned
+    exact_three_language_golden: true
+  source_distribution:
+    copies_exact_thirteen_file_core_and_three_file_governance: true
+    reuses_prior_dependencies_without_reownership: true
+    copies_go_rust_or_runtime_registration: false
+    installs_skill_route_adapter_service_product_command_pdp_controller_or_runtime: false
+    adds_registry_scope_kind_evaluator_producer_projector_or_runtime_profile: false
+  completion:
+    proposal_bound_grant_request_structural_repository_slice_complete: true
+    proposal_authority_binding_complete: false
+    authorized_transaction_spec_complete: false
+    authorization_receipt_complete: false
+    grant_issuance_receipt_complete: false
+    kernel_signature_complete: false
+    authenticated_pdp_complete: false
+    controller_complete: false
+    authority_promotion_complete: false
+  effective_semantics:
+    authorization_decision: none
+    proposal_binding_state: structurally_bound_unauthenticated
+    requester_authentication_state: not_evaluated
+    grant_authentication_state: not_evaluated
+    approval_authentication_state: not_evaluated
+    authorization_receipt_id: null
+    grant_issuance_receipt_id: null
+    kernel_signature: null
+    currentness_state: not_evaluated
+    revocation_state: not_evaluated
+    usage_reservation_state: not_evaluated
+    persistence: none
+  positive_result: STRUCTURALLY_VALID_PROPOSAL_BOUND_GRANT_REQUEST_V1
+  attestations:
+    approval_authentication_attestation: false
+    authority_attestation: false
+    authorization_attestation: false
+    binding_authentication_attestation: false
+    cas_attestation: false
+    completion_attestation: false
+    content_provenance_attestation: false
+    effect_attestation: false
+    event_append_attestation: false
+    execution_attestation: false
+    grant_authentication_attestation: false
+    hard_guard_attestation: false
+    instruction_attestation: false
+    outcome_attestation: false
+    permission_attestation: false
+    persistence_attestation: false
+    principal_authentication_attestation: false
+    source_resolution_attestation: false
+    transition_attestation: false
+    truth_attestation: false
+    usage_measurement_attestation: false
+    verifier_independence_attestation: false
+
+grant_request_set_v1_candidate_contract:
+  profile_id: grant_request_set_v1
+  decision_status: proposed
+  delivery: source_distributed_python_structural_set_with_catalyst_repository_only_go_and_rust_parity
+  mode: exact_caller_supplied_proposal_bound_preissuance_request_set_validation
+  identity:
+    exact_three_entry_set: true
+    roles: [compensation, primary, verifier]
+    total_caller_declared_relation_matrix: true
+    approval_refs: unresolved_declarations_only
+  input_boundary:
+    checker_argv: [python3, harness/grant_request_set_contract_check.py, --golden, .]
+    detector_validates_only_the_pinned_golden: true
+    explicit_file_mode_is_standalone_not_registry_supplied: true
+    stdin_repository_discovery_clock_database_network_or_cache: false
+  implementation:
+    python: source_distributed_strict_pure_contract_with_prior_dependencies
+    go: catalyst_repository_only_exact16_cross_language_parity_not_scaffolded
+    rust: catalyst_repository_only_exact12_cross_language_parity_not_scaffolded
+    rust_registration: unique_module_declaration_not_whole_file_pinned
+    exact_three_language_golden: true
+  source_distribution:
+    copies_exact_thirteen_file_core_and_three_file_governance: true
+    reuses_prior_dependencies_without_reownership: true
+    copies_go_rust_or_runtime_registration: false
+    installs_skill_route_adapter_service_command_pdp_controller_or_runtime: false
+    adds_registry_scope_kind_evaluator_producer_projector_or_runtime_profile: false
+  completion:
+    grant_request_set_structural_repository_slice_complete: true
+    grant_request_set_complete: false
+    proposal_authority_binding_complete: false
+    policy_evaluation_complete: false
+    separation_of_duty_evaluation_complete: false
+    grant_issuance_receipt_complete: false
+    authorization_receipt_complete: false
+    kernel_signature_complete: false
+    authenticated_pdp_complete: false
+    controller_complete: false
+    authority_promotion_complete: false
+  effective_semantics:
+    authorization_decision: none
+    proposal_binding_state: structurally_bound_unauthenticated
+    requester_authentication_state: not_evaluated
+    grant_authentication_state: not_evaluated
+    approval_authentication_state: not_evaluated
+    policy_evaluation_state: not_evaluated
+    scope_evaluation_state: not_evaluated
+    separation_of_duty_evaluation_state: not_evaluated
+    budget_evaluation_state: not_evaluated
+    final_risk_evaluation_state: not_evaluated
+    grant_issuance_state: not_performed
+    authorization_receipt_id: null
+    grant_issuance_receipt_id: null
+    kernel_signature: null
+    persistence: none
+  positive_result: STRUCTURALLY_VALID_GRANT_REQUEST_SET_V1
+  attestations:
+    approval_authentication_attestation: false
+    authority_attestation: false
+    authorization_attestation: false
+    binding_authentication_attestation: false
+    cas_attestation: false
+    completion_attestation: false
+    content_provenance_attestation: false
+    effect_attestation: false
+    event_append_attestation: false
+    execution_attestation: false
+    grant_authentication_attestation: false
+    hard_guard_attestation: false
+    instruction_attestation: false
+    outcome_attestation: false
+    permission_attestation: false
+    persistence_attestation: false
+    principal_authentication_attestation: false
+    source_resolution_attestation: false
+    transition_attestation: false
+    truth_attestation: false
+    usage_measurement_attestation: false
+    verifier_independence_attestation: false
+  persistence: none
+
+planning_capability_owner_graph_snapshot_v1_candidate_contract:
+  profile_id: planning-capability-owner-partial-graph-snapshot-v1
+  decision_status: proposed
+  delivery: source_distributed_python_projection_with_catalyst_repository_only_go_parity
+  mode: exact_two_input_declared_planning_primary_owner_partial_graph_projection
+  input_boundary:
+    checker_argv: [python3, harness/planning_capability_owner_graph_snapshot_contract_check.py, --golden, .]
+    detector_validates_only_the_pinned_golden: true
+    explicit_file_mode_is_standalone_not_registry_supplied: true
+    stdin_repository_discovery_clock_database_network_or_cache: false
+  graph_projection:
+    typed_source_count: 2
+    extractor_count: 1
+    golden_node_count: 178
+    golden_edge_count: 140
+    coverage_surface_count: 11
+    owner_policy: partial
+    other_surfaces: not_observed
+    locator_source: project_source_snapshot
+    freshness: unknown
+    system_knowledge_status: unknown
+    observed_at_unix_ms: null
+    expires_at_unix_ms: null
+  implementation:
+    python: source_distributed_strict_pure_contract_with_prior_dependencies
+    go: catalyst_repository_only_exact16_cross_language_parity_not_scaffolded
+    exact_two_language_golden: true
+    rust_parity_claimed: false
+  source_distribution:
+    copies_exact_twenty_one_file_core_and_three_file_governance: true
+    retains_exact_fifty_three_prior_owners_without_reownership: true
+    copies_go_rust_or_runtime_registration: false
+    installs_skill_route_adapter_service_command_pdp_controller_or_runtime: false
+    adds_registry_scope_kind_evaluator_producer_projector_or_runtime_profile: false
+  effective_semantics:
+    source_authentication_state: not_evaluated
+    repository_authentication_state: not_evaluated
+    owner_authentication_state: not_evaluated
+    physical_skill_resolution_state: not_performed
+    policy_semantics_state: not_evaluated
+    impact_state: unknown
+    satisfies_g3_or_assessment_join: false
+    authorization_decision: none
+    persistence: none
+  completion:
+    planning_capability_owner_graph_snapshot_repository_slice_complete: true
+    planning_capability_owner_graph_snapshot_complete: false
+    owner_identity_authentication_complete: false
+    owner_skill_physical_resolution_complete: false
+    policy_semantics_complete: false
+    freshness_attestation_complete: false
+    multi_surface_system_knowledge_graph_complete: false
+    change_impact_traversal_complete: false
+    cost_risk_assessment_complete: false
+    g3_assessment_join_complete: false
+    authority_promotion_complete: false
+  attestations:
+    approval_authentication_attestation: false
+    authority_attestation: false
+    authorization_attestation: false
+    binding_authentication_attestation: false
+    cas_attestation: false
+    completion_attestation: false
+    content_provenance_attestation: false
+    effect_attestation: false
+    event_append_attestation: false
+    execution_attestation: false
+    grant_authentication_attestation: false
+    hard_guard_attestation: false
+    instruction_attestation: false
+    outcome_attestation: false
+    permission_attestation: false
+    persistence_attestation: false
+    principal_authentication_attestation: false
+    source_resolution_attestation: false
+    transition_attestation: false
+    truth_attestation: false
+    usage_measurement_attestation: false
+    verifier_independence_attestation: false
+  positive_result: PROJECTED_PLANNING_CAPABILITY_OWNER_PARTIAL_GRAPH_SNAPSHOT (exact planning ownership projection cross-bound to exact bounded project-source snapshot entries; declared Skill-package owner/fine-capability ownership topology only; owner_policy coverage partial and system/freshness unknown; no physical Skill resolution, owner/source authentication, policy semantics, complete system knowledge, impact, cost/risk, G3, truth, authority, completion, persistence, execution, or effect attestation)
+  persistence: none
+
+transaction_consistency_preflight_v1_candidate_contract:
+  admission: catalyst_repository_only_exact_source
+  authorization_decision: none
+  completion: not_claimed
+  go_manifest_sha256: 89b700d13d8008b1e26759e8dd0338ba08a569f1625d8f4e9b38a1b59b356f03
+  go_package: forge-core/internal/transactionpreflight
+  governance_decision: docs/adr/ADR-0154-transaction-preflight-source-governance-registry-v45.md
+  scope_sha256: 8ba82b638e8031f0d1be2b9ea6d522a4b9cf064a4ed532e1f0d3281f2dfe874c
+  source_decision: docs/adr/ADR-0150-declared-decision-transaction-consistency-preflight-v1.md
+  source_distribution:
+    copies:
+    - docs/adr/ADR-0150-declared-decision-transaction-consistency-preflight-v1.md
+    - docs/adr/ADR-0154-transaction-preflight-source-governance-registry-v45.md
+    - harness/governance_engineering/registry_version.py
+    - harness/governance_engineering/transaction_preflight_candidate.py
+    - harness/governance_engineering/transaction_preflight_governance.py
+    copies_go: false
+  runtime_activation: false
+  reference_additions:
+    unsigned_ats:
+    - forge-core/internal/transactionpreflight/fixture_test.go
+    proposal_bound_grant_request:
+    - forge-core/internal/transactionpreflight/fixture_test.go
+    - forge-core/internal/transactionpreflight/preflight_test.go
+    - forge-core/internal/transactionpreflight/upstream.go
+
+change_intake_orchestration_portable_validation:
+  delivery: shipped_existing_proposed_work_intent_validator_and_closed_portable_skill
+  mode: source_distributed_existing_ADR_0077_exact_sealed_validation_only
+  semantic_authority: ADR-0077_only
+  decision_status: proposed
+  input:
+    source: caller_supplied_exact_canonical_sealed_work_intent_bytes
+    api_version: forgeos.work-intent/v1
+    kind: WorkIntent
+    explicit_eof_required: true
+    max_input_bytes: 262144
+    overflow_detection_bytes: 1
+    terminal_lf_or_whitespace: rejected
+    schema_alone_sufficient: false
+    path_fixture_envelope_wrapper_union_dispatch_or_mode: forbidden
+  result:
+    success_exit: 0
+    success_stdout_marker: 'STRUCTURALLY_VALID_DECLARED_WORK_INTENT_V1 (exact caller-supplied declaration only; no origin authentication, reference resolution, G0, routing, Run or RunJournal existence, lifecycle, approval, authentication, authority, completion, effect, execution, freshness, materiality, ownership, permission, persistence, scope, or truth attestation)'
+    success_stdout_framing: marker_plus_one_lf
+    success_stderr: empty
+    record_output: none
+    rejection_exit: 1
+    rejection_stderr: bounded_generic_without_input_or_semantic_detail
+    usage_exit: 2
+    nonzero_stdout: discard
+  portable_package:
+    source_distributed: true
+    closed_manifest_required: true
+    exact_package_files_including_manifest: 18
+    validator_argv: [python3, -I, -B, skills/change-intake-orchestration/scripts/validate_declared_work_intent.py]
+    validator_arguments: zero
+    validator_input: exact_canonical_stdin_through_explicit_eof
+    checker_argv: [python3, -I, -B, skills/change-intake-orchestration/scripts/check_package.py]
+    checker_package_root_argument: zero_or_one
+    vendored_python_parity: exact_six_file_ADR_0077_semantic_leaf
+    schema_and_golden_are_exact_source_copies: true
+    authors_defaults_repairs_sorts_inserts_digests_or_seals: false
+    repository_environment_network_clock_identity_reference_policy_provider_model_database_subprocess_reads: false
+    copies_catalyst_go_or_rust_runtime: false
+    adds_kind_evaluator_producer_runtime_profile_or_route: false
+    installs_host_skill: false
+    python_isolation_boundary: excludes_script_current_directory_pythonpath_user_site_and_bytecode_writes_only
+    system_site_stdlib_interpreter_startup_host_publisher: not_disabled_authenticated_or_isolated
+    package_integrity_nofollow_unavailable_result: exit_1_fail_closed
+    check_to_use_atomicity: not_provided
+  authority:
+    structural_validation_only: true
+    origin_requester_owner_or_publisher_authentication: false
+    reference_resolution: false
+    freshness_materiality_scope_cost_or_risk_assessment: false
+    g0_closure: false
+    planning_dag_budget_recovery_or_separation_of_duties: false
+    registration_routing_run_journal_or_lifecycle: false
+    approval_grant_permission_or_policy_decision: false
+    truth_completion_execution_persistence_or_effect: false
+  attests: []
+  persistence: none
+
 canonical_refs:
   schema: docs/contracts/governance-evidence-claim-v1.schema.json
   journal_schema: docs/contracts/governance-record-journal-v1.schema.json
@@ -2503,6 +2896,10 @@ canonical_refs:
   change_impact_cost_risk_portable_skill: skills/change-impact-cost-risk/SKILL.md
   change_impact_cost_risk_package_manifest: skills/change-impact-cost-risk/references/package-manifest.json
   change_impact_cost_risk_portable_decision: docs/adr/ADR-0076-portable-change-impact-cost-risk-lexical-prescan-skill.md
+  change_intake_orchestration_skill: .agent/skills/change-intake-orchestration.md
+  change_intake_orchestration_portable_skill: skills/change-intake-orchestration/SKILL.md
+  change_intake_orchestration_package_manifest: skills/change-intake-orchestration/references/package-manifest.json
+  change_intake_orchestration_portable_decision: docs/adr/ADR-0131-portable-change-intake-work-intent-validation-skill.md
   capability_grant_schema: docs/contracts/capability-grant-v1.schema.json
   capability_grant_golden_fixture: docs/contracts/fixtures/capability-grant-v1.json
   capability_grant_checker: harness/capability_grant_contract_check.py
@@ -2620,6 +3017,29 @@ canonical_refs:
   decision_capsule_structural_replay_core_v1_checker: harness/decision_capsule_contract_check.py
   decision_capsule_structural_replay_core_v1_semantic_decision: docs/adr/ADR-0092-decision-capsule-structural-replay-core-v1.md
   decision_capsule_structural_replay_core_v1_governance_decision: docs/adr/ADR-0093-decision-capsule-structural-replay-governance-and-source-distribution.md
+  authorized_transaction_spec_unsigned_projection_v1_schema: docs/contracts/authorized-transaction-spec-unsigned-projection-v1.schema.json
+  authorized_transaction_spec_unsigned_projection_v1_golden_fixture: docs/contracts/fixtures/authorized-transaction-spec-unsigned-projection-v1.json
+  authorized_transaction_spec_unsigned_projection_v1_checker: harness/authorized_transaction_spec_contract_check.py
+  authorized_transaction_spec_unsigned_projection_v1_semantic_decision: docs/adr/ADR-0132-unsigned-authorized-transaction-spec-structural-projection-v1.md
+  authorized_transaction_spec_unsigned_projection_v1_governance_decision: docs/adr/ADR-0133-unsigned-authorized-transaction-spec-governance-and-source-distribution.md
+  proposal_bound_grant_request_v1_schema: docs/contracts/proposal-bound-grant-request-v1.schema.json
+  proposal_bound_grant_request_v1_golden_fixture: docs/contracts/fixtures/proposal-bound-grant-request-v1.json
+  proposal_bound_grant_request_v1_checker: harness/proposal_bound_grant_request_contract_check.py
+  proposal_bound_grant_request_v1_semantic_decision: docs/adr/ADR-0134-proposal-bound-grant-request-structural-binding-v1.md
+  proposal_bound_grant_request_v1_governance_decision: docs/adr/ADR-0135-proposal-bound-grant-request-governance-registry-v42.md
+  grant_request_set_v1_schema: docs/contracts/grant-request-set-v1.schema.json
+  grant_request_set_v1_golden_fixture: docs/contracts/fixtures/grant-request-set-v1.json
+  grant_request_set_v1_checker: harness/grant_request_set_contract_check.py
+  grant_request_set_v1_semantic_decision: docs/adr/ADR-0136-grant-request-set-proposal-bound-structural-aggregation-v1.md
+  grant_request_set_v1_governance_decision: docs/adr/ADR-0137-grant-request-set-governance-registry-v43.md
+  planning_capability_owner_graph_snapshot_v1_schema: docs/contracts/graph-snapshot-planning-capability-owner-v1.schema.json
+  planning_capability_owner_graph_snapshot_v1_golden_fixture: docs/contracts/fixtures/graph-snapshot-planning-capability-owner-v1.json
+  planning_capability_owner_graph_snapshot_v1_checker: harness/planning_capability_owner_graph_snapshot_contract_check.py
+  planning_capability_owner_graph_snapshot_v1_semantic_decision: docs/adr/ADR-0138-planning-capability-owner-partial-graph-snapshot-v1.md
+  planning_capability_owner_graph_snapshot_v1_governance_decision: docs/adr/ADR-0139-planning-capability-owner-partial-graph-snapshot-governance-registry-v44.md
+  transaction_preflight_v1_source_decision: docs/adr/ADR-0150-declared-decision-transaction-consistency-preflight-v1.md
+  transaction_preflight_v1_governance_decision: docs/adr/ADR-0154-transaction-preflight-source-governance-registry-v45.md
+  transaction_preflight_v1_source_checker: harness/governance_engineering/transaction_preflight_candidate.py
   decision: docs/adr/0045-canonical-evidence-claim-contract.md
   journal_decision: docs/adr/0046-local-governance-record-journal.md
   semantic_view_decision: docs/adr/0054-local-governance-semantic-view-v1.md
@@ -2664,6 +3084,7 @@ contract_pins:
   adr_governance_package_manifest_sha256: c1f84e909414878eec6ed62e6605ce7c26758f1940fb1a4660ecef7dcb56fab7
   knowledge_graph_curation_package_manifest_sha256: 5f3f240f7ebaaacc9b06945367e9f6bef9cfeb03df4dcae6d2fbbd7f36ae393f
   change_impact_cost_risk_package_manifest_sha256: 50f56d957e9198c6e52fd6ab1506c23cef894c4e1d5049c1b3222f89e57101f6
+  change_intake_orchestration_package_manifest_sha256: 47bfd5f5f34c53965fc6ca45750fe911cb8dae8a7d537d5aea6901e9833ce452
   capability_grant_schema_sha256: dd26568ec430ae5e444ae851ba2b58087528a17e84794137268be3860d9c3209
   approval_record_schema_sha256: bc11d2b066bac35252bff6739798c3e30a508ed31fca0306b9cf1cdc0ef9ab64
   transition_receipt_schema_sha256: 94962069c93f55129506b9d4b45f1f9db6d9425ecbdbaef9c06fcbe155e43cbf
@@ -2758,6 +3179,68 @@ contract_pins:
   decision_capsule_structural_replay_core_v1_source_manifest_sha256: e101e5132cef188f2df387f17662983fc20439024b87ef822d6e8469ce383219
   decision_capsule_structural_replay_core_v1_go_manifest_sha256: 5afddbe8ba871c41c7d4a2ff820309be67c589ba56b8227d7e4e34c6d9f570af
   decision_capsule_structural_replay_core_v1_rust_module_manifest_sha256: 6cab30aca92abe0ddd863bf5b9c88132f9010e466f65b9d83e65124635107caf
+  authorized_transaction_spec_unsigned_projection_v1_schema_sha256: aa0bd156e5509e1c5d172bd5e675c86dc4ff087a300dc0a2c03785473399d429
+  authorized_transaction_spec_unsigned_projection_v1_golden_fixture_sha256: c7bf09f50ba8ef07a55dc92d94f794e62ebcda29ca4391e0be81a52a82cfa4e2
+  authorized_transaction_spec_unsigned_projection_v1_decision_sha256: 64416d1b1baad7631964b23cbb64efbba682ca5988facda295a04b16e2872308
+  authorized_transaction_spec_unsigned_projection_v1_spec_sha256: 8977b1faecc1f80428ec30ca7e540c2fc11965fa4a486a73fc679412905499ac
+  authorized_transaction_spec_unsigned_projection_v1_closure_sha256: 526567860a2cf8880c3dfd97e6f1c0b38e952b0ddd9dd9e6831f6f8d24cc4f49
+  authorized_transaction_spec_unsigned_projection_v1_python_manifest_sha256: 394128561fb1c32dbc9558840056619e54b7d1d2da8d9a419eea28cc8958be01
+  authorized_transaction_spec_unsigned_projection_v1_source_manifest_sha256: 87c5851d052e78e40e7a1c26772389e4ebd67b8c6ecbdc7d706b9b9633e6e9e8
+  authorized_transaction_spec_unsigned_projection_v1_go_manifest_sha256: a2d6d92b43e1d538499b12d4973c13fdbf902b6f0e1aa30aa9362dfa6b5b41ec
+  authorized_transaction_spec_unsigned_projection_v1_rust_module_manifest_sha256: b6df1340d44f47ce77b1e4a03c67fd481678ce61abd625fdbcbc5f0415bcc16d
+  proposal_bound_grant_request_v1_schema_sha256: 9b20eb19c96a7eb2024b3d408d216ec13cfcb4cf5546882934891bca87cae449
+  proposal_bound_grant_request_v1_golden_fixture_sha256: 75c3f28c91ea30d6f988bdc4576dddb3d9a99c42a718f1343fd1075bc8b73074
+  proposal_bound_grant_request_v1_decision_sha256: f38f9ec663c7e26dffcf0e2c2cb6e54d223904baea570552e81ecef6468a9779
+  proposal_bound_grant_request_v1_request_sha256: d296fce4a48d648215a24abee45bfb7a04d73f509a0825ff8a9083d7de1278ac
+  proposal_bound_grant_request_v1_closure_sha256: 367427204e6198ac9b47900432055d85cfe2b0a9820420f140a88ae3c9d90b14
+  proposal_bound_grant_request_v1_grant_envelope_sha256: 3b7ecf4c87697400a860a61595e9404fdfa487b61ad1843155b39468615c67f9
+  proposal_bound_grant_request_v1_approval_envelope_sha256: 3e302cddb2bbf27b16a6f7aa26f6bd5579d4e71ddde7aac1afa9b1f2b240e721
+  proposal_bound_grant_request_v1_python_manifest_sha256: d00902cd8893eb4cc76f73ed04089d40842cd6ed0f29a7466c36112da9000e54
+  proposal_bound_grant_request_v1_source_manifest_sha256: 4bb18b8e8fe30a7cd0286f0039bfd3cc89c0a9be6d119e672b32030289101483
+  proposal_bound_grant_request_v1_go_manifest_sha256: c41bb6659136854ca1f2774ddf1f568dbc8f7e4423fa2955876217419c5edf7b
+  proposal_bound_grant_request_v1_rust_module_manifest_sha256: 23e23b57a48981e35f75184c4bf12972961afa7be298e06f16fe0741d0487079
+  grant_request_set_v1_schema_sha256: 4974a71a44023fce63446697cc17670e7f3901493ce2728221ac281bce076722
+  grant_request_set_v1_golden_fixture_sha256: 2e92ba76e78767f1d96ff5ebded40349eea5d08838472791368ce7dfbf256886
+  grant_request_set_v1_decision_sha256: fd185338c4cdff3371f8f079f08b229f5a45d73e5f3bd16bdf0b5e59c73b803a
+  grant_request_set_v1_set_sha256: eed88e1d6a9abd92d8b65a9c5a281e667c6ddf06028caa822ecae7634dbb6f4d
+  grant_request_set_v1_compensation_request_sha256: 00265e5eae1515e79c91c4b38f1e097341b1af2f8bf4008e27770f0a75f1d3fb
+  grant_request_set_v1_compensation_transaction_sha256: 9e6aef51fa4bbb8fb3a98abf1c4b5dacff7ec8fa65b033f234f3b94bfd33ec94
+  grant_request_set_v1_compensation_action_sha256: 4f883f2860e7771fc1959cdd3ad35498f829eb4723a36fbaa406f5b628b25dcc
+  grant_request_set_v1_primary_request_sha256: 773d399503bf1b1048aec6825872b588c27b08dcba57152a999ad1d069526bac
+  grant_request_set_v1_primary_transaction_sha256: 51c7b9f5ee8f6efcaae68ff2604077e5f9f517704752ebb0a457c7c4b778c963
+  grant_request_set_v1_primary_action_sha256: 091d661c906641efdb1bccd624a3817f69d988b625ac6dbbdf0c54f7e2fccccb
+  grant_request_set_v1_verifier_request_sha256: b347f7784d4febc0798c9066441c76eaf332eb7acf82ea238d1d225deccc74c4
+  grant_request_set_v1_verifier_transaction_sha256: a8f894027480a8aeb9319d46fdcee8f5e8e2d5a461db43b42f962b9b0b03d906
+  grant_request_set_v1_verifier_action_sha256: 416afdc229fb879d6d49e9f6c3771c1abf94a1532deb6c7833b2d89dd52e9352
+  grant_request_set_v1_python_package_manifest_sha256: e3d77294ca7a99ea7fb21a7c61ef5fed53883245e8bfd98558f27d07e836a995
+  grant_request_set_v1_python_manifest_sha256: 32cc7d5a8cb39b0e4fb7d461708c3c25a085020f09ea47326429b0a134febf63
+  grant_request_set_v1_source_manifest_sha256: 0aad48d0f6c5347e90dc9afa5e956a3d59d3ac91724bc5219da4c8fcb1e81e83
+  grant_request_set_v1_go_manifest_sha256: 5cb8d3f494aae5d735a50023379f5e15dde0ff94f9789db0fd916d5137ecf6fa
+  grant_request_set_v1_rust_module_manifest_sha256: 54396b0057c07c4036fdea7f43649dde3ff06080885d184132ddedf59e7e36ff
+  planning_capability_owner_graph_snapshot_v1_schema_sha256: ad78e86ecd84c855491088ce6b7fb8de3f652e09dfff20bc940e7bd8e21e7688
+  planning_capability_owner_graph_snapshot_v1_golden_fixture_sha256: cf2be5e8bec4269106fe8f4e4f79a98a9969ebc37be9526861c3886129e15868
+  planning_capability_owner_graph_snapshot_v1_decision_sha256: 0946aeeb2c8cf8f599335f44b48c860e5504b9bbb5c38b266c3cdf9a4aef7376
+  planning_capability_owner_graph_snapshot_v1_governance_decision_sha256: 97e295b7a27036041e858ffbfbaae5189100057d9e4751cdb60dff7e12af8535
+  planning_capability_owner_graph_snapshot_v1_python_package_manifest_sha256: 8565fd8a979468c4106f5b6982be46c4e80b1e74f76d48e4ecf2b73ce2cf0e39
+  planning_capability_owner_graph_snapshot_v1_python_manifest_sha256: 3b64f1292e7a072d49135bacda802aa0af143dd0b9854e872296167163272c83
+  planning_capability_owner_graph_snapshot_v1_source_manifest_sha256: 6acee1244658be5b355ecf0470b356231243ba6db79eed9d58d765144cc69874
+  planning_capability_owner_graph_snapshot_v1_go_manifest_sha256: 241358b30dce1f4af045a9edaf0f2eb9b77bda0152029e0092bc461661518ae0
+  planning_capability_owner_graph_snapshot_v1_compatibility_manifest_sha256: d9c63b14eb77aed1b28f085e98aa6e7cf369ca24ac674383b5b0ff0caa6df99e
+  planning_capability_owner_graph_snapshot_v1_coverage_sha256: f952626f731c1247df9dd5660f394ed1a8b359d1a447a19d0b23ab93ee7fe303
+  planning_capability_owner_graph_snapshot_v1_crosswalk_set_sha256: 682243faa0b3c431ff4617d98fa991518d058ac17c4ed3e5fe18b07454765676
+  planning_capability_owner_graph_snapshot_v1_edge_set_sha256: 5dd5bf7c6c91c8c04f642eb4888437cac86a5fc2a23e81dfce3b4935c81c9fbc
+  planning_capability_owner_graph_snapshot_v1_envelope_sha256: ce956a1dbbb349492e5a0c910294736fa3bc3397160ae099212b38fe47b337bb
+  planning_capability_owner_graph_snapshot_v1_extractor_set_sha256: dae8f462d042a780625af879c84849ab43df49e97f71098daa8f8f44cf0dd007
+  planning_capability_owner_graph_snapshot_v1_node_set_sha256: 55b58b6f9da9c72cabcc920bcaba772bfef2e83ff44ec5feb590505391141834
+  planning_capability_owner_graph_snapshot_v1_request_sha256: eefd23216664dc1e63e6a47b742b85e6ed6460c0d79824bd468dcd1b004eaa16
+  planning_capability_owner_graph_snapshot_v1_snapshot_identity_sha256: f788ac568e5db7a3d7150fae3cdd71802e4f663b2cce384fcc7126f89187a672
+  planning_capability_owner_graph_snapshot_v1_snapshot_sha256: 84d55d7a29ae944281a094ba666d346a6f296b7d1c77f4d1295317c1b88ee35f
+  planning_capability_owner_graph_snapshot_v1_source_set_sha256: e4bb166c036e7c71490b01f3669bff556becc8a161289265a44e51921ebd5f47
+  planning_capability_owner_graph_snapshot_v1_unresolved_edge_set_sha256: 9e230ffb457268330618c841667ed59d3d452497c573767c7d8b2aa4a7979707
+  planning_capability_owner_graph_snapshot_v1_unresolved_node_set_sha256: 17d9ad0f4d2d35ef95bf6c20b83fda7b8695fb95f702b1f353dd6387ad7749c8
+  transaction_preflight_v1_source_decision_sha256: 748c137a7c26d3ac53af60fb6e72c44c9938869b070b853fc0709eaa4f9b204e
+  transaction_preflight_v1_governance_decision_sha256: 2ea5542f0c02087d2e64d9484878224373a0454db5212f20918ea1616da29720
+  transaction_preflight_v1_source_checker_sha256: 4d01f3fa07a7d391d49653b51fb86249a73c0fc416807d43147473dec9bcba08
 
 reference_implementations:
   python:
@@ -3024,6 +3507,51 @@ reference_implementations:
   decision_capsule_structural_replay_core_v1_rust:
     ref: forge-runtime/crates/domain/src/decision_capsule_contract
     projection: catalyst_repository_only_exact14_nested_module_parity_with_unpinned_unique_registration_not_scaffolded
+  authorized_transaction_spec_unsigned_projection_v1_python:
+    ref: harness/authorized_transaction_spec_contract
+    projection: source_distributed_strict_pure_contract_with_prior_dependencies
+  authorized_transaction_spec_unsigned_projection_v1_python_checker:
+    ref: harness/authorized_transaction_spec_contract_check.py
+    projection: source_distributed_pinned_golden_or_explicit_file_checker
+  authorized_transaction_spec_unsigned_projection_v1_go:
+    ref: forge-core/internal/authorizedtransactionspeccontract
+    projection: catalyst_repository_only_exact14_cross_language_parity_not_scaffolded
+  authorized_transaction_spec_unsigned_projection_v1_rust:
+    ref: forge-runtime/crates/domain/src/authorized_transaction_spec_contract
+    projection: catalyst_repository_only_exact13_nested_module_parity_with_unpinned_unique_registration_not_scaffolded
+  proposal_bound_grant_request_v1_python:
+    ref: harness/proposal_bound_grant_request_contract
+    projection: source_distributed_strict_pure_structural_binding
+  proposal_bound_grant_request_v1_python_checker:
+    ref: harness/proposal_bound_grant_request_contract_check.py
+    projection: source_distributed_pinned_golden_or_explicit_file_checker
+  proposal_bound_grant_request_v1_go:
+    ref: forge-core/internal/proposalboundgrantrequestcontract
+    projection: catalyst_repository_only_exact16_cross_language_parity_not_scaffolded
+  proposal_bound_grant_request_v1_rust:
+    ref: forge-runtime/crates/domain/src/proposal_bound_grant_request_contract
+    projection: catalyst_repository_only_exact12_nested_module_parity_not_scaffolded
+  grant_request_set_v1_python:
+    ref: harness/grant_request_set_contract
+    projection: source_distributed_strict_pure_structural_set
+  grant_request_set_v1_python_checker:
+    ref: harness/grant_request_set_contract_check.py
+    projection: source_distributed_pinned_golden_or_explicit_file_checker
+  grant_request_set_v1_go:
+    ref: forge-core/internal/grantrequestsetcontract
+    projection: catalyst_repository_only_exact16_cross_language_parity_not_scaffolded
+  grant_request_set_v1_rust:
+    ref: forge-runtime/crates/domain/src/grant_request_set_contract
+    projection: catalyst_repository_only_exact12_nested_module_parity_not_scaffolded
+  planning_capability_owner_graph_snapshot_v1_python:
+    ref: harness/planning_capability_owner_graph_snapshot_contract
+    projection: source_distributed_strict_pure_contract_with_prior_dependencies
+  planning_capability_owner_graph_snapshot_v1_python_checker:
+    ref: harness/planning_capability_owner_graph_snapshot_contract_check.py
+    projection: source_distributed_pinned_golden_or_explicit_file_checker
+  planning_capability_owner_graph_snapshot_v1_go:
+    ref: forge-core/internal/planningownergraphsnapshot
+    projection: catalyst_repository_only_exact16_cross_language_parity_not_scaffolded
   evidence_claim_portable_skill:
     ref: skills/evidence-claim-management
     projection: source_distributed_closed_validation_only_stdin_adapter_without_authorship_persistence_or_authority
@@ -3039,6 +3567,9 @@ reference_implementations:
   change_impact_cost_risk_portable_skill:
     ref: skills/change-impact-cost-risk
     projection: source_distributed_closed_existing_ADR_0062_lexical_prescan_projector_without_live_capture_full_impact_cost_risk_runtime_route_or_authority
+  change_intake_orchestration_portable_skill:
+    ref: skills/change-intake-orchestration
+    projection: source_distributed_closed_existing_ADR_0077_exact_sealed_validator_without_authorship_intake_runtime_route_or_authority
 
 non_capabilities:
   - no truth ledger authoritative current-knowledge view or authoritative lifecycle promotion
@@ -3054,15 +3585,20 @@ non_capabilities:
   - Portable ADR Governance validates only caller-supplied exact Proposed ADR v2 bytes against one caller-supplied lexical basename; the label proves no physical file or repository identity, and the package authors repairs normalizes reseals accepts supersedes persists or executes nothing, reads no ambient repository workspace environment clock identity ApprovalRecord Claim Evidence graph policy database network provider model or lifecycle state, installs no host Skill, provides no atomic check-to-use binding, and attests no identity ownership approver truth acceptance compliance immutability transition execution completion or effect authority
   - Portable Knowledge Graph Curation only distributes the two unchanged ADR-0065 and ADR-0066 pure partial projectors over caller-supplied exact request bytes; it adds no third projector ABI wrapper union dispatcher profile route evaluator producer live repository build or test capture, authenticates no caller graph project repository host publisher or interpreter, keeps coverage partial and system freshness unknown, treats test nodes only as lexical source sets rather than tests outcomes verification or coverage, installs no host Skill, persists and executes nothing, provides no atomic check-to-use binding, and attests no truth authority completion acceptance compliance impact transition execution or effect
   - Portable Change Impact Cost Risk only distributes the unchanged ADR-0062 pure lexical ImpactPreScan projector over one caller-supplied exact request; it accepts no raw or parsed graph fixture envelope wrapper union dispatcher or mode, invokes no ADR-0053 producer or live repository build test runtime or cross-surface capture, authenticates no caller graph project repository host publisher or interpreter, keeps system impact unknown, never promotes lexical complete_within_observation or zero dependents to system completeness safe no-impact low-Cost or low-Risk, provides no final ChangeImpactReport Cost Risk materiality gate or AssessmentReceipt, installs no host Skill, persists and executes nothing, provides no atomic check-to-use binding, and attests no truth identity ownership evidence claim authority approval acceptance compliance completion permission transition execution or effect
+  - Portable Change Intake Orchestration validates only one already-authored caller-supplied exact sealed WorkIntent v1 declaration; it authors defaults normalizes repairs reseals registers routes approves persists or executes nothing, authenticates no origin requester owner publisher host interpreter or principal, resolves no Claim Evidence artifact snapshot or other reference, determines no freshness materiality scope Cost Risk or truth, closes no G0, constructs no plan DAG budget recovery or separation of duties, creates no Run RunJournal lifecycle Approval Grant permission policy decision persistence or effect, installs no host Skill, provides no atomic check-to-use binding, adds no kind evaluator producer runtime profile or route, and does not complete the change-intake-orchestration parent capability
   - WorkIntent v1 is only Proposed cross-language candidate structural validation of a caller-supplied lexical declaration; valid or digest parity does not authenticate origin, requester or owner, resolve references, determine freshness, materiality or scope, close G0, register, route, produce, evaluate or consume work, create Run, RunJournal or lifecycle, approve, authorize or permit, persist, execute or effect, install a Skill, or implement change-intake-orchestration; Go and Rust remain Catalyst-only and source distribution copies Python only
   - Authenticated Architecture Decision Approval v1 is only a Proposed pure offline structural prerequisite over caller-supplied proof-shaped bytes; it does not verify Ed25519 or SoD proofs, authenticate roots, keys, principals, proposals or publishers, authorize, sign, mint or issue a receipt, consume an external root or epoch pin, establish trusted time or current revocation, provide durable CAS or rollback resistance, accept or transition an ADR, close G0, register a route, kind, evaluator, producer or runtime profile, persist, execute or effect, install a Skill or adapter, or implement ADR lifecycle; ADR-0081 Go contract and authority evidence remains Catalyst-repository-only, while source distribution copies Python only and no Go contract, authority, production keys or state
   - ADR-0081 records a Proposed Catalyst-repository-only Go approval authority that can authenticate and durably store authorization relative to explicit external trust inputs, but Registry evidence does not provision a production root, key, state, clock, revocation publisher or transport, register a command, socket, route, scope or runtime profile, accept or mutate an ADR, close G0, or copy any Go authority, production key or state into source distribution
   - Authenticated Architecture Decision Lifecycle v1 is only a Proposed dependency-free Python structural prerequisite over caller-supplied proof-shaped bytes; valid structure or a Go StoredAuthorization prerequisite does not verify lifecycle signatures, authenticate external root, time or revocation currentness, authorize or perform acceptance, rejection, atomic supersession or repository mutation, generate Accepted source, enforce immutability or architecture compliance, provide CAS, durability or rollback resistance, close G0, register a Skill, adapter, route, kind, evaluator, producer or runtime profile, persist, execute or effect; source distribution copies Python only and no Go contract, authority, production key or state
   - ADR-0084 is only Proposed Catalyst-repository lifecycle authority evidence relative to explicit external trust and a real opaque StoredAuthorization; Registry v35 and source-only distribution provision no production root, key, seed, state, clock, revocation publisher, caller or transport, copy no Go contract or authority, receipt or ledger, add no command, socket, route, Skill, evaluator, producer, service, registry scope or runtime profile, do not rewrite source or generate an Accepted ADR, grant permission, create a generalized Effect, attest architecture compliance or administrator rollback resistance, or close G0
-  - ADR-0086/0087 only project caller-supplied legacy Memory and ADR bytes into an unverified read-only view; Registry v39 supplies no stdin data, source authentication or completeness, confidence or status interpretation, conflict resolution, truth, currentness, instruction, acceptance, winner, persistence or runtime effect, adds no Skill, route, evaluator, producer, service or runtime profile, and source distribution copies Python governance only, never the Catalyst Go parity package, ambient path reader, database, state or authority
-  - ADR-0088/0089 only validate exact caller-supplied Kernel operational reference declarations and an acyclic closure; Registry v39 authenticates no principal, Grant, artifact content, source/context/environment/policy binding, authorization, permission, event append, persistence, transition, execution, outcome, completion, effect or usage measurement, adds no Skill, route, kind, evaluator, producer, service or runtime profile, copies no Catalyst Go or Rust parity or runtime registration, and does not complete CognitiveAtom, DecisionTransaction or the full Kernel ABI
-  - ADR-0090/0091 only validate exact caller-supplied Kernel decision and operational reference declarations; Registry v39 keeps declared authority and hardness ineffective, instructions disabled and all twenty-two attestations false, authenticates no source, principal, Approval, Grant, artifact content or binding, performs no authorization, CAS, event append, persistence, transition, execution, outcome, completion, effect or usage measurement, adds no Skill, route, kind, evaluator, producer, service, PDP, controller or runtime profile, copies no Catalyst Go or Rust parity or runtime registration, and stages only the structural reference-family ABI candidate while ADR-0038, DecisionCapsule and AuthorizedTransactionSpec remain incomplete
-  - ADR-0092/0093 only validate an exact caller-supplied Decision Capsule structural replay DAG; Registry v39 keeps both replay controls and all thirty-two attestations false, resolves no external history or Reflection report, evaluates no model, rule or world state, authenticates no source, principal, authority, Approval, Grant, result or binding, performs no authorization, CAS, event append, persistence, transition, execution, outcome, completion, effect or usage measurement, adds no Skill, route, kind, evaluator, producer, service, PDP, controller, Reflection runtime or runtime profile, copies no Catalyst Go or Rust parity or registration, and stages only a structural replay repository candidate while ADR-0038, DecisionCapsule and AuthorizedTransactionSpec remain incomplete
+  - ADR-0086/0087 only project caller-supplied legacy Memory and ADR bytes into an unverified read-only view; Registry v44 supplies no stdin data, source authentication or completeness, confidence or status interpretation, conflict resolution, truth, currentness, instruction, acceptance, winner, persistence or runtime effect, adds no Skill, route, evaluator, producer, service or runtime profile, and source distribution copies Python governance only, never the Catalyst Go parity package, ambient path reader, database, state or authority
+  - ADR-0088/0089 only validate exact caller-supplied Kernel operational reference declarations and an acyclic closure; Registry v44 authenticates no principal, Grant, artifact content, source/context/environment/policy binding, authorization, permission, event append, persistence, transition, execution, outcome, completion, effect or usage measurement, adds no Skill, route, kind, evaluator, producer, service or runtime profile, copies no Catalyst Go or Rust parity or runtime registration, and does not complete CognitiveAtom, DecisionTransaction or the full Kernel ABI
+  - ADR-0090/0091 only validate exact caller-supplied Kernel decision and operational reference declarations; Registry v44 keeps declared authority and hardness ineffective, instructions disabled and all twenty-two attestations false, authenticates no source, principal, Approval, Grant, artifact content or binding, performs no authorization, CAS, event append, persistence, transition, execution, outcome, completion, effect or usage measurement, adds no Skill, route, kind, evaluator, producer, service, PDP, controller or runtime profile, copies no Catalyst Go or Rust parity or runtime registration, and stages only the structural reference-family ABI candidate while ADR-0038, DecisionCapsule and AuthorizedTransactionSpec remain incomplete
+  - ADR-0092/0093 only validate an exact caller-supplied Decision Capsule structural replay DAG; Registry v44 keeps both replay controls and all thirty-two attestations false, resolves no external history or Reflection report, evaluates no model, rule or world state, authenticates no source, principal, authority, Approval, Grant, result or binding, performs no authorization, CAS, event append, persistence, transition, execution, outcome, completion, effect or usage measurement, adds no Skill, route, kind, evaluator, producer, service, PDP, controller, Reflection runtime or runtime profile, copies no Catalyst Go or Rust parity or registration, and stages only a structural replay repository candidate while ADR-0038, DecisionCapsule and AuthorizedTransactionSpec remain incomplete
+  - ADR-0132/0133 only validate an exact caller-supplied unsigned AuthorizedTransactionSpec structural projection closure; Registry v44 keeps all twenty-two attestations false, marks only the narrow unsigned structural projection repository slice completion true, keeps the remaining eight completion claims false, authorization none, receipts and signature null, proposal binding unavailable, approval policy not_evaluated and persistence none, authenticates no source, principal, Approval, Grant, binding, policy result or verifier, performs no authorization, usage reservation, CAS, event append, transition, persistence, execution, effect, outcome or broader capability completion, adds no Skill, route, kind, projector, evaluator, producer, adapter, service, product command, runtime profile, PDP, controller or authority, copies no Catalyst Go or Rust parity or registration, re-owns no prior dependency, and does not complete the final AuthorizedTransactionSpec, proposal binding, receipts, signature, authenticated PDP, controller or authority promotion
+  - ADR-0134/0135 only validate an exact caller-supplied ProposalBoundGrantRequest v1 structural binding closure; Registry v44 keeps all twenty-two attestations false, marks only the narrow structural repository-slice completion true, keeps the other eight completion claims false, leaves authorization none, authentication/currentness/revocation/usage not_evaluated, receipts and signature null, and persistence none; it authenticates no source, principal, Approval, Grant, binding, policy result or verifier, performs no authorization, receipt issuance, signing, revocation, currentness decision, usage reservation, CAS, event append, transition, persistence, execution, effect or outcome, adds no Skill, route, kind, projector, evaluator, producer, adapter, service, command, runtime, PDP, controller or authority, copies no Catalyst Go/Rust parity or registration, re-owns no prior dependency, and completes no final proposal authority binding
+  - ADR-0136/0137 validate only an exact caller-supplied proposal-bound pre-issuance GrantRequestSet v1 structural aggregate; Registry v44 keeps all twenty-two attestations false, marks only the narrow structural repository-slice completion true, keeps the other ten completion claims false, treats Approval refs as unresolved declarations, keeps authentication, policy, scope, separation-of-duty, budget and risk not_evaluated, Grant issuance not_performed, authorization none, receipts and signature null, and persistence none; the Set is not authentication, authorization, policy or SoD decision, PDP, Grant issuance, receipt, signature, persistence, runtime or controller, authenticates no source, principal, requester, subject, issuer, approver or verifier, resolves no Approval, performs no reservation, CAS, append, transition, execution, effect or outcome, installs no Skill, route, kind, projector, evaluator, producer, adapter, service, command or authority, copies no Catalyst Go/Rust parity or registration, and re-owns no prior dependency
+  - ADR-0138/0139 only cross-bind two caller-supplied exact planning ownership and bounded project source artifacts for a declared partial owner graph; Registry v44 marks only the narrow repository-slice completion true, keeps the other ten completion claims and twenty-two attestations false, keeps owner_policy partial, other surfaces not_observed, system and freshness unknown, observed and expiry times null, preserves every prior owner and completion claim, and does not authenticate sources or owners, resolve physical Skills or policy, assess change impact or Cost/Risk, satisfy G3 or Assessment Join, or authorize, persist, execute or attest any effect; source distribution installs no Skill, route, adapter, command, service, Rust or Catalyst Go runtime
   - CapabilityGrant v1 is a strict contract-only envelope and declared-relation assessment with no issuer authentication policy decision approval revocation usage preflight authorization permission persistence execution effect or production authority
   - ApprovalRecord v1 is a strict contract-only record projection and caller-time declared assessment; it imports no local marker flag actor hint session identity key policy condition risk revocation or workflow state and provides no authenticated approver authority proof SoD effective approval authorization permission persistence transition execution effect or production authority
   - TransitionReceipt v1 is a strict contract-only state graph receipt and caller-time declared assessment; listed edges predecessor recovery applicability preconditions Grant and Approval reference equality provide no authenticated controller actor state truth waiver permission effective approval ledger persistence transition execution effect completion or production authority

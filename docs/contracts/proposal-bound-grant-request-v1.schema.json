@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.local/contracts/proposal-bound-grant-request-v1.schema.json",
+  "title": "ForgeOS proposal-bound GrantRequest structural contract v1",
+  "description": "Structural shadow of the strict Python, Go, and Rust validators. Runtime validators additionally enforce exact canonical bytes, a one-million aggregate JSON-node lexical budget, domain-separated self and envelope digests, proposal artifact bindings, deterministic request projection, request-to-Grant digest equality, declared validity bounds, and complete ATS closure replay.",
+  "$ref": "#/$defs/closure",
+  "x-forgeos-authority-semantics": {
+    "proposal_binding_state": "structurally_bound_unauthenticated",
+    "requester_authentication_state": "not_evaluated",
+    "grant_authentication_state": "not_evaluated",
+    "approval_authentication_state": "not_evaluated",
+    "authorization_decision": "none",
+    "all_twenty_two_attestations": false,
+    "positive_result": "STRUCTURALLY_VALID_PROPOSAL_BOUND_GRANT_REQUEST_V1",
+    "not_authority": "No signature or root verification, trusted time, revocation/currentness, Approval threshold or SoD evaluation, Grant or receipt issuance, authorization, usage reservation, persistence, runtime route, PDP, controller, execution, effect, outcome, or completion."
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}(?![\\s\\S])"},
+    "bindings": {
+      "type": "object", "additionalProperties": false,
+      "required": ["context_sha256", "impact_sha256", "plan_sha256", "policy_sha256", "risk_sha256", "source_revision", "source_tree_sha256"],
+      "properties": {
+        "context_sha256": {"$ref": "#/$defs/hash"},
+        "impact_sha256": {"$ref": "#/$defs/hash"},
+        "plan_sha256": {"$ref": "#/$defs/hash"},
+        "policy_sha256": {"$ref": "#/$defs/hash"},
+        "risk_sha256": {"$ref": "#/$defs/hash"},
+        "source_revision": {"type": "string", "minLength": 1, "maxLength": 160},
+        "source_tree_sha256": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "proposal_ref": {
+      "type": "object", "additionalProperties": false,
+      "required": ["decision_transaction_id", "decision_transaction_sha256"],
+      "properties": {
+        "decision_transaction_id": {"type": "string", "pattern": "^decision-transaction-[0-9a-f]{64}(?![\\s\\S])"},
+        "decision_transaction_sha256": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "request": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "api_version", "approval_authentication_state", "approval_refs", "attestations",
+        "authorization_decision", "bindings", "budget", "canonicalization", "capability",
+        "expires_at_unix_ms", "grant_authentication_state", "idempotency_key",
+        "issuance_phase", "kind", "proposal_binding_state", "proposal_ref", "request_id",
+        "request_mode", "request_sha256", "requested_action_sha256",
+        "requested_at_unix_ms", "requested_ttl_ms", "requester_authentication_state",
+        "scope", "selected_option_id", "separation_of_duty", "subject", "task_binding",
+        "usage_policy"
+      ],
+      "properties": {
+        "api_version": {"const": "forgeos.aadm.proposal-bound-grant-request/v1"},
+        "approval_authentication_state": {"const": "not_evaluated"},
+        "approval_refs": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/approval_ref"}},
+        "attestations": {"$ref": "https://forgeos.local/contracts/kernel-decision-reference-core-v1.schema.json#/$defs/attestations"},
+        "authorization_decision": {"const": "none"},
+        "bindings": {"$ref": "#/$defs/bindings"},
+        "budget": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/budget"},
+        "canonicalization": {"const": "forgeos.canonical-json/v1"},
+        "capability": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/capability"},
+        "expires_at_unix_ms": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/unix_ms"},
+        "grant_authentication_state": {"const": "not_evaluated"},
+        "idempotency_key": {"type": "string", "pattern": "^[A-Za-z0-9._:@+\\-]{16,128}(?![\\s\\S])"},
+        "issuance_phase": {"const": "plan_finalization"},
+        "kind": {"const": "ProposalBoundGrantRequest"},
+        "proposal_binding_state": {"const": "structurally_bound_unauthenticated"},
+        "proposal_ref": {"$ref": "#/$defs/proposal_ref"},
+        "request_id": {"type": "string", "pattern": "^proposal-bound-grant-request-[0-9a-f]{64}(?![\\s\\S])"},
+        "request_mode": {"const": "authority_neutral_structural_proposal_binding_only"},
+        "request_sha256": {"$ref": "#/$defs/hash"},
+        "requested_action_sha256": {"$ref": "#/$defs/hash"},
+        "requested_at_unix_ms": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/unix_ms"},
+        "requested_ttl_ms": {"type": "integer", "minimum": 1, "maximum": 86400000},
+        "requester_authentication_state": {"const": "not_evaluated"},
+        "scope": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/scope"},
+        "selected_option_id": {"$ref": "https://forgeos.local/contracts/kernel-decision-reference-core-v1.schema.json#/$defs/identifier"},
+        "separation_of_duty": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/separation_of_duty"},
+        "subject": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/principal"},
+        "task_binding": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/task_binding"},
+        "usage_policy": {"$ref": "https://forgeos.dev/contracts/capability-grant-v1.schema.json#/$defs/usage_policy"}
+      }
+    },
+    "closure": {
+      "type": "object", "additionalProperties": false,
+      "required": ["api_version", "approval_envelope_sha256s", "ats_projection_closure", "attestations", "canonicalization", "closure_id", "closure_sha256", "grant_envelope_sha256", "kind", "proposal_bound_grant_request", "result"],
+      "properties": {
+        "api_version": {"const": "forgeos.aadm.proposal-bound-grant-request-closure/v1"},
+        "approval_envelope_sha256s": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/hash"}},
+        "ats_projection_closure": {"$ref": "https://forgeos.local/contracts/authorized-transaction-spec-unsigned-projection-v1.schema.json"},
+        "attestations": {"$ref": "https://forgeos.local/contracts/kernel-decision-reference-core-v1.schema.json#/$defs/attestations"},
+        "canonicalization": {"const": "forgeos.canonical-json/v1"},
+        "closure_id": {"type": "string", "pattern": "^proposal-bound-grant-request-closure-[0-9a-f]{64}(?![\\s\\S])"},
+        "closure_sha256": {"$ref": "#/$defs/hash"},
+        "grant_envelope_sha256": {"$ref": "#/$defs/hash"},
+        "kind": {"const": "ProposalBoundGrantRequestClosure"},
+        "proposal_bound_grant_request": {"$ref": "#/$defs/request"},
+        "result": {"const": "STRUCTURALLY_VALID_PROPOSAL_BOUND_GRANT_REQUEST_V1"}
+      }
+    }
+  }
+}

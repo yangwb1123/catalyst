@@ -13,6 +13,8 @@ import {
   assertSafeSourceProjection, readFileNoFollow,
 } from './scaffold-fs.mjs';
 
+import { REGISTRY_V45_POLICY_SHA256 as POLICY_SHA256, registryV44PinBytes } from './transaction-preflight-source/v44-projection.mjs';
+
 export const DECISION_CAPSULE_STRUCTURAL_REPLAY_LEGACY_FILES =
   DECISION_CAPSULE_STRUCTURAL_REPLAY_EXPECTED_FILES;
 const SOURCE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -42,12 +44,10 @@ const ROADMAP_ITEM =
   + '仅完成 source-only structural candidate，不包含 runtime、authority、persistence、PDP、controller 或 Reflection consumer；';
 
 // Filled from the independently frozen Registry-v39/governance source bytes.
-const POLICY_SHA256 =
-  'bdd9034e83572ae0cb269a9de918df2021025580b7382b8825571335af6d1bac';
 const CORE_EXACT16_SHA256 =
   'e101e5132cef188f2df387f17662983fc20439024b87ef822d6e8469ce383219';
 const EXACT19_SHA256 =
-  '4d95053645556d64b7449e467df4c3372a07e1c492939b542e6602db32ab3fd8';
+  '25f0e684ef1a70d71823c42110dfb08ab5731afaa7ec42841dd3826992736efc';
 const SOURCE_SHA256 = new Map([
   [ADR_0092, '89c5fb87b1abdd7f8b3fe3cf7bc8759aa43739dfad5f4c79102ba2a26bb4e54b'],
   [join('docs', 'contracts',
@@ -82,10 +82,10 @@ const SOURCE_SHA256 = new Map([
   [ADR_0093, '6e33f2262a4037a1abb474df3f55f057cb36d6e2ab4fb2d41802da902d11a6eb'],
   [join('harness', 'governance_engineering',
     'decision_capsule_structural_replay_candidate.py'),
-  '0897c1e0e6019a010fb11b3422f807eafaf58379acfc60ef5cf164c73080dbc1'],
+  '1629fa277aa66d39ef38c8778fcdf00ed32de9f57427492eb7f2c21ff2a251c7'],
   [join('harness', 'governance_engineering',
     'test_decision_capsule_structural_replay_candidate.py'),
-  'e190200624a240acc053ef953cddfefb5797209b4acd485edd4bce95ed2673d0'],
+  '6096b69b6033e70d6dd582c6f7dc0efed7111935810ba2309660f53ac7c2eda0'],
 ]);
 const DECISION_PINS = [
   [ADR_0092, 'ADR-0092',
@@ -145,8 +145,10 @@ function candidateBlock(text, path) {
   const marker = '\ndecision_capsule_structural_replay_core_v1_candidate_contract:\n';
   const start = text.indexOf(marker);
   assert.notEqual(start, -1, `${path} must contain the Decision Capsule candidate`);
-  const end = text.indexOf('\ncanonical_refs:', start + marker.length);
-  assert.notEqual(end, -1, `${path} candidate must precede canonical_refs`);
+  const contentStart = start + marker.length;
+  const next = text.slice(contentStart).match(/\n[a-z][a-z0-9_]*:\n/);
+  assert.ok(next, `${path} candidate must precede another top-level key`);
+  const end = contentStart + next.index;
   return text.slice(start + 1, end);
 }
 
@@ -211,7 +213,7 @@ function assertExactSourceProjection(target) {
     assert.equal(targetInfo.mode & 0o777, 0o644,
       `target ${relative} must use 0644`);
     const sourceBytes = readFileNoFollow(source, `exact19 source ${relative}`);
-    assert.equal(sha256(sourceBytes), expected,
+    assert.equal(sha256(registryV44PinBytes(relative, sourceBytes)), expected,
       `source ${relative} physical SHA drifted`);
     assert.deepEqual(
       readFileNoFollow(destination, `exact19 target ${relative}`), sourceBytes,
@@ -224,9 +226,9 @@ function assertPolicyAndDetector(target) {
   for (const [root, label] of [[SOURCE_ROOT, 'source'], [target, 'target']]) {
     const bytes = readFileNoFollow(join(root, POLICY), `${label} ${POLICY}`);
     assert.equal(sha256(bytes), POLICY_SHA256,
-      `${label} policy must match frozen Registry v39 pin`);
+      `${label} policy must match frozen Registry v45 pin`);
     const policy = bytes.toString();
-    assert.match(policy, /^version: 39$/m);
+    assert.match(policy, /^version: 45$/m);
     const block = candidateBlock(policy, `${label} ${POLICY}`);
     assert.match(block,
       /^    checker_argv: \[python3, harness\/decision_capsule_contract_check\.py, --golden, \.\]$/m);

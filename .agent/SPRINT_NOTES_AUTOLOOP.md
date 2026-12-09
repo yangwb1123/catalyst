@@ -97,3 +97,188 @@
 
 剩余：`package` 5 项（appserver 59 · deviceidentity 36 · deviceinventory 136 · deviceplacement 245 ·
 interfaces 145 files）+ `fan-in` 2 项。需按值域/子域拆包，属 ADR 级设计。
+
+## 2026-11-17 — First-party Dev Agent v1 与 Runtime schema-result 收口
+
+- ADR-0119 至 ADR-0130 的本地 Intent 诊断/分页、Run payload 边界、离线许可材料、显式模型验证、
+  Responses function-arguments identity 与 Agent JSON Schema result 切片均通过定向对抗测试和独立复核；
+  ADR 状态继续是 Proposed/null，不把实现证据冒充 authenticated approval。
+- 实际旧版预览二进制在同一 Hub 中拒绝新的 `open_ai_agent_json_schema` kind；配置的 loopback provider
+  请求计数保持 2→2，数据库前后字节一致，同时旧版可正常读取普通 `open_ai_agent` terminal Run。
+- 本地明确授权的 `qwen3.5:4b` 合成任务完成 3 turns、`list_files` 1 次、`read_file` 2 次与 78 条连续
+  durable events；原始 JSON answer 通过声明 schema。该观察不认证模型/发布者，不建立 factual correctness、
+  OS sandbox、跨发行版兼容、签名发布或 stable-release readiness。
+- 冻结实现树的正式验收为 `forge-accept: ACCEPTED`（9 PASS、0 FAIL、2 N/A）；Python/TypeScript/Go
+  lint 与非 Python coverage 的 N/A 明确不计作 satisfied。随后发现并修复一个纯 import 排版漂移，晋级文档、
+  预览包与最终 frozen-tree acceptance 按同一源码重新验证。
+
+## 2026-11-18 — ADR-0039 Local ABI process/WorkspaceRead 窄切片
+
+- `exec_command` 新写严格 process Evidence v2；`list_files`、`search_text`、`read_file` 与 allowlisted
+  read-file 新写严格 WorkspaceRead Evidence v2。两类均绑定 session/run/call/tool、相邻 journal sequence、
+  attempt、完整 local target descriptor/placement、environment、effect/mobility、空 artifact 集与 rendered-output
+  SHA-256/byte count/truncation；错误与取消不写 evidence。
+- Legacy process Evidence v1 exact wire/fixture 与无证据事件仍可读取；新 reader 对跨 branch、unknown/duplicate、
+  identity/sequence/output drift fail closed。兼容性为单向：旧 binary 不认识 v2 并拒绝读取。
+- WorkspaceRead 证据不保存 raw path、arguments、output、workspace content、environment value、credential 或 network/device/
+  Runner 数据；错误与取消保持无 evidence，直接 tool API 行为不变。Workspace edit 和完整 Local ABI 继续开放。
+- Domain、Infrastructure、Application 定向/全量验证与 strict fixtures 已覆盖；正式交付结论仍以同一冻结树的
+  fresh-context review 和 `forge accept` 为准，本节不预先宣告当前验收 verdict。
+
+### Local Evidence v2 发布验证收口
+
+- 发行包 smoke 现在默认要求成功 read/process 的严格 v2 profile，绑定完整 local target、Run/call/相邻
+  journal 序号与原始 UTF-8 output SHA-256；缺失、legacy、unknown field 与数值/布尔类型漂移均拒绝。
+  WorkspaceEdit 仍只接受无 evidence，不扩大 ABI 交付声明。17 项纯 Python 回归覆盖这些正反例。
+- Application 增加真实 read/process prefix 的六类篡改恢复测试，在 provider/workspace/tool/journal
+  effects 前拒绝，且有无工具重放的合法恢复控制；SQLite 增加非法 append 不变与隔离一致副本损坏读拒绝。
+  新增两个 application 和两个 infrastructure 测试、19 个 fabric 与 19 个 transcript 定向测试通过。
+- README、PREVIEW 和备份文档明确：没有 SQLite migration 也可能产生旧 binary 不可读的新 v2 journal；
+  升级前显式一致备份、保留匹配 binary，恢复旧快照不是把新数据降级。
+- 离线预检已覆盖新读旧 v1/无 evidence、旧读新 pending journal 的零请求/零数据变化拒绝、显式新恢复
+  不重放工具及一致备份恢复。一次与编译重叠导致 binary hash 变化的失败预检完整保留；后续用固定副本。
+  外部诊断独立记录全部 HTTP method/path，分离新 reader 的基线观察并在 restore 后复验请求数。
+- 同树独立审查与正式 `forge accept`、最终发行包兼容观察另行保留 source/artifact-bound 记录；本节不
+  预先授予验收、稳定发布、签名、跨发行版兼容或完整 Local ABI/remote execution authority。
+
+## 2026-11-18 — Runtime CLI execution-consent mutation slice
+
+- Grant parser requires the exact preview Project/profile/digest, positive safe
+  absolute expiry, explicit confirmation, and an explicit 1..128-byte key;
+  revoke requires an exact grant ID and key.
+- A pure preflight runs before API client construction, saved-token refresh, or
+  credential rotation. Instance visibility/drift is rechecked before one POST.
+- Mutation HTTP calls never auto-retry. Strict receipts reject unknown fields,
+  request-binding drift, unsafe time, and grant fresh/replay status mismatch;
+  replay output warns that the original receipt is not current authorization.
+- The real local E2E covers one drifted 409 POST, grant/replay,
+  revoke/replay, no ordinary Run, and default-constructor GET/POST/DELETE 404.
+  Web/App/Mobile consent mutation flows remain open, as do all live
+  device/Runner effects. Formal same-tree acceptance is separate evidence.
+
+## 2026-11-18 — Runtime TUI execution-consent confirmation/retry
+
+- TUI grant consumes only the selected Conversation's retained strict preview;
+  it never performs an implicit preview. Grant/revoke store pending state before
+  one write, never auto-retry, and explicit `retry` reuses the original
+  path/key/body.
+- `409` clears preview and pending, deterministic 4xx clears pending, and
+  transport/5xx/invalid-success uncertainty retains recovery. Selected-instance
+  grant refreshes the converged owner session/resource pair; hidden sessions
+  remain zero-POST.
+- Frozen `forge.pending-write-recovery/v1` remains limited to Prompt append and
+  Conversation create. Pending Run-intent uses separate
+  `forge.pending-run-intent-recovery/v1`; TUI consent uses separate
+  `forge.remote-execution-consent-recovery/v1`. Neither recovery output contains
+  a credential, Prompt, or request body.
+- Real PTY coverage hides committed grant/revoke replies, proves no automatic
+  retry, then verifies same-key replay, seven exact requests, ordinary 404, and
+  no Run/device/lease/dispatch/Runner effect. Web/App/Mobile remains open;
+  independent review and formal same-tree acceptance are separate evidence.
+
+## 2026-11-18 — Strict Flutter execution-consent mutation API adapter
+
+- Console now has closed typed preview/grant/revoke models. Grant requests are
+  created only from a re-decoded preview plus a future JSON-safe expiry within
+  its maximum TTL; they bind Conversation/Project/profile/digest and use a
+  consent-specific 1..128-byte key. Revoke is keyed, exact-grant, and body-free.
+- The common JSON transport exposes successful status to the adapter. Grant
+  enforces `201 ⇔ fresh` and `200 ⇔ replay`, while grant and revoke receipts
+  reject unknown fields, unsafe values, and request-binding drift. Mutations
+  disable unauthorized replay and otherwise use the existing single-shot write
+  path; only an explicit caller invocation can reuse the same request/key.
+- Focused Flutter validation passes 19 tests with 1 opt-in skip; full Flutter
+  validation passes 2,359 tests with 172 skips. Analyze, production build, and
+  release-artifact checks pass. The real Snaplink JWT + Runtime API E2E passes
+  in 37 seconds, hides committed grant/revoke responses behind 503, proves no
+  automatic retry, then verifies explicit historical replay, five exact
+  requests, an empty Run page, and ordinary-constructor consent 404. Two
+  independent reviews report zero findings.
+- This slice is API-only. Default-off Gate confirmation/retry/revoke UX remains
+  open until §762–§763, as do real Web/App/Mobile platform deployment and every
+  Run/device/lease/dispatch/Runner/Audit/ADR-0114/P4 effect. Formal
+  `forge accept` is separate evidence and is not claimed here.
+
+## 2026-11-18 — Default-off Console consent mutation Gate and real E2E
+
+- The shared Sessions Gate now has an independent default-off mutation flag and
+  origin. Controls require the verified owner, a selected visible Conversation,
+  a retained current strict preview, and both injected grant/revoke submitters;
+  the default and preview-only paths remain write-free.
+- Grant shows an explicit confirmation with Project/profile/digest, maximum TTL,
+  and absolute expiry, then freezes one typed request and key before transport.
+  The selected client-instance projection is refreshed immediately before the
+  first POST. No implicit preview, bearer-refresh replay, or automatic mutation
+  retry occurs. Revoke is exact-grant and body-free.
+- Transport/408/425/429/5xx/redirect/invalid-success uncertainty exposes only
+  explicit same-request retry or discard. Profile drift 409 invalidates the
+  preview; deterministic 4xx clears pending state; 401/403 clears the injected
+  credential and private projection. Selection, owner, instance, authorization,
+  configuration, and projection generations prevent late-result attachment.
+- Focused consent tests cover single-flight, stale-preview, owner/auth changes,
+  projection refresh, deterministic/uncertain status policy, and exact retry
+  identity. Independent fresh-context review reports zero remaining findings.
+  The full Console suite passes 2,384 tests with 173 environment skips.
+- A real Snaplink JWT journey drives `ForgeSessionsGate` against the Rust Hub.
+  Hidden committed grant and revoke responses produce 503 without an automatic
+  retry; the visible controls then reuse the exact POST body/key and body-free
+  DELETE/key and receive historical replay receipts. The exact boundary is one
+  Conversation GET, one Prompt GET, one empty Run GET, one preview GET, two
+  grant POSTs, and two revoke DELETEs; ordinary constructors retain exact 404.
+- This closes the shared Flutter Gate slice, not browser/desktop/Android/iOS
+  deployment. It adds no Run, device, lease, dispatch, Runner, provider, Audit,
+  ADR-0114, or P4 authority. Formal same-tree acceptance is separate evidence.
+
+## 2026-11-18 — Local WorkspaceEdit Evidence v2
+
+- Invocation-aware Runtime `edit_file` now attaches strict Evidence v2 only
+  after a confirmed create or unique replacement succeeds. The branch binds the
+  existing Run/call and adjacent journal sequence, complete
+  `forge.workspace_edit.local` target/placement, a typed no-child-process
+  environment reason, `workspace_write / potentially_side_effecting`, empty
+  artifacts, pinned mobility, and exact untruncated output bytes/SHA-256.
+- Direct `execute()` remains output-only. Invalid input, ordinary errors, and
+  cancellation produce no Evidence. `tool_effect_uncertain` still leaves only
+  the durable pending `ToolStarted`; there is no `ToolFinished`, Evidence, or
+  automatic edit replay.
+- The Evidence itself contains no path, old/new text, file contents,
+  credential, or before/after digest fields. The surrounding journal still
+  stores raw `ToolStarted.arguments` and `ToolFinished.output`, so the complete
+  journal is not content-free and the digest is not an authenticity proof.
+- Exact Domain fixtures and drift matrices cover branch/source/tool/version,
+  target/adapter/environment/effect/artifacts/mobility, identity/sequence, and
+  output bytes/digest/truncation. Process-v2 explicitly rejects both read and
+  edit no-child-process reasons.
+- Application recovery rejects caller-mutated edit evidence before provider,
+  workspace, or tool effects and commits a valid result without replaying the
+  edit. SQLite covers round-trip privacy, invalid append rollback, and isolated
+  digest/target/call corruption. Release smoke requires strict edit-v2 and the
+  packaged validator participates in source fingerprint, checksum, and archive.
+- New readers retain historical edits without Evidence; older binaries reject
+  WorkspaceEdit-v2. This is only the current local create/unique-replace
+  adapter, not CAS artifacts, deletion/move, remote/device/Runner execution, OS
+  sandboxing, or the complete Local ABI. Formal acceptance is separate evidence.
+
+## 2026-11-19 — Portable Change Intake WorkIntent v1 validation
+
+- Added a closed exact18 `change-intake-orchestration` Skill package around the
+  unchanged ADR-0077 Python semantic leaf, Schema and golden. Its validator has
+  zero arguments, reads one exact sealed declaration through explicit EOF,
+  enforces 262144 bytes plus one-byte overflow detection, and emits only the
+  frozen structural marker plus LF on success.
+- Package checks are descriptor-relative and closed over exact files, paths,
+  modes, sizes, hashes, regular single-link identities and direct references.
+  Isolated no-bytecode startup narrows import inputs but does not authenticate
+  the interpreter, host or publisher and is not an OS sandbox.
+- Registry v40 adds only scope-neutral delivery metadata, a manifest pin and a
+  checker-only shadow. Its complete scope digest is unchanged; the caller-input
+  validator is not a detector and the portable Skill is not an authenticated
+  context route. Go/Rust WorkIntent parity remains Catalyst-only.
+- Fresh generation and a real Registry-v39 upgrade path own exact22 new files,
+  shared v40 owners, unowned-collision refusal and byte-idempotent replay. The
+  inverse projection reproduces the frozen v39 policy before older projections.
+- This slice validates only already-authored exact bytes. It supplies no
+  authorship/repair, identity/reference resolution, freshness/materiality/scope,
+  G0, planning/DAG, routing, Run/journal/lifecycle, Approval/Grant/permission,
+  persistence, execution, truth, completion or effect. ADR-0131 remains
+  Proposed/null; formal repository acceptance cannot advance its lifecycle.

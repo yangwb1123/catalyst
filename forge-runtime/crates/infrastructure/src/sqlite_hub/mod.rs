@@ -46,6 +46,9 @@ mod run_integrity;
 mod run_lineage_read;
 mod run_lineage_write;
 #[cfg(test)]
+#[path = "tests/run_payload_bounds.rs"]
+mod run_payload_bounds_tests;
+#[cfg(test)]
 #[path = "tests/run_prompt_atomicity.rs"]
 mod run_prompt_atomicity_tests;
 mod run_read;

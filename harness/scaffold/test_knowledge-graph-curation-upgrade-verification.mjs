@@ -32,7 +32,7 @@ test('source-only verifier rejects persistence, impact, cost and risk state', (t
   const registryDir = join(target, '.agent', 'engineering');
   mkdirSync(registryDir, { recursive: true });
   writeFileSync(join(registryDir, 'governance-contracts.yml'),
-    'version: 39\nknowledge_graph_curation_portable_projection:\n');
+    'version: 45\nknowledge_graph_curation_portable_projection:\n');
 
   assert.doesNotThrow(() => assertNoRuntimeOrAuthorityInstall(target));
   for (const name of ['persistence', 'impact', 'cost', 'risk']) {

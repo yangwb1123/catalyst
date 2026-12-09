@@ -79,7 +79,7 @@ pub(super) fn parse(
     global: &mut GlobalOptions,
 ) -> Result<Command, String> {
     match tokens.pop_front().as_deref() {
-        Some(operation @ ("list-intents" | "show-intent" | "cancel-intent")) => {
+        Some(operation @ ("list-intents" | "show-intent" | "explain-intent" | "cancel-intent")) => {
             intent_queue_args::parse(operation, tokens)
         }
         Some("intent-profile") => parse_intent_profile(tokens),

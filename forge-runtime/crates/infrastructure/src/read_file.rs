@@ -1,6 +1,9 @@
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 
-use crate::runtime_domain::{AgentTool, Capability, ToolContext, ToolError, ToolFuture, ToolSpec};
+use crate::runtime_domain::{
+    AgentTool, Capability, ToolContext, ToolError, ToolExecutionFuture, ToolFuture, ToolSpec,
+    execution::fabric::{ToolInvocationRef, WorkspaceReadToolName},
+};
 use schemars::{JsonSchema, schema_for};
 use serde::Deserialize;
 use serde_json::Value;
@@ -36,6 +39,19 @@ impl AgentTool for ReadFileTool {
     fn execute(&self, arguments: Value, context: ToolContext) -> ToolFuture<'_> {
         execute_read(arguments, context, None)
     }
+
+    fn execute_with_invocation_evidence(
+        &self,
+        arguments: Value,
+        context: ToolContext,
+        invocation: ToolInvocationRef,
+    ) -> ToolExecutionFuture<'_> {
+        crate::workspace_read_evidence::attach(
+            self.execute(arguments, context),
+            invocation,
+            WorkspaceReadToolName::ReadFile,
+        )
+    }
 }
 
 impl AgentTool for AllowlistedReadFileTool {
@@ -45,6 +61,19 @@ impl AgentTool for AllowlistedReadFileTool {
 
     fn execute(&self, arguments: Value, context: ToolContext) -> ToolFuture<'_> {
         execute_read(arguments, context, Some(self.allowed_paths.clone()))
+    }
+
+    fn execute_with_invocation_evidence(
+        &self,
+        arguments: Value,
+        context: ToolContext,
+        invocation: ToolInvocationRef,
+    ) -> ToolExecutionFuture<'_> {
+        crate::workspace_read_evidence::attach(
+            self.execute(arguments, context),
+            invocation,
+            WorkspaceReadToolName::ReadFile,
+        )
     }
 }
 

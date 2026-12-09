@@ -9,8 +9,7 @@
 // never the reverse. Keeping it internal-dependency-free is what makes the split
 // acyclic: kernel  <-  quality  <-  acceptance, one direction, no back-edges.
 //
-// Behaviour is byte-for-byte identical to the pre-split definitions; this is a
-// pure code move (the constants, run(), result(), splitCmd() are unchanged).
+// The enumerable command-result fields preserve their original contract.
 import { spawnSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,7 +30,9 @@ export const COMMAND_OUTPUT_MAX_BYTES = 16 * 1024 * 1024;
 
 // --- low-level command runner ------------------------------------------------
 
-// Run a command; return {ok, code, out} where ok === exit 0. Centralised so every
+// Run a command; return {ok, code, out} where ok === exit 0. Complete executions
+// also carry non-enumerable rawStdout for diagnostics that cannot use stderr.
+// Centralised so every
 // probe judges success the same way (exit-code === 0). `extraEnv` overlays env
 // vars (e.g. FORGE_ACCEPT_INNER) on the scrubbed parent env. `cwd` defaults to the
 // repo root; a probe overrides it for a command whose paths are relative to a
@@ -60,7 +61,9 @@ export function run(cmd, args, extraEnv = {}, cwd = ROOT) {
     return { ok: false, code: res.status, out };
   }
   const out = `${res.stdout || ''}${res.stderr || ''}`.trim();
-  return { ok: res.status === 0, code: res.status, out };
+  const execution = { ok: res.status === 0, code: res.status, out };
+  if (res.status !== null) Object.defineProperty(execution, 'rawStdout', { value: res.stdout || '' });
+  return execution;
 }
 
 export function result(criterion, status, detail) {

@@ -1,7 +1,7 @@
 use crate::runtime_domain::{
     Cancellation, EventSink, LimitKind, Message, PROTOCOL_VERSION, RunExecution, RunInspection,
-    RunOutcome, RunRecoveryState, RunRequest, RunResult, RunResumePoint, RunToolContinuation,
-    RuntimeEvent, RuntimeEventKind, ToolCall, ToolOutput,
+    RunOutcome, RunRequest, RunResult, RunResumePoint, RunToolContinuation, RuntimeEvent,
+    RuntimeEventKind, ToolCall, ToolOutput,
 };
 
 use super::{AgentRuntime, ResumeDriver, tool_events::reject_calls_with_message};
@@ -13,6 +13,11 @@ use crate::{
     validate_agent_tool_catalog,
     workspace_identity::{open_agent_resume_workspace, resolve_resume_workspace},
 };
+
+#[path = "engine/resume_checkpoint.rs"]
+mod checkpoint;
+
+use checkpoint::{finish_resume_terminal, reject_unsafe_resume_point, resume_position};
 
 struct ResumeDispatch {
     state: RunState,
@@ -41,6 +46,30 @@ impl AgentRuntime {
         cancellation: Cancellation,
         sink: &mut dyn EventSink,
     ) -> Result<RunResult, RuntimeError> {
+        if self.response_schema.is_none()
+            && !matches!(
+                &inspection.run.execution.provider,
+                crate::runtime_domain::RunProvider::OpenAiAgentJsonSchema { .. }
+            )
+        {
+            return self
+                .resume_bound(request, inspection, history, cancellation, sink)
+                .await;
+        }
+        let bound = self.bind_resume_response_schema(&inspection.run.execution)?;
+        bound
+            .resume_bound(request, inspection, history, cancellation, sink)
+            .await
+    }
+
+    async fn resume_bound(
+        &self,
+        request: RunRequest,
+        inspection: RunInspection,
+        history: ConversationHistory,
+        cancellation: Cancellation,
+        sink: &mut dyn EventSink,
+    ) -> Result<RunResult, RuntimeError> {
         validate_resume_request(&request, &inspection)?;
         let (point, next_sequence) = resume_position(&inspection)?;
         let mut emitter = EventEmitter::resumed(
@@ -55,15 +84,13 @@ impl AgentRuntime {
         let factory = self.workspace_factory.as_ref();
         let agent_workspace =
             open_agent_resume_workspace(factory, &request, &inspection.run.execution)?;
-        if let Some(result) =
-            finish_resume_terminal(&point, &inspection.recovery.state, &mut emitter)?
-        {
-            return Ok(state.result(result));
+        if let Some(result) = finish_resume_terminal(&point, &inspection.recovery.state)? {
+            return self.finish_run(Ok(state.result(result)), &mut emitter);
         }
         let workspace = resolve_resume_workspace(factory, &request, agent_workspace)?;
         let dispatch = prepare_resume_dispatch(&point, &request, state, &mut emitter)?;
         if let Some(outcome) = dispatch.immediate_outcome {
-            return Self::finish_run(Ok(dispatch.state.result(outcome)), &mut emitter);
+            return self.finish_run(Ok(dispatch.state.result(outcome)), &mut emitter);
         }
         let mut driver = ResumeDriver {
             request: &request,
@@ -79,43 +106,8 @@ impl AgentRuntime {
                 dispatch.initial_calls,
             )
             .await;
-        Self::finish_run(result, driver.emitter)
+        self.finish_run(result, driver.emitter)
     }
-}
-
-fn resume_position(inspection: &RunInspection) -> Result<(RunResumePoint, u64), RuntimeError> {
-    let point = inspection
-        .resume_point()
-        .map_err(|error| RuntimeError::Protocol(format!("invalid resume prefix: {error}")))?;
-    Ok((point, next_resume_sequence(inspection)?))
-}
-
-fn reject_unsafe_resume_point(point: &RunResumePoint) -> Result<(), RuntimeError> {
-    if let RunResumePoint::PendingTool { call } = point {
-        return Err(RuntimeError::ResumePendingTool {
-            name: call.name.clone(),
-        });
-    }
-    Ok(())
-}
-
-fn finish_resume_terminal(
-    point: &RunResumePoint,
-    recovery: &RunRecoveryState,
-    emitter: &mut EventEmitter<'_>,
-) -> Result<Option<RunOutcome>, RuntimeError> {
-    let RunResumePoint::Finish { outcome } = point else {
-        return Ok(None);
-    };
-    if matches!(recovery, RunRecoveryState::Terminal { .. }) {
-        return Err(RuntimeError::Protocol(
-            "Run is already terminal; resume is not applicable".into(),
-        ));
-    }
-    emitter.emit(RuntimeEventKind::RunFinished {
-        outcome: outcome.clone(),
-    })?;
-    Ok(Some(outcome.clone()))
 }
 
 fn prepare_resume_dispatch(

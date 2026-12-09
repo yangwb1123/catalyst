@@ -129,15 +129,12 @@ fn concurrent_owner_writes_allocate_one_dense_cursor_sequence() {
             std::thread::spawn(move || {
                 let store = SqliteHubStore::open(database).expect("open concurrent writer Hub");
                 barrier.wait();
-                store
-                    .append_owned_prompt(
-                        &owner,
-                        &conversation_id,
-                        "concurrent prompt",
-                        &format!("prompt-{index}"),
-                        1,
-                    )
-                    .expect("append owner-bound prompt concurrently");
+                append_concurrent_prompt(
+                    &store,
+                    &owner,
+                    &conversation_id,
+                    &format!("prompt-{index}"),
+                );
             })
         })
         .collect::<Vec<_>>();
@@ -155,6 +152,39 @@ fn concurrent_owner_writes_allocate_one_dense_cursor_sequence() {
         (1..=(CONVERSATIONS * 2) as u64).collect::<Vec<_>>()
     );
     assert!(!page.has_more);
+}
+
+fn append_concurrent_prompt(
+    store: &SqliteHubStore,
+    owner: &ConversationOwner,
+    conversation_id: &str,
+    idempotency_key: &str,
+) {
+    use std::{
+        thread,
+        time::{Duration, Instant},
+    };
+
+    // The Hub exposes bounded lock contention as retryable Unavailable.
+    // Keep the same idempotency key so an uncertain first attempt stays safe.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match store.append_owned_prompt(
+            owner,
+            conversation_id,
+            "concurrent prompt",
+            idempotency_key,
+            1,
+        ) {
+            Ok(_) => return,
+            Err(HubStoreError::Unavailable { message })
+                if message == "database is locked" && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("append owner-bound prompt concurrently: {error:?}"),
+        }
+    }
 }
 
 struct OwnerChangeFixture {

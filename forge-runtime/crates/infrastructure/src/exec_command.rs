@@ -10,10 +10,8 @@ use crate::runtime_domain::{
     AgentTool, Cancellation, Capability, TOOL_EFFECT_UNCERTAIN_CODE, ToolContext, ToolError,
     ToolExecutionFuture, ToolExecutionResult, ToolFuture, ToolOutput, ToolSpec,
     execution::fabric::{
-        EXECUTION_FABRIC_ABI_VERSION, EffectClassification, ExecutionAttempt, ExecutionEvidence,
-        ExecutionEvidenceSource, ExecutionTarget, ExecutionTargetScope, ExecutionTargetStatus,
-        LOCAL_EXECUTION_ADAPTER_ID, LOCAL_EXECUTION_ADAPTER_VERSION, LocalProcessObservation,
-        Mobility, ToolInvocationRef,
+        EXECUTION_ATTEMPT_V2, EffectClassification, ExecutionAttemptV2, ExecutionEvidence,
+        ExecutionTarget, ExecutionTargetScope, Mobility, ToolInvocationRef,
     },
 };
 use cap_std::{ambient_authority, fs::Dir};
@@ -188,40 +186,28 @@ impl LocalExecutionTarget {
     ) -> Result<(ToolOutput, Option<ExecutionEvidence>), ToolError> {
         let environment = SafeEnvironment::capture();
         let attempt = invocation.map(|invocation| {
-            ExecutionAttempt::local_process_with_environment(invocation, environment.digest())
+            ExecutionAttemptV2::local_process_with_environment(invocation, environment.digest())
         });
         if let Some(attempt) = &attempt {
             self.validate_attempt(attempt)?;
         }
-        let (output, exit_code) = run_command(
+        let output = run_command(
             &self.workspace,
             input,
             &environment,
             cancellation,
             output_limit,
         )?;
-        let evidence = attempt.map(|attempt| ExecutionEvidence {
-            v: EXECUTION_FABRIC_ABI_VERSION,
-            attempt_ref: attempt.attempt_ref,
-            target_ref: attempt.target_ref,
-            source: ExecutionEvidenceSource::LocalProcessObservation,
-            observation: LocalProcessObservation {
-                exit_code,
-                rendered_output_bytes: u64::try_from(output.content.len()).unwrap_or(u64::MAX),
-                output_truncated: output.truncated,
-            },
+        let evidence = attempt.map(|attempt| {
+            ExecutionEvidence::local_process_v2(attempt, &output.content, output.truncated)
         });
         Ok((output, evidence))
     }
 
-    fn validate_attempt(&self, attempt: &ExecutionAttempt) -> Result<(), ToolError> {
+    fn validate_attempt(&self, attempt: &ExecutionAttemptV2) -> Result<(), ToolError> {
         let target_ref = &self.descriptor.target_ref;
-        if self.descriptor.v != EXECUTION_FABRIC_ABI_VERSION
-            || self.descriptor.target_ref.scope != ExecutionTargetScope::CurrentRuntimeOnly
-            || self.descriptor.adapter_id != LOCAL_EXECUTION_ADAPTER_ID
-            || self.descriptor.adapter_version != LOCAL_EXECUTION_ADAPTER_VERSION
-            || self.descriptor.status != ExecutionTargetStatus::Ready
-            || attempt.target_ref != *target_ref
+        if self.descriptor.target_ref.scope != ExecutionTargetScope::CurrentRuntimeOnly
+            || attempt.target != self.descriptor
             || attempt.placement_constraint.target_required != *target_ref
         {
             return Err(ToolError::new(
@@ -229,7 +215,7 @@ impl LocalExecutionTarget {
                 "the local adapter accepts only the current local target",
             ));
         }
-        if attempt.v != EXECUTION_FABRIC_ABI_VERSION
+        if attempt.v != EXECUTION_ATTEMPT_V2
             || attempt.attempt_ref.session_id != attempt.tool_invocation.session_id
             || attempt.attempt_ref.run_id != attempt.tool_invocation.run_id
             || attempt.attempt_ref.tool_started_sequence
@@ -319,7 +305,7 @@ fn run_command(
     environment: &SafeEnvironment,
     cancellation: &Cancellation,
     output_limit: usize,
-) -> Result<(ToolOutput, Option<i32>), ToolError> {
+) -> Result<ToolOutput, ToolError> {
     if cancellation.is_cancelled() {
         return Err(cancelled_error());
     }
@@ -353,11 +339,7 @@ fn run_command(
             return Err(cleanup_after_capture_error(&mut child, error));
         }
     };
-    let exit_code = status.code();
-    Ok((
-        render_output(status, &stdout, &stderr, output_limit),
-        exit_code,
-    ))
+    Ok(render_output(status, &stdout, &stderr, output_limit))
 }
 
 #[cfg(unix)]

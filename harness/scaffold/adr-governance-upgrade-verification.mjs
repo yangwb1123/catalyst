@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import {
   ADR_GOVERNANCE_EXPECTED_FILES,
 } from './adr-governance-copy-fragment.mjs';
+import { registryV44PinBytes } from './transaction-preflight-source/v44-projection.mjs';
 
 export const ADR_GOVERNANCE_LEGACY_FILES = ADR_GOVERNANCE_EXPECTED_FILES;
 const PACKAGE_ROOT = join('skills', 'adr-governance');
@@ -44,7 +45,7 @@ const PINS = [
     '20bbce90227803329d192597eed1859b69508be3e24f9c5249be86441ba445a6',
     'ADR Governance module'],
   [join('harness', 'governance_engineering', 'test_adr_governance_portable.py'),
-    'f943fc18d083da69b343fcb5026d7f5422487ca2baca50258db791214b024a9b',
+    '8f3ab2888bd6767285e6ac05afcd329f8aebcdb0f84301cfef4b2d16acdff303',
     'ADR Governance module test'],
 ];
 const SUCCESS = (
@@ -53,10 +54,6 @@ const SUCCESS = (
   'acceptance, compliance, persistence, transition, execution, or effect ' +
   'attestation)\n'
 );
-
-function sha256(path) {
-  return createHash('sha256').update(readFileSync(path)).digest('hex');
-}
 
 function runPython(target, argv, options = {}) {
   return spawnSync('python3', argv, {
@@ -78,7 +75,8 @@ function assertSuccess(result, label) {
 
 function assertPinnedBytes(target) {
   for (const [relative, expected, label] of PINS) {
-    assert.equal(sha256(join(target, relative)), expected,
+    const bytes = readFileSync(join(target, relative));
+    assert.equal(createHash('sha256').update(registryV44PinBytes(relative, bytes)).digest('hex'), expected,
       `${label} must match its frozen physical pin`);
   }
   const copies = [
@@ -127,8 +125,8 @@ function assertCopiedGovernance(target) {
   assertSuccess(governance, 'portable ADR Governance copied governance test');
   const registry = readFileSync(join(
     target, '.agent', 'engineering', 'governance-contracts.yml'), 'utf8');
-  assert.match(registry, /^version: 39$/m,
-    'portable ADR Governance scaffold requires active registry v39');
+  assert.match(registry, /^version: 45$/m,
+    'portable ADR Governance scaffold requires active registry v45');
 }
 
 function assertNoRuntimeOrAuthorityInstall(target) {

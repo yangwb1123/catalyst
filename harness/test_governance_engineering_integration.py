@@ -5,6 +5,7 @@ import shutil
 import unittest
 import yaml
 from agent_engineering.support import engineering, make_temp_repo, replace_once
+from governance_engineering.registry_version import ACTIVE_REGISTRY_VERSION
 import governance_engineering_check as governance
 class GovernanceEngineeringIntegrationTest(unittest.TestCase):
     def setUp(self):
@@ -48,6 +49,57 @@ class GovernanceEngineeringIntegrationTest(unittest.TestCase):
         path.chmod(0o644)
         issues = self.issues()
         self.assertTrue(any("cannot install a Skill" in issue for issue in issues), issues)
+    def test_unsigned_ats_drift_reaches_main_governance_aggregator(self):
+        baseline = self.issues()
+        self.assertEqual([], baseline)
+        path = self.repo / "harness/authorized_transaction_spec_contract/constants.py"
+        path.write_bytes(path.read_bytes() + b"\n")
+        issues = self.issues()
+        self.assertTrue(any("unsigned ATS source core exact13 aggregate drifted" in issue
+                            for issue in issues), issues)
+    def test_unsigned_ats_skill_bypass_reaches_main_governance_aggregator(self):
+        path = self.repo / "skills/unsigned-ats/SKILL.md"
+        path.parent.mkdir(parents=True)
+        phrases = ("unsigned AuthorizedTransactionSpec projection",
+                   "unsigned Authorized Transaction Spec projection",
+                   "unsigned Authorized-Transaction-Spec projection",
+                   "unsigned ATS projection")
+        for phrase in phrases:
+            with self.subTest(phrase=phrase):
+                path.write_text(f"Use the {phrase}.\n", encoding="utf-8")
+                path.chmod(0o644)
+                issues = self.issues()
+                self.assertTrue(any("cannot install a Skill" in issue
+                                    for issue in issues), issues)
+    def test_proposal_binding_drift_reaches_main_governance_aggregator(self):
+        baseline = self.issues()
+        self.assertEqual([], baseline)
+        path = self.repo / "harness/proposal_bound_grant_request_contract/constants.py"
+        path.write_bytes(path.read_bytes() + b"\n")
+        issues = self.issues()
+        self.assertTrue(any("proposal binding source core exact13 aggregate drifted"
+                            in issue for issue in issues), issues)
+    def test_grant_request_set_drift_reaches_main_governance_aggregator(self):
+        baseline = self.issues()
+        self.assertEqual([], baseline)
+        path = self.repo / "harness/grant_request_set_contract/constants.py"
+        path.write_bytes(path.read_bytes() + b"\n")
+        issues = self.issues()
+        self.assertTrue(any("GrantRequestSet source core exact13 aggregate drifted"
+                            in issue for issue in issues), issues)
+    def test_planning_owner_graph_drift_reaches_main_governance_aggregator(self):
+        path = self.repo / "harness/planning_capability_owner_graph_snapshot_contract/constants.py"
+        path.write_bytes(path.read_bytes() + b"\n")
+        issues = self.issues()
+        self.assertTrue(any("planning owner graph source core exact21 aggregate drifted"
+                            in issue for issue in issues), issues)
+    def test_change_intake_vendor_drift_reaches_main_governance_aggregator(self):
+        path = (self.repo / "skills/change-intake-orchestration/scripts/_vendor/"
+                "work_intent_contract/record.py")
+        path.write_bytes(path.read_bytes() + b"\n")
+        issues = self.issues()
+        self.assertTrue(any("vendored WorkIntent leaf drifted" in issue
+                            for issue in issues), issues)
     def test_journal_schema_pin_is_enforced(self):
         path = self.repo / "docs" / "contracts" / "governance-record-journal-v1.schema.json"
         replace_once(path, '"title": "ForgeOS', '"title": "Drifted ForgeOS')
@@ -159,7 +211,7 @@ class GovernanceEngineeringIntegrationTest(unittest.TestCase):
     def test_registry_freezes_exact_semantic_view_projection(self):
         path = self.agent_root / "engineering" / "governance-contracts.yml"
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        self.assertEqual(data["version"], 39)
+        self.assertEqual(data["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(data["semantic_view"], governance.SEMANTIC_VIEW)
         self.assertEqual(
             data["canonical_refs"]["semantic_view_checker"],
@@ -206,19 +258,19 @@ class GovernanceEngineeringIntegrationTest(unittest.TestCase):
     def test_registry_freezes_exact_cognitive_atom_projection(self):
         path = self.agent_root / "engineering" / "governance-contracts.yml"
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        self.assertEqual(data["version"], 39)
+        self.assertEqual(data["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(data["cognitive_atom_projection"],
                          governance.COGNITIVE_ATOM_PROJECTION)
     def test_registry_freezes_exact_artifact_evidence_adapter(self):
         path = self.agent_root / "engineering" / "governance-contracts.yml"
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        self.assertEqual(data["version"], 39)
+        self.assertEqual(data["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(data["artifact_evidence_adapter"],
                          governance.ARTIFACT_EVIDENCE_ADAPTER)
     def test_registry_freezes_exact_command_observation_adapter(self):
         path = self.agent_root / "engineering" / "governance-contracts.yml"
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        self.assertEqual(data["version"], 39)
+        self.assertEqual(data["version"], ACTIVE_REGISTRY_VERSION)
         self.assertEqual(data["command_observation_evidence_adapter"],
                          governance.COMMAND_OBSERVATION_EVIDENCE_ADAPTER)
     def test_cognitive_atom_projection_registry_drift_is_rejected(self):
@@ -442,7 +494,6 @@ class GovernanceEngineeringIntegrationTest(unittest.TestCase):
         detector["invocation"]["load_bearing"] = True
         path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
         issues = self.issues()
-        self.assertTrue(any("requires the exact shadow binding" in issue
-                            for issue in issues), issues)
+        self.assertTrue(any("requires the exact shadow binding" in issue for issue in issues), issues)
 if __name__ == "__main__":
     unittest.main()

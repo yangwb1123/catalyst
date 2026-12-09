@@ -1,5 +1,8 @@
 use std::sync::{Arc, Mutex};
 
+#[path = "run_service/response_schema.rs"]
+mod response_schema;
+
 use forge_runtime_application::{
     MAX_ENTITY_ID_BYTES, MAX_IDEMPOTENCY_KEY_BYTES, MAX_PROMPT_BYTES, RunError, RunField,
     RunService,
@@ -266,6 +269,7 @@ enum Call {
 struct SpyRunStore {
     calls: Mutex<Vec<Call>>,
     failure: Option<RunStoreError>,
+    inspection_override: Option<RunInspection>,
 }
 
 impl SpyRunStore {
@@ -275,6 +279,7 @@ impl SpyRunStore {
             failure: Some(RunStoreError::Unavailable {
                 message: "sentinel".into(),
             }),
+            inspection_override: None,
         }
     }
 
@@ -330,7 +335,7 @@ impl RunStore for SpyRunStore {
 
     fn inspect_run(&self, run_id: &str) -> Result<RunInspection, RunStoreError> {
         self.record(Call::Inspect(run_id.into()))?;
-        Ok(inspection())
+        Ok(self.inspection_override.clone().unwrap_or_else(inspection))
     }
 
     fn list_runs(

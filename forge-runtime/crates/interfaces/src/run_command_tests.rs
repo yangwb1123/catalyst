@@ -24,6 +24,7 @@ fn live_options(allowed_read_paths: &[String]) -> StartOptions<'_> {
         allowed_read_paths,
         mode: StartMode::Live,
         model: None,
+        response_format: None,
         max_output_tokens: 4_096,
         output: StartOutput::JsonLines,
         max_turns: 4,

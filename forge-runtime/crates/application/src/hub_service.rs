@@ -47,6 +47,19 @@ impl HubService {
         Ok(self.store.open_project(absolute_path)?)
     }
 
+    /// Finds an existing Project without accessing or creating its workspace.
+    ///
+    /// The caller supplies an exact, previously normalized absolute path. Only
+    /// one Project is read; its field sizes have no additional lookup budget.
+    ///
+    /// # Errors
+    ///
+    /// Returns validation or structured storage errors.
+    pub fn project_by_path(&self, absolute_path: &Path) -> Result<Option<Project>, HubError> {
+        normalized_absolute_path(absolute_path)?;
+        Ok(self.store.project_by_path(absolute_path)?)
+    }
+
     /// Loads the global hub overview.
     ///
     /// # Errors
@@ -213,6 +226,19 @@ impl HubService {
     ) -> Result<Vec<Conversation>, HubError> {
         scope(scope_value)?;
         Ok(self.store.list_conversations(scope_value)?)
+    }
+
+    /// Reads one existing session's metadata by its exact Conversation ID.
+    ///
+    /// Reads no Prompt history and applies no owner or import-eligibility filter.
+    /// The lookup bounds the row count, not the selected metadata's field sizes.
+    ///
+    /// # Errors
+    ///
+    /// Returns validation or structured storage errors.
+    pub fn session_by_id(&self, conversation_id: &str) -> Result<Option<Conversation>, HubError> {
+        required_id(conversation_id, HubField::ConversationId)?;
+        Ok(self.store.conversation_by_id(conversation_id)?)
     }
 
     /// Appends one durable prompt record to a conversation.

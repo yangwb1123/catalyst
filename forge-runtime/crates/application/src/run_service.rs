@@ -15,7 +15,7 @@ use crate::{
     MAX_ENTITY_ID_BYTES, MAX_IDEMPOTENCY_KEY_BYTES, MAX_PROMPT_BYTES, RunError, RunField,
     runtime_domain::{
         BeginRun, BeginRunResult, BeginRunWithPrompt, MAX_RUN_LIST_LIMIT, PromptRecord,
-        RunInspection, RunOutcome, RunRecord, RunRecoveryState, RunStore,
+        RunInspection, RunOutcome, RunProvider, RunRecord, RunRecoveryState, RunStore,
     },
 };
 
@@ -137,6 +137,15 @@ impl RunService {
             return Err(RunError::NotCompleted);
         };
         required(answer, RunField::Answer, MAX_PROMPT_BYTES)?;
+        if let RunProvider::OpenAiAgentJsonSchema {
+            response_format, ..
+        } = &inspection.run.execution.provider
+        {
+            response_format
+                .validate()
+                .and_then(|schema| schema.validate_answer(answer))
+                .map_err(|_| RunError::ResponseSchema)?;
+        }
         Ok(self.store.reconcile_completed_assistant(run_id)?)
     }
 }

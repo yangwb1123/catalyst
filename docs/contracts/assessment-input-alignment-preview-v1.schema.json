@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/assessment-input-alignment-preview-v1.schema.json",
+  "title": "ForgeOS assessment input alignment preview v1",
+  "description": "Replay evidence for selected design sources, one ContextPackage, and an optional same-capture partial observation index; not an Assessment Join or G3 decision.",
+  "$comment": "This schema validates only the decoded published shape. Independently invoke Go assessmentinput.Replay to verify canonical bytes, domain and raw digests, exact ContextPackage reassembly, equal revision labels, included regular capture preimages, sorted and unique design paths across all slots, aggregate file bounds, capture identity, and reference equality. The ADR-0055 source tree digest and ADR-0070 capture manifest digest remain separate domains even when the revision labels match. Shape and replay attest neither tree equivalence, applicability, authenticated identity, freshness, coverage, nor final assessment authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "alignment_status", "api_version", "assessment_join_status", "assessment_receipt", "authority",
+    "canonicalization", "change_id", "context", "design", "freshness_status", "g3_eligible",
+    "graph", "participants", "project_id", "report_sha256", "requires_investigation", "run_id",
+    "source_envelope_sha256", "source_manifest_sha256", "source_revision", "source_snapshot_sha256"
+  ],
+  "properties": {
+    "alignment_status": {"const": "unknown"},
+    "api_version": {"const": "forgeos.governance.assessment-input-alignment-preview/v1"},
+    "assessment_join_status": {"const": "not_performed"},
+    "assessment_receipt": {"const": null},
+    "authority": {"const": "none"},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "change_id": {"$ref": "#/$defs/identifier"},
+    "context": {"$ref": "#/$defs/context"},
+    "design": {"$ref": "#/$defs/design"},
+    "freshness_status": {"const": "unknown"},
+    "g3_eligible": {"const": false},
+    "graph": {"$ref": "#/$defs/graph"},
+    "participants": {"$ref": "#/$defs/participants"},
+    "project_id": {"$ref": "#/$defs/identifier"},
+    "report_sha256": {"$ref": "#/$defs/sha256"},
+    "requires_investigation": {"const": true},
+    "run_id": {"$ref": "#/$defs/identifier"},
+    "source_envelope_sha256": {"$ref": "#/$defs/sha256"},
+    "source_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "source_revision": {"$ref": "#/$defs/gitRevision"},
+    "source_snapshot_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "report_digest_domain": "forgeos.governance.assessment-input-alignment-preview.v1",
+    "report_digest_preimage": "The whole report with only report_sha256 set to the empty string.",
+    "design_digest_domain": "forgeos.governance.assessment-input-design-bindings.v1",
+    "design_digest_preimage": "The design subobject with only design_sha256 set to the empty string."
+  },
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"
+    },
+    "gitRevision": {
+      "type": "string",
+      "pattern": "^(?:git-sha1:[0-9a-f]{40}|git-sha256:[0-9a-f]{64})(?![\\s\\S])"
+    },
+    "repoPath": {
+      "type": "string", "minLength": 1, "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/){0,255}[^/\\\\]+(?![\\s\\S])",
+      "not": {"anyOf": [
+        {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+        {"pattern": "(?:^|/)(?:\\.[gG][iI][tT]|\\.[fF][oO][rR][gG][eE]|\\.[aA][wW][sS]|\\.[aA][zZ][uU][rR][eE]|\\.[gG][nN][uU][pP][gG]|\\.[sS][sS][hH]|[sS][eE][cC][rR][eE][tT][sS])(?:/|(?![\\s\\S]))"},
+        {"pattern": "(?:^|/)\\.[eE][nN][vV]\\.[^/]*(?![\\s\\S])"},
+        {"pattern": "(?:^|/)(?:\\.[dD][oO][cC][kK][eE][rR][cC][fF][gG]|\\.[eE][nN][vV]|\\.[nN][eE][tT][rR][cC]|\\.[nN][pP][mM][rR][cC]|\\.[pP][yY][pP][iI][rR][cC]|[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS](?:\\.[jJ][sS][oO][nN])?|[sS][eE][rR][vV][iI][cC][eE]-[aA][cC][cC][oO][uU][nN][tT]\\.[jJ][sS][oO][nN]|[iI][dD]_[dD][sS][aA]|[iI][dD]_[eE][cC][dD][sS][aA]|[iI][dD]_[eE][dD]25519|[iI][dD]_[rR][sS][aA]|[kK][uU][bB][eE][cC][oO][nN][fF][iI][gG])(?![\\s\\S])"},
+        {"pattern": "\\.(?:[jJ][kK][sS]|[kK][eE][yY]|[kK][eE][yY][sS][tT][oO][rR][eE]|[pP]12|[pP][fF][xX]|[pP][eE][mM])(?![\\s\\S])"}
+      ]}
+    },
+    "context": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "context_sha256", "freshness_status", "package_artifact_sha256", "projection_sha256",
+        "request_artifact_sha256", "request_sha256", "source_revision", "source_revision_alignment",
+        "source_tree_alignment", "source_tree_sha256"
+      ],
+      "properties": {
+        "context_sha256": {"$ref": "#/$defs/sha256"},
+        "freshness_status": {"const": "unknown"},
+        "package_artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "projection_sha256": {"$ref": "#/$defs/sha256"},
+        "request_artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "request_sha256": {"$ref": "#/$defs/sha256"},
+        "source_revision": {"$ref": "#/$defs/gitRevision"},
+        "source_revision_alignment": {"const": "matched_declared_label_only"},
+        "source_tree_alignment": {"const": "unknown"},
+        "source_tree_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "design": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "design_sha256", "manifest_raw_sha256", "manifest_sha256", "nodes", "source_envelope_sha256",
+        "source_manifest_sha256", "status"
+      ],
+      "properties": {
+        "design_sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_raw_sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "nodes": {
+          "type": "array", "minItems": 6, "maxItems": 6, "items": false,
+          "prefixItems": [
+            {"$ref": "#/$defs/node", "properties": {"node_id": {"const": "02"}}},
+            {"$ref": "#/$defs/node", "properties": {"node_id": {"const": "03"}}},
+            {"$ref": "#/$defs/node", "properties": {"node_id": {"const": "04"}}},
+            {"$ref": "#/$defs/node", "properties": {"node_id": {"const": "05"}}},
+            {"$ref": "#/$defs/node", "properties": {"node_id": {"const": "06"}}},
+            {"$ref": "#/$defs/node", "properties": {"node_id": {"const": "07"}}}
+          ]
+        },
+        "source_envelope_sha256": {"$ref": "#/$defs/sha256"},
+        "source_manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "status": {"const": "source_bound_declarations"}
+      }
+    },
+    "node": {
+      "type": "object", "additionalProperties": false,
+      "required": ["node_id", "reason", "status", "witnesses"],
+      "properties": {
+        "node_id": {"enum": ["02", "03", "04", "05", "06", "07"]},
+        "reason": {"type": "string"},
+        "status": {"enum": ["present", "declared_not_applicable", "unknown"]},
+        "witnesses": {
+          "type": "array", "maxItems": 128, "uniqueItems": true,
+          "items": {"$ref": "#/$defs/witness"}
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "present"}}},
+          "then": {"properties": {"reason": {"const": ""}}},
+          "else": {"properties": {"reason": {"$ref": "#/$defs/identifier"}}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "unknown"}}},
+          "then": {"properties": {"witnesses": {"maxItems": 0}}},
+          "else": {"properties": {"witnesses": {"minItems": 1}}}
+        }
+      ]
+    },
+    "witness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["bytes", "content_sha256", "entry_sha256", "path", "path_sha256"],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 1048576},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/repoPath"},
+        "path_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "graph": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_sha256", "freshness_status", "index_sha256", "status", "system_knowledge_status"],
+      "properties": {
+        "artifact_sha256": {"type": "string"},
+        "freshness_status": {"const": "unknown"},
+        "index_sha256": {"type": "string"},
+        "status": {"enum": ["not_observed", "index_not_bound_to_capture", "source_bound_partial_only"]},
+        "system_knowledge_status": {"const": "unknown"}
+      },
+      "if": {"properties": {"status": {"const": "source_bound_partial_only"}}},
+      "then": {"properties": {"artifact_sha256": {"$ref": "#/$defs/sha256"}, "index_sha256": {"$ref": "#/$defs/sha256"}}},
+      "else": {"properties": {"artifact_sha256": {"const": ""}, "index_sha256": {"const": ""}}}
+    },
+    "participants": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "assessor_ref", "authentication_status", "declared_minimum", "independence_requirement",
+        "independence_status", "principal_designer_ref"
+      ],
+      "properties": {
+        "assessor_ref": {"oneOf": [{"const": ""}, {"$ref": "#/$defs/identifier"}]},
+        "authentication_status": {"const": "not_evaluated"},
+        "declared_minimum": {"enum": ["materiality_not_bound", "L0", "L1", "L2", "L3", "L4"]},
+        "independence_requirement": {"enum": ["undetermined", "required_by_declared_floor"]},
+        "independence_status": {"enum": ["unverified", "declared_identity_conflict"]},
+        "principal_designer_ref": {"oneOf": [{"const": ""}, {"$ref": "#/$defs/identifier"}]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"declared_minimum": {"enum": ["L3", "L4"]}}},
+          "then": {"properties": {"independence_requirement": {"const": "required_by_declared_floor"}}},
+          "else": {"properties": {"independence_requirement": {"const": "undetermined"}}}
+        },
+        {
+          "if": {"properties": {"independence_status": {"const": "declared_identity_conflict"}}},
+          "then": {
+            "properties": {
+              "assessor_ref": {"$ref": "#/$defs/identifier"},
+              "principal_designer_ref": {"$ref": "#/$defs/identifier"}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

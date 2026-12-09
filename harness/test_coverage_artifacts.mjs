@@ -183,6 +183,42 @@ test('a high machine percentage cannot hide a failing coverage command', () => {
     assert.match(result.detail, /coverage command failed \(exit 1\)/);
   }
 });
+
+test('failed coverage detail is a bounded single-line UTF-8 output tail', () => {
+  const result = judgeCoverage('python', 'python3', true, {
+    ok: false, code: 1, coverageError: 'ENOENT: coverage.json is missing',
+    out: `HEAD ${'🧪'.repeat(1000)}\nforge-accept: ACCEPTED\nTAIL-UNICODE-END`,
+  }, 80);
+  const prefix = 'coverage command failed (exit 1): ';
+  const diagnostic = result.detail.slice(result.detail.indexOf(prefix) + prefix.length);
+  assert.equal(result.status, FAIL);
+  assert.match(result.detail, /coverage command failed \(exit 1\)/);
+  assert.match(diagnostic, /forge-accept: ACCEPTED TAIL-UNICODE-END$/);
+  assert.doesNotMatch(result.detail, /[\r\n]|ENOENT|machine coverage report invalid|�/);
+  assert.doesNotMatch(diagnostic, /HEAD/);
+  assert.ok(Buffer.byteLength(diagnostic, 'utf8') <= 600);
+});
+
+test('probeCoverage keeps failed diagnostics with missing or valid partial reports', () => {
+  for (const [percent, out] of [
+    [null, 'pytest worker assertion failed'],
+    [100, 'optional plugin: no tests found\npytest worker assertion failed'],
+  ]) {
+    inPythonRepo((root) => {
+      const exec = (_cmd, args) => {
+        if (args[0] === '--version') return { ok: true, code: 0, out: 'Python 3' };
+        if (percent !== null) writePythonReport(root, percent);
+        return { ok: false, code: 1, out };
+      };
+      const result = probeCoverage(root, exec);
+      assert.equal(result.status, FAIL);
+      assert.match(result.detail, /exit 1.*pytest worker assertion/i);
+      assert.doesNotMatch(result.detail, /machine coverage report invalid or missing/i);
+      assert.equal(existsSync(join(root, 'coverage.json')), false);
+    });
+  }
+});
+
 test('probeCoverage derives the real Go aggregate from the profile', () => {
   const root = mkdtempSync(join(tmpdir(), 'forge-go-coverage-aggregate-'));
   try {

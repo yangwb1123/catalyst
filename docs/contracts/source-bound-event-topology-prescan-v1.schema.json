@@ -1,0 +1,341 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-bound-event-topology-prescan-v1.schema.json",
+  "title": "ForgeOS source-bound event topology prescan v1",
+  "description": "A preflight report of selected AsyncAPI lexical sender/receiver declarations and an optional explicitly authored registry from a strict ADR-0070 capture. A declared match is not a real consumer, broker route, delivery or runtime observation. Event support and freshness remain unknown and investigation is always required.",
+  "$comment": "Shape validation is necessary but not sufficient. Mandatory Go Replay independently rebinds the complete ADR-0070 capture and exact selected document/registry preimages, rederives native declaration artifacts and non-authoritative lexical evidence, then compares the canonical report byte-for-byte. Schema does not prove raw digests, selection/order and cross-field equality, content/entry/span membership, identity derivation, matched channel/message/payload equality, source completeness, or exact replay. Neither this artifact nor matching replay confers policy or execution authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "actual_consumer_status", "api_version", "atomic", "canonicalization", "consumer_bindings",
+    "declared_transport_id", "event_name", "event_support_status", "freshness_status", "project_id",
+    "registry_binding", "report_sha256", "requires_investigation", "run_id", "selected_documents",
+    "selected_registry_path", "selected_sender", "sender", "source_envelope_sha256", "support_surfaces",
+    "system_knowledge_status"
+  ],
+  "properties": {
+    "actual_consumer_status": {"const":"not_observed"},
+    "api_version": {"const":"forgeos.governance.source-bound-event-topology-prescan/v1"},
+    "atomic": {"const":false},
+    "canonicalization": {"const":"forgeos.canonical-json/v1"},
+    "consumer_bindings": {"type":"array","minItems":1,"maxItems":64,"items":{"$ref":"#/$defs/consumerBinding"}},
+    "declared_transport_id": {"oneOf":[{"const":""},{"$ref":"#/$defs/transportID"}]},
+    "event_name": {"oneOf":[{"const":""},{"$ref":"#/$defs/asyncIdentifier"}]},
+    "event_support_status": {"const":"unknown"},
+    "freshness_status": {"const":"unknown"},
+    "project_id": {"$ref":"#/$defs/identifier"},
+    "registry_binding": {"oneOf":[{"type":"null"},{"$ref":"#/$defs/registryEvidence"}]},
+    "report_sha256": {"$ref":"#/$defs/sha256"},
+    "requires_investigation": {"const":true},
+    "run_id": {"$ref":"#/$defs/identifier"},
+    "selected_documents": {"type":"array","minItems":0,"maxItems":32,"items":{"$ref":"#/$defs/documentEvidence"}},
+    "selected_registry_path": {"oneOf":[{"const":""},{"$ref":"#/$defs/registryPath"}]},
+    "selected_sender": {"$ref":"#/$defs/endpointSelector"},
+    "sender": {"oneOf":[{"type":"null"},{"$ref":"#/$defs/endpointEvidence"}]},
+    "source_envelope_sha256": {"$ref":"#/$defs/sha256"},
+    "support_surfaces": {"$ref":"#/$defs/supportSurfaces"},
+    "system_knowledge_status": {"const":"unknown"}
+  },
+  "oneOf": [{"$ref":"#/$defs/senderUnknown"},{"$ref":"#/$defs/senderObserved"}],
+  "allOf": [
+    {"if":{"properties":{"selected_registry_path":{"const":""}}},"then":{"properties":{"registry_binding":{"type":"null"}}}},
+    {
+      "if": {"properties":{"selected_documents":{"maxItems":0}}},
+      "then": {
+        "properties": {"sender":{"type":"null"},"consumer_bindings":{"items":{"properties":{"reason_code":{"enum":["sender_operation_not_observed"]}}}}}
+      }
+    }
+  ],
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "report_digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "report_digest_domain": "forgeos.governance.source-bound-event-topology-prescan.v1",
+    "report_digest_preimage": "The entire canonical report with only report_sha256 set to empty.",
+    "endpoint_identity_domain": "forgeos.governance.event-declaration.identity.v1",
+    "binding_identity_domain": "forgeos.governance.declared-event-binding.identity.v1",
+    "evidence_digest_semantics": "Document raw SHA-256 binds supplied exact source bytes. Endpoint artifact SHA-256 binds the complete native AsyncAPI lexical wire. Payload SHA-256 binds the exact selected local payload token preimage, not schema validity or compatibility. Registry proof covers the full canonical registry declaration."
+  },
+  "$defs": {
+    "sha256": {"type":"string","minLength":64,"maxLength":64,"pattern":"^[0-9a-f]{64}$"},
+    "identifier": {"type":"string","minLength":1,"maxLength":160,"pattern":"^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"},
+    "byteRange": {
+      "description": "Zero-based half-open byte range in the exact raw JSON preimage, not a decoded string index.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["end_byte","start_byte"],
+      "properties": {"end_byte":{"type":"integer","minimum":1,"maximum":524288},"start_byte":{"type":"integer","minimum":0,"maximum":524287}},
+      "$comment": "Replay checks start < end, source.bytes containment and exact token/value membership inside the correct source document."
+    },
+    "documentPath": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/\\\\]+/){0,255}[^/\\\\]*\\.json(?![\\s\\S])",
+      "not": {
+        "anyOf": [
+          {"pattern":"[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+          {
+            "pattern": "(?:^|/)(?:\\.[gG][iI][tT]|\\.[fF][oO][rR][gG][eE]|\\.[aA][wW][sS]|\\.[aA][zZ][uU][rR][eE]|\\.[gG][nN][uU][pP][gG]|\\.[sS][sS][hH]|[sS][eE][cC][rR][eE][tT][sS])(?:/|(?![\\s\\S]))"
+          },
+          {"pattern":"(?:^|/)\\.[eE][nN][vV]\\.[^/]*(?![\\s\\S])"},
+          {
+            "pattern": "(?:^|/)(?:[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS]|[sS][eE][rR][vV][iI][cC][eE]-[aA][cC][cC][oO][uU][nN][tT])\\.[jJ][sS][oO][nN](?![\\s\\S])"
+          }
+        ]
+      },
+      "$comment": "Go enforces canonical UTF-8, the 16384-byte limit, the full ADR-0070 path policy and exact regular-entry binding."
+    },
+    "registryPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16384,
+      "pattern": "^(?!(?:[A-Za-z0-9._-]+/)*\\.{1,2}(?:/|(?![\\s\\S])))(?:[A-Za-z0-9._-]{1,255}/)*[A-Za-z0-9._-]{1,255}(?![\\s\\S])"
+    },
+    "registryProofPath": {
+      "$ref": "#/$defs/registryPath",
+      "maxLength": 4096,
+      "not": {
+        "anyOf": [
+          {"pattern":"[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+          {
+            "pattern": "(?:^|/)(?:\\.[gG][iI][tT]|\\.[fF][oO][rR][gG][eE]|\\.[aA][wW][sS]|\\.[aA][zZ][uU][rR][eE]|\\.[gG][nN][uU][pP][gG]|\\.[sS][sS][hH]|[sS][eE][cC][rR][eE][tT][sS])(?:/|(?![\\s\\S]))"
+          },
+          {"pattern":"(?:^|/)\\.[eE][nN][vV]\\.[^/]*(?![\\s\\S])"},
+          {
+            "pattern": "(?:^|/)(?:[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS]|[sS][eE][rR][vV][iI][cC][eE]-[aA][cC][cC][oO][uU][nN][tT])\\.[jJ][sS][oO][nN](?![\\s\\S])"
+          },
+          {"pattern": "(?:^|/)(?:\\.[dD][oO][cC][kK][eE][rR][cC][fF][gG]|\\.[eE][nN][vV]|\\.[nN][eE][tT][rR][cC]|\\.[nN][pP][mM][rR][cC]|\\.[pP][yY][pP][iI][rR][cC]|[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS]|[iI][dD]_[dD][sS][aA]|[iI][dD]_[eE][cC][dD][sS][aA]|[iI][dD]_[eE][dD]25519|[iI][dD]_[rR][sS][aA]|[kK][uU][bB][eE][cC][oO][nN][fF][iI][gG])(?![\\s\\S])"},
+          {"pattern": "\\.(?:[jJ][kK][sS]|[kK][eE][yY]|[kK][eE][yY][sS][tT][oO][rR][eE]|[pP]12|[pP][fF][xX]|[pP][eE][mM])(?![\\s\\S])"}
+        ]
+      },
+      "pattern": "^(?:[^/]+/){0,255}[^/]+(?![\\s\\S])"
+    },
+    "selectorURN": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^urn:[a-z0-9][a-z0-9-]{0,30}[a-z0-9]:(?!\\.{1,2}(?::|(?![\\s\\S])))[A-Za-z0-9._-]+(?::(?!\\.{1,2}(?::|(?![\\s\\S])))[A-Za-z0-9._-]+)*(?![\\s\\S])"
+    },
+    "asyncURN": {"$ref":"#/$defs/selectorURN","not":{"pattern":"^urn:(?:urn:|urn-)"}},
+    "asyncIdentifier": {"type":"string","minLength":1,"maxLength":128,"pattern":"^(?!\\.{1,2}(?![\\s\\S]))[A-Za-z0-9._-]+(?![\\s\\S])"},
+    "role": {"type":"string","minLength":1,"maxLength":64,"pattern":"^[a-z][a-z0-9_-]*(?![\\s\\S])"},
+    "transportID": {"type":"string","minLength":1,"maxLength":128,"pattern":"^[a-z][a-z0-9_-]*(?![\\s\\S])"},
+    "channelAddress": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^(?!\\.{1,2}(?:/|(?![\\s\\S])))[A-Za-z0-9._-]+(?:/(?!\\.{1,2}(?:/|(?![\\s\\S])))[A-Za-z0-9._-]+)*(?![\\s\\S])"
+    },
+    "declarationID": {"type":"string","minLength":1,"maxLength":82,"pattern":"^event-declaration-[0-9a-f]{64}(?![\\s\\S])"},
+    "bindingID": {"type":"string","minLength":1,"maxLength":87,"pattern":"^declared-event-binding-[0-9a-f]{64}(?![\\s\\S])"},
+    "endpointSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["application_id","operation_id","path"],
+      "properties": {
+        "application_id": {"$ref":"#/$defs/selectorURN"},
+        "operation_id": {"$ref":"#/$defs/asyncIdentifier"},
+        "path": {"$ref":"#/$defs/registryPath"}
+      }
+    },
+    "observedEndpoint": {"$ref":"#/$defs/endpointSelector","properties":{"application_id":{"$ref":"#/$defs/asyncURN"},"path":{"$ref":"#/$defs/documentPath"}}},
+    "asyncOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action", "channel_address", "channel_id", "channel_range", "message_id", "message_name", "message_range",
+        "operation_id", "operation_range", "payload_range", "payload_sha256"
+      ],
+      "properties": {
+        "action": {"enum":["send","receive"]},
+        "channel_address": {"$ref":"#/$defs/channelAddress"},
+        "channel_id": {"$ref":"#/$defs/asyncIdentifier"},
+        "channel_range": {"$ref":"#/$defs/byteRange"},
+        "message_id": {"$ref":"#/$defs/asyncIdentifier"},
+        "message_name": {"$ref":"#/$defs/asyncIdentifier"},
+        "message_range": {"$ref":"#/$defs/byteRange"},
+        "operation_id": {"$ref":"#/$defs/asyncIdentifier"},
+        "operation_range": {"$ref":"#/$defs/byteRange"},
+        "payload_range": {"$ref":"#/$defs/byteRange"},
+        "payload_sha256": {"$ref":"#/$defs/sha256"}
+      }
+    },
+    "endpointEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_sha256","endpoint","node_id","operation","source_content_sha256"],
+      "properties": {
+        "artifact_sha256": {"$ref":"#/$defs/sha256"},
+        "endpoint": {"$ref":"#/$defs/observedEndpoint"},
+        "node_id": {"$ref":"#/$defs/declarationID"},
+        "operation": {"$ref":"#/$defs/asyncOperation"},
+        "source_content_sha256": {"$ref":"#/$defs/sha256"}
+      }
+    },
+    "documentEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["application_id","artifact_sha256","path","source_content_sha256"],
+      "properties": {
+        "application_id": {"$ref":"#/$defs/asyncURN"},
+        "artifact_sha256": {"$ref":"#/$defs/sha256"},
+        "path": {"$ref":"#/$defs/documentPath"},
+        "source_content_sha256": {"$ref":"#/$defs/sha256"}
+      }
+    },
+    "registryEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bytes","content_sha256","end_byte","entry_sha256","path","path_sha256","start_byte"],
+      "properties": {
+        "bytes": {"type":"integer","minimum":1,"maximum":65536},
+        "content_sha256": {"$ref":"#/$defs/sha256"},
+        "end_byte": {"type":"integer","minimum":1,"maximum":65536},
+        "entry_sha256": {"$ref":"#/$defs/sha256"},
+        "path": {"$ref":"#/$defs/registryProofPath"},
+        "path_sha256": {"$ref":"#/$defs/sha256"},
+        "start_byte": {"const":0}
+      }
+    },
+    "declaredBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edge_id","from_node_id","relation","to_node_id"],
+      "properties": {
+        "edge_id": {"$ref":"#/$defs/bindingID"},
+        "from_node_id": {"$ref":"#/$defs/declarationID"},
+        "relation": {"const":"declared_event_binding"},
+        "to_node_id": {"$ref":"#/$defs/declarationID"}
+      }
+    },
+    "consumerBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["binding","reason_code","receiver","role","status"],
+      "properties": {
+        "binding": {"oneOf":[{"type":"null"},{"$ref":"#/$defs/declaredBinding"}]},
+        "reason_code": {
+          "enum": [
+            "sender_operation_not_observed", "sender_action_not_send", "registry_not_observed",
+            "registry_sender_or_event_does_not_match_selection", "receiver_binding_not_declared",
+            "receiver_operation_not_observed", "receiver_action_not_receive", "receiver_same_application",
+            "receiver_channel_or_schema_mismatch", "declared_event_binding"
+          ]
+        },
+        "receiver": {"oneOf":[{"type":"null"},{"$ref":"#/$defs/endpointEvidence"}]},
+        "role": {"$ref":"#/$defs/role"},
+        "status": {"enum":["unknown","declared_match"]}
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "binding": {"type":"null"},
+            "reason_code": {
+              "enum": [
+                "sender_operation_not_observed", "sender_action_not_send", "registry_not_observed",
+                "registry_sender_or_event_does_not_match_selection", "receiver_binding_not_declared",
+                "receiver_operation_not_observed"
+              ]
+            },
+            "receiver": {"type":"null"},
+            "status": {"const":"unknown"}
+          }
+        },
+        {
+          "properties": {
+            "binding": {"type":"null"},
+            "reason_code": {"const":"receiver_action_not_receive"},
+            "receiver": {"$ref":"#/$defs/endpointEvidence","properties":{"operation":{"properties":{"action":{"const":"send"}}}}},
+            "status": {"const":"unknown"}
+          }
+        },
+        {
+          "properties": {
+            "binding": {"type":"null"},
+            "reason_code": {"enum":["receiver_same_application","receiver_channel_or_schema_mismatch"]},
+            "receiver": {"$ref":"#/$defs/endpointEvidence","properties":{"operation":{"properties":{"action":{"const":"receive"}}}}},
+            "status": {"const":"unknown"}
+          }
+        },
+        {
+          "properties": {
+            "binding": {"$ref":"#/$defs/declaredBinding"},
+            "reason_code": {"const":"declared_event_binding"},
+            "receiver": {"$ref":"#/$defs/endpointEvidence","properties":{"operation":{"properties":{"action":{"const":"receive"}}}}},
+            "status": {"const":"declared_match"}
+          }
+        }
+      ]
+    },
+    "supportSurfaces": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["idempotency","observability","ordering","outbox","registry","replay","schema"],
+      "properties": {
+        "idempotency": {"const":"not_observed"},
+        "observability": {"const":"not_observed"},
+        "ordering": {"const":"not_observed"},
+        "outbox": {"const":"not_observed"},
+        "registry": {"enum":["not_observed","partial"]},
+        "replay": {"const":"not_observed"},
+        "schema": {"enum":["not_observed","partial"]}
+      }
+    },
+    "senderUnknown": {
+      "properties": {
+        "sender": {"type":"null"},
+        "event_name": {"const":""},
+        "declared_transport_id": {"const":""},
+        "support_surfaces": {"properties":{"schema":{"const":"not_observed"},"registry":{"const":"not_observed"}}}
+      },
+      "oneOf": [
+        {"properties":{"consumer_bindings":{"items":{"properties":{"reason_code":{"enum":["sender_operation_not_observed"]}}}}}},
+        {"properties":{"consumer_bindings":{"items":{"properties":{"reason_code":{"enum":["sender_action_not_send"]}}}}}}
+      ]
+    },
+    "unboundRegistry": {
+      "properties": {
+        "registry_binding": {"type":"null"},
+        "declared_transport_id": {"const":""},
+        "consumer_bindings": {"items":{"properties":{"reason_code":{"enum":["registry_not_observed"]}}}},
+        "support_surfaces": {"properties":{"schema":{"const":"partial"},"registry":{"const":"not_observed"}}}
+      }
+    },
+    "mismatchedRegistry": {
+      "properties": {
+        "registry_binding": {"$ref":"#/$defs/registryEvidence"},
+        "declared_transport_id": {"const":""},
+        "consumer_bindings": {"items":{"properties":{"reason_code":{"enum":["registry_sender_or_event_does_not_match_selection"]}}}},
+        "support_surfaces": {"properties":{"schema":{"const":"partial"},"registry":{"const":"not_observed"}}}
+      }
+    },
+    "matchedRegistry": {
+      "properties": {
+        "registry_binding": {"$ref":"#/$defs/registryEvidence"},
+        "declared_transport_id": {"$ref":"#/$defs/transportID"},
+        "consumer_bindings": {
+          "items": {
+            "properties": {
+              "reason_code": {
+                "enum": [
+                  "receiver_binding_not_declared", "receiver_operation_not_observed", "receiver_action_not_receive",
+                  "receiver_same_application", "receiver_channel_or_schema_mismatch", "declared_event_binding"
+                ]
+              }
+            }
+          }
+        },
+        "support_surfaces": {"properties":{"schema":{"const":"partial"},"registry":{"const":"partial"}}}
+      }
+    },
+    "senderObserved": {
+      "properties": {
+        "sender": {"$ref":"#/$defs/endpointEvidence","properties":{"operation":{"properties":{"action":{"const":"send"}}}}},
+        "event_name": {"$ref":"#/$defs/asyncIdentifier"},
+        "selected_documents": {"minItems":1}
+      },
+      "oneOf": [{"$ref":"#/$defs/unboundRegistry"},{"$ref":"#/$defs/mismatchedRegistry"},{"$ref":"#/$defs/matchedRegistry"}]
+    }
+  }
+}

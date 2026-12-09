@@ -17,6 +17,8 @@ import {
   readFileNoFollow,
 } from './scaffold-fs.mjs';
 
+import { REGISTRY_V45_POLICY_SHA256 as POLICY_SHA256, registryV44PinBytes } from './transaction-preflight-source/v44-projection.mjs';
+
 export const LEGACY_GOVERNANCE_READ_IMPORT_LEGACY_FILES =
   LEGACY_GOVERNANCE_READ_IMPORT_EXPECTED_FILES;
 const SOURCE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -42,10 +44,8 @@ const IMPLEMENTATION_ROADMAP = join(
   'docs', 'design', 'ai-engineering-os', 'implementation-roadmap.md');
 const ROADMAP_CLOSURE_LINE =
   '- [x] 设计旧 memory/ADR 的只读导入：默认 `unverified_legacy`，绝不自动确认。';
-const POLICY_SHA256 =
-  'bdd9034e83572ae0cb269a9de918df2021025580b7382b8825571335af6d1bac';
 const EXACT18_SHA256 =
-  '99bd3357a709069b55c5c3ff0b430f3de61817c2da28d58f9f1b0d47a6bc2cff';
+  'da9dc4a8513c53357ec3b1e0a6edfbd58af167e48e040b9cb0f29ca17ec63f7a';
 const SOURCE_SHA256 = new Map([
   [ADR_0086, '6dbe26fd38c6d64294f673da9d132d4d28d6dec29d7283aceb26a5b03593701f'],
   [join('docs', 'contracts', 'legacy-governance-read-import-v1.schema.json'),
@@ -77,10 +77,10 @@ const SOURCE_SHA256 = new Map([
   [ADR_0087, '5e1cf6054347d5bd15384adb649c7f011b4969da725b8bf1f188418ea1a84a68'],
   [join('harness', 'governance_engineering',
     'legacy_governance_read_import_candidate.py'),
-  'a109bde114c96a1095ca80078399949d7139bfc01be80ee7b01d30ef97cd5f76'],
+  '606bb3b7decb2a2910d4b05c540e35e998825ddc674f5bdd1cf7e8d3662ed464'],
   [join('harness', 'governance_engineering',
     'test_legacy_governance_read_import_candidate.py'),
-  '92fb11f3775b7edf24ad9e2d5ac1612d12ab402877f2ab143974b8019a9e7ea8'],
+  '3202923a2c5e0a70fb248161b45dd8deafabfb8ef3f11baf6706b3395abda2e9'],
 ]);
 const DECISION_PINS = [
   [ADR_0086, 'ADR-0086',
@@ -218,7 +218,7 @@ function assertExactSourceProjection(target) {
       `exact18 target ${relative} must use mode 0644`);
     const sourceBytes = readFileNoFollow(source, `exact18 source ${relative}`);
     const targetBytes = readFileNoFollow(destination, `exact18 target ${relative}`);
-    assert.equal(sha256(sourceBytes), expected,
+    assert.equal(sha256(registryV44PinBytes(relative, sourceBytes)), expected,
       `exact18 source ${relative} physical SHA drifted`);
     assert.deepEqual(targetBytes, sourceBytes,
       `exact18 target ${relative} must be byte-identical to source`);
@@ -229,9 +229,9 @@ function assertPolicyAndDetector(target) {
   for (const [root, label] of [[SOURCE_ROOT, 'source'], [target, 'target']]) {
     const bytes = readFileNoFollow(join(root, POLICY), `${label} ${POLICY}`);
     assert.equal(sha256(bytes), POLICY_SHA256,
-      `${label} policy must match frozen Registry v39 pin`);
+      `${label} policy must match frozen Registry v45 pin`);
     const policy = bytes.toString();
-    assert.match(policy, /^version: 39$/m);
+    assert.match(policy, /^version: 45$/m);
     assert.match(policy,
       /^legacy_governance_read_import_v1_candidate_contract:$/m);
     assert.match(policy,

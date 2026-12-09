@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-bound-sqlite-query-filter-v1.schema.json",
+  "title": "ForgeOS source-bound SQLite query filter v1",
+  "description": "A narrow lexical observation of a selected table and simple SELECT statements with an IS NULL predicate in the same captured Rust SQL literal. The observation does not establish default filter coverage or execution.",
+  "$comment": "Resolve the frozen migration declaration schema locally. Shape validation does not check ranges against original bytes, same-literal declarations, capture membership, ordering, exact canonical bytes, or digest preimages. Go ReplayQueryFilter reconstructs from the caller's original exact capture and source.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version", "atomic", "authorization", "canonicalization", "constant", "current_schema_status",
+    "default_query_coverage", "freshness_status", "migration_execution_status", "project_id", "queries",
+    "query_execution_status", "report_sha256", "requires_investigation", "run_id", "selected_strategy",
+    "source", "sql_literal_range", "status", "table", "table_declaration", "unknown_reason_codes"
+  ],
+  "properties": {
+    "api_version": {"const": "forgeos.governance.source-bound-sqlite-query-filter/v1"},
+    "atomic": {"const": false},
+    "authorization": {"const": "none"},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "constant": {"$ref": "sqlite-migration-declarations-v1.schema.json#/$defs/rustConstant"},
+    "current_schema_status": {"const": "unknown"},
+    "default_query_coverage": {"const": "unknown"},
+    "freshness_status": {"const": "unknown"},
+    "migration_execution_status": {"const": "not_observed"},
+    "project_id": {"$ref": "sqlite-migration-declarations-v1.schema.json#/$defs/identifier"},
+    "queries": {
+      "type": "array", "maxItems": 256,
+      "description": "Exact admitted statements in source order; duplicates with distinct ranges remain distinct.",
+      "items": {"$ref": "#/$defs/query"}
+    },
+    "query_execution_status": {"const": "not_observed"},
+    "report_sha256": {"$ref": "sqlite-migration-declarations-v1.schema.json#/$defs/sha256"},
+    "requires_investigation": {"const": true},
+    "run_id": {"$ref": "sqlite-migration-declarations-v1.schema.json#/$defs/identifier"},
+    "selected_strategy": {"type": "null"},
+    "source": {"$ref": "sqlite-migration-declarations-v1.schema.json#/$defs/sourceProof"},
+    "sql_literal_range": {"$ref": "#/$defs/byteRange"},
+    "status": {"enum": ["unknown", "selected_sql_null_filter_declared"]},
+    "table": {"$ref": "#/$defs/sqlIdentifier"},
+    "table_declaration": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/tableDeclaration"}]},
+    "unknown_reason_codes": {"type": "array"}
+  },
+  "oneOf": [
+    {"$ref": "#/$defs/observed"},
+    {"$ref": "#/$defs/tableUnobserved"},
+    {"$ref": "#/$defs/filterUnobserved"}
+  ],
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "max_wire_bytes": 2097152,
+    "report_digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "report_digest_domain": "forgeos.governance.source-bound-sqlite-query-filter.v1",
+    "report_digest_preimage": "The complete canonical report with only report_sha256 set to the empty string."
+  },
+  "$defs": {
+    "byteRange": {"$ref": "sqlite-migration-declarations-v1.schema.json#/$defs/byteRange"},
+    "sqlIdentifier": {"$ref": "sqlite-migration-declarations-v1.schema.json#/$defs/sqlIdentifier"},
+    "column": {
+      "type": "object", "additionalProperties": false,
+      "required": ["declaration_name_range", "declaration_source_range", "name", "query_name_range"],
+      "properties": {
+        "declaration_name_range": {"$ref": "#/$defs/byteRange"},
+        "declaration_source_range": {"$ref": "#/$defs/byteRange"},
+        "name": {
+          "$ref": "#/$defs/sqlIdentifier",
+          "not": {"enum": ["cast", "current_date", "current_time", "current_timestamp", "raise"]}
+        },
+        "query_name_range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "tableDeclaration": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name_range", "source_range"],
+      "properties": {
+        "name_range": {"$ref": "#/$defs/byteRange"},
+        "source_range": {"$ref": "#/$defs/byteRange"}
+      }
+    },
+    "predicate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["column", "operator", "source_range"],
+      "properties": {
+        "column": {"$ref": "#/$defs/column"},
+        "operator": {"const": "is_null"},
+        "source_range": {"$ref": "#/$defs/byteRange", "description": "From WHERE through the final NULL token."}
+      }
+    },
+    "query": {
+      "type": "object", "additionalProperties": false,
+      "required": ["predicate", "projected_column", "source_range", "table_range"],
+      "properties": {
+        "predicate": {"$ref": "#/$defs/predicate"},
+        "projected_column": {"$ref": "#/$defs/column"},
+        "source_range": {"$ref": "#/$defs/byteRange", "description": "From SELECT through the final NULL token, excluding the semicolon."},
+        "table_range": {"$ref": "#/$defs/byteRange", "description": "Exact table token in the FROM clause."}
+      }
+    },
+    "observed": {
+      "properties": {
+        "queries": {"minItems": 1},
+        "status": {"const": "selected_sql_null_filter_declared"},
+        "table_declaration": {"$ref": "#/$defs/tableDeclaration"},
+        "unknown_reason_codes": {"const": ["default_query_coverage_not_established", "query_execution_not_observed"]}
+      }
+    },
+    "tableUnobserved": {
+      "properties": {
+        "queries": {"maxItems": 0},
+        "status": {"const": "unknown"},
+        "table_declaration": {"type": "null"},
+        "unknown_reason_codes": {"const": ["default_query_coverage_not_established", "query_execution_not_observed", "selected_table_declaration_not_observed"]}
+      }
+    },
+    "filterUnobserved": {
+      "properties": {
+        "queries": {"maxItems": 0},
+        "status": {"const": "unknown"},
+        "table_declaration": {"$ref": "#/$defs/tableDeclaration"},
+        "unknown_reason_codes": {"const": ["default_query_coverage_not_established", "query_execution_not_observed", "selected_query_filter_not_observed"]}
+      }
+    }
+  }
+}

@@ -16,7 +16,7 @@ import {
   probeBuild, probeProjectTests, probeTypecheck,
 } from './acceptance-project.mjs';
 import {
-  INAPPLICABLE, NO_TOOL, withCategory,
+  INAPPLICABLE, NO_TOOL, run, withCategory,
 } from './acceptance-kernel.mjs';
 import {
   commandArgv,
@@ -368,6 +368,72 @@ test('real command failures remain FAIL; absent clippy is N/A/no_tool', () => {
     assert.equal(clippy.status, NA);
     assert.equal(withCategory(clippy).category, NO_TOOL);
   });
+});
+
+function runRustEvidenceFixture(out, lang = 'rust', operation = 'test', code = 101, probeCode = 0) {
+  const cmd = lang === 'rust' ? 'cargo' : 'npm';
+  const execution = typeof out === 'string' ? { ok: code === 0, code, out, rawStdout: out } : out;
+  return executeCommandPlan({ root: '/fixture', lang, operation, cmd, args: [operation],
+    tool: cmd, probeArgs: ['--version'], applicable: true, configured: true },
+  (_cmd, args) => args[0] === '--version' ? { ok: probeCode === 0, code: probeCode } : execution);
+}
+
+function rustFailureSummary(count) {
+  return `test result: FAILED. 1 passed; ${count} failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s`;
+}
+
+function rustFailureFooter(names, count = names.length, newline = '\n') {
+  return ['failures:', ...names.map((name) => `    ${name}`), '', rustFailureSummary(count)].join(newline);
+}
+
+test('Rust failure evidence preserves exact names lost by generic output clipping', () => {
+  const head = 'H'.repeat(500), tail = 'T'.repeat(600);
+  const names = ['sqlite_hub::old_checkpoint', 'sqlite_hub::concurrent_first_open'];
+  const out = [head, 'running 3 tests', ...names.map((name) => `test ${name} ... FAILED`), 'failures:',
+    '---- captured test stdout ----', 'sensitive panic payload', rustFailureSummary(1),
+    'running 1 test', 'test misleading_payload ... FAILED', rustFailureFooter(['misleading_payload']),
+    rustFailureFooter(names, 2, '\r\n'), ''].join('\r\n');
+  const stderr = `${rustFailureFooter(['stderr_spoof'])}\n${tail}`;
+  const child = 'process.stdout.write(process.argv[1]); process.stderr.write(process.argv[2]); process.exitCode = 101';
+  const execution = run(process.execPath, ['-e', child, out, stderr]);
+  assert.deepEqual(execution, { ok: false, code: 101, out: `${out}${stderr}`.trim() });
+  assert.equal(execution.rawStdout, out);
+  const row = runRustEvidenceFixture(execution);
+  assert.equal(row.status, FAIL);
+  assert.equal(row.category, 'applicable');
+  assert.equal(row.detail, `rust: cargo test FAIL (exit 101) — ${head.slice(0, 300)} … ${tail.slice(-480)}`
+    + '; reported Rust test cases: sqlite_hub::concurrent_first_open, sqlite_hub::old_checkpoint');
+});
+
+test('Rust failure name evidence fails closed and leaves other verdicts and details intact', () => {
+  const complete = `running 2 tests\ntest exact::failed ... FAILED\n${rustFailureFooter(['exact::failed'])}`;
+  assert.equal(runRustEvidenceFixture(complete, 'node').detail, `node: npm test FAIL (exit 101) — ${complete}`);
+  assert.equal(runRustEvidenceFixture(complete, 'rust', 'build').detail, `rust: cargo build FAIL (exit 101) — ${complete}`);
+  assert.equal(runRustEvidenceFixture(complete, 'rust', 'test', 0).detail, 'rust: cargo test PASS (2 test(s) observed)');
+  assert.equal(runRustEvidenceFixture(complete, 'rust', 'test', 101, 127).category, NO_TOOL);
+  assert.doesNotMatch(runRustEvidenceFixture({ ok: false, code: 101, out: complete }).detail, /reported Rust test cases/);
+  for (const out of [
+    'test exact::failed ... FAILED',
+    ...[
+      'test result: FAILED. 1 passed; 1 failed;',
+      rustFailureFooter(['exact::path/value']),
+      rustFailureFooter(['one', 'two'], 1), rustFailureFooter(['one'], 2),
+      rustFailureFooter(['same', 'same']), rustFailureFooter(['x'.repeat(97)]),
+      rustFailureFooter(['one']).replace('\n\n', '\n'),
+      rustFailureFooter(['one']).replace('    one', '\tone'),
+      rustFailureFooter(['one']).replace('failures:\n', 'failures:\u2028'),
+      'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out',
+    ].map((final) => `${complete}\n${final}`),
+  ]) assert.equal(runRustEvidenceFixture(out).detail, `rust: cargo test FAIL (exit 101) — ${out}`);
+  assert.equal(runRustEvidenceFixture(complete, 'rust', 'test', 2).detail, `rust: cargo test FAIL (exit 2) — ${complete}`);
+});
+
+test('Rust failure names validate the full footer and the extra evidence is size bounded', () => {
+  const names = Array.from({ length: 12 }, (_, i) => `case_${String(i).padStart(2, '0')}_${'x'.repeat(88)}`);
+  const out = `${rustFailureFooter(names)}\n${'T'.repeat(600)}`;
+  const extra = runRustEvidenceFixture(out).detail.split('; reported Rust test cases: ')[1];
+  assert.equal(extra, `${names.slice(0, 8).join(', ')} (more omitted)`);
+  assert.ok(Buffer.byteLength(extra, 'ascii') <= 800);
 });
 
 test('acceptance project probes run Rust test/check/build and preserve no-project N/A', () => {

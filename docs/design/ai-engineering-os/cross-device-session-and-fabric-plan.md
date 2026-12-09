@@ -13383,3 +13383,183 @@ gate still reports 44 violations in files outside this increment. Formal
 `forge accept` completed with `REJECTED` because its candidate journal lost
 watch coverage; its per-criterion results therefore do not establish a valid
 whole-repository verdict. This increment does not claim full acceptance.
+
+## 759. Runtime CLI execution-consent grant/revoke (2026-11-18)
+
+Forge Runtime now exposes explicit non-interactive grant and revoke consumers
+for the already mounted owner-scoped consent-admission routes. Grant accepts the
+Conversation plus the exact Project ID, profile ID, and profile SHA-256 shown by
+a prior preview, a JSON-safe absolute expiry, and the literal
+`--confirm-execution-profile`; it never performs an implicit preview. Grant and
+revoke both require an explicit 1..128-byte idempotency key. Their validation
+runs before saved-login resolution, OAuth refresh, or API-client construction.
+
+Each command sends at most one authenticated POST or DELETE and never retries a
+write automatically. Grant accepts only an exact bound receipt (`201` with
+`replayed=false`, or `200` with `replayed=true`); revoke accepts only an exact
+grant receipt with status `200`. Responses reject unknown fields, and replay
+output describes a historical write rather than asserting current consent.
+Real Snaplink-to-Rust CLI coverage exercises profile drift (`409`), fresh grant
+and replay, fresh revoke and replay, and verifies that no Run, device action,
+lease, or Runner contact occurs. The ordinary constructor keeps consent GET,
+POST, and DELETE routes at exact `404`. Web, App, and Mobile consumers remain
+open; this adds no P4 authority. Formal repository acceptance remains separate.
+
+## 760. Runtime TUI execution-consent confirmation/retry (2026-11-18)
+
+Runtime TUI now keeps the selected Conversation's validated execution-consent
+preview in process and requires its exact Project/profile/digest anchors, an
+explicit confirmation, and a future JSON-safe expiry for grant. Grant performs
+no implicit preview. Grant and revoke save pending state before sending once;
+only an explicit `retry` reuses the original path, idempotency key, and body.
+Profile drift `409` clears preview and pending, deterministic 4xx clears pending,
+and transport/5xx/invalid-success uncertainty retains body-free recovery.
+Selected-instance grants refresh the converged owner session/resource pair, and
+a hidden Conversation remains zero-POST.
+
+The real Snaplink JWT PTY journey previews, hides a committed grant response as
+503, proves that no automatic retry occurs, and then observes the explicit
+same-key/same-body fresh-to-replay result. Revoke repeats the same sequence with
+an empty body. The recorder observes exactly seven requests: Conversation list,
+Prompt history, consent preview, two grant attempts, and two revoke attempts.
+The ordinary production constructor keeps consent routes at 404; the Run page
+remains empty and no device, lease, dispatch, or Runner path is contacted.
+
+The frozen `forge.pending-write-recovery/v1` operation set remains Prompt append
+and Conversation create. Pending Run-intent uses the separate
+`forge.pending-run-intent-recovery/v1`; TUI consent uses
+`forge.remote-execution-consent-recovery/v1`. EOF, oversized input, and explicit
+discard emit recovery anchors without credentials, Prompt text, or request body.
+Web/App/Mobile mutation UX remains open, ADR-0114/P4 stays gated, and formal
+same-tree acceptance remains separate evidence.
+
+## 761. Strict Flutter execution-consent mutation API adapter (2026-11-18)
+
+Snaplink Console's shared Flutter `ForgeConversationsApi` now has strict typed
+grant and revoke adapters for the existing owner-scoped execution-consent
+admission routes. A grant request can be constructed only from a re-decoded
+prior preview and a future JSON-safe expiry within that preview's maximum TTL;
+it binds the Conversation, Project, profile ID, and profile digest and emits the
+exact five-field confirmation body. Grant and revoke require consent-specific
+1..128-byte idempotency keys. Revoke uses the exact grant ID and sends a
+body-free `DELETE`.
+
+The shared transport now exposes the successful HTTP status together with the
+strict JSON object without changing existing callers. Grant accepts only `201`
+with `replayed=false` or `200` with `replayed=true`, and its closed receipt must
+match every request anchor and expiry. Revoke accepts only the closed 200
+receipt bound to the requested grant. Both writes disable bearer-refresh replay
+and use the existing single-shot non-GET transport; an uncertain result is
+returned to the caller, which may deliberately reuse the same typed request and
+key. No adapter result is represented as proof that consent is currently
+active.
+
+The real Snaplink JWT + Runtime E2E drives the Flutter API against the explicit
+EXECUTE assembly and Rust Hub. It hides each committed grant and revoke response
+behind 503, observes the failure without an automatic retry, then explicitly
+reuses the same request/key and receives the historical replay. The recorder
+requires exactly one preview GET, two identical grant POSTs, and two body-free
+revoke DELETEs; the Run page stays empty and the ordinary constructor retains
+exact consent GET/POST/DELETE 404 behavior. Focused Flutter validation passes 19
+tests with 1 opt-in skip; the full Flutter suite passes 2,359 tests with 172
+skips, and analyze, production build, and release-artifact checks pass. The real
+API E2E passes in 37 seconds, and two independent reviews report zero findings.
+Formal `forge accept` is not claimed by this section.
+
+This is an API adapter, not a consent mutation interface. The default Sessions
+Gate has no grant, revoke, retry, or confirmation control, and no Web/App/Mobile
+mutation UX or platform deployment is complete. It adds no Run, pending
+Run-intent, device, lease, dispatch, Runner, provider, Audit, ADR-0114, or P4
+authority.
+
+## 762. Default-off Console consent mutation Gate UX (2026-11-18)
+
+The shared Sessions Gate now exposes a mutation flag and API origin independent
+of the existing preview seam. The default and preview-only paths remain
+write-free. Controls require the verified owner, a selected Conversation still
+visible in the strict client-instance projection, a retained current preview,
+and both injected submitters. Grant renders an explicit confirmation containing
+the Project, profile ID, digest, maximum TTL, absolute expiry, and action label.
+It constructs and freezes the typed request and consent-specific idempotency key
+before one transport, refreshes the selected projection immediately before the
+first POST, and never fetches an implicit preview or automatically retries.
+
+Transport failures, 408/425/429/5xx responses, rejected redirects, and malformed
+successes retain the exact request for visible same-key retry or discard. A 409
+invalidates the stale preview and pending grant. Other deterministic 4xx results
+clear only the matching pending mutation; 401/403 also clear the same injected
+credential store and private state. Revoke is explicit, exact-grant, keyed, and
+body-free. Single-flight guards and selection, instance, owner, authorization,
+configuration, and projection generations fence every late result. While an
+outcome is unknown, conflicting Conversation creation and instance selection
+remain disabled. A routine projection refresh is recaptured before each revoke
+attempt so an explicit same-key retry remains possible without weakening the
+post-response projection fence.
+
+English and Chinese strings describe only consent state and recovery; they do
+not imply that a Run, device, lease, dispatch, or Runner operation occurred.
+Focused coverage exercises stale previews, single flight, owner/auth/selection
+changes, projection refresh, the deterministic and uncertain status matrix,
+exact object/key reuse, credential clearing, and discard. Independent review
+reports no remaining finding. Cross-process durable mutation recovery, real
+platform deployment, and ADR-0114/P4 remain outside this slice.
+
+## 763. Real execution-consent Gate widget E2E (2026-11-18)
+
+The opt-in Forge Core journey now drives `ForgeSessionsGate` itself with a real
+Snaplink JWT against the accepted EXECUTE assembly and Rust Hub. The widget
+selects the owner Conversation, retains the strict preview, performs explicit
+grant confirmation, receives a synthetic 503 after the Hub commits, and shows
+recovery without an automatic retry. Activating retry reuses the identical
+method, path, typed body, and key and receives the historical replay receipt.
+Revoke repeats the sequence with an identical body-free DELETE and a separate
+idempotency key.
+
+The recorder admits exactly eight requests: Conversation, Prompt, and empty Run
+reads; one execution-consent preview GET; two identical grant POSTs; and two
+identical body-free revoke DELETEs. It rejects every device, lease, dispatch,
+Runner, provider, and Audit path. The ordinary production constructor retains
+exact 404 for consent GET/POST/DELETE. The real widget journey passes in 29
+seconds, alongside the focused and full Console suites and fresh-context review.
+
+This is evidence for the shared Flutter Gate implementation only. It does not
+establish real Chromium, desktop-host, Android, or iOS deployment, and it does
+not activate live execution or ADR-0114/P4. Those claims still require their
+own separately reviewed platform journeys and acceptance gates.
+
+## 764. Local WorkspaceEdit Evidence v2 (2026-11-18)
+
+The existing local `edit_file` create and unique-replace success paths now use
+the invocation-aware Runtime seam to attach a strict WorkspaceEdit-v2
+observation. The exact attempt binds the session, Run, call, adjacent
+`ToolStarted`/`ToolFinished` sequence, complete `forge.workspace_edit.local`
+target and placement, typed
+`workspace_edit_has_no_child_process_environment` reason,
+`workspace_write / potentially_side_effecting` effect, empty input/output
+artifact sets, pinned mobility, and the untruncated rendered-result byte count
+and SHA-256. The direct tool API remains output-only.
+
+Invalid input, path/size/match errors, and cancellation produce no Evidence. If
+commit or cleanup cannot be confirmed, the existing effect-uncertain contract
+keeps only the durable pending `ToolStarted`; no `ToolFinished` or Evidence is
+invented and the edit is never automatically replayed. A validated successful
+prefix resumes by committing the existing tool message, while caller-mutated
+version, identity, sequence, target, or output evidence is rejected before any
+provider, workspace, or tool effect. SQLite covers exact round-trip, rejected
+append without prefix change, and isolated persisted digest/target/call
+corruption.
+
+The Evidence contains no raw path, old/new text, file contents, credential, or
+before/after digest field. This does not make the complete journal content-free:
+the surrounding `ToolStarted.arguments` and `ToolFinished.output` retain their
+existing raw values. No CAS exists here, so both artifact arrays remain empty
+and the observation does not authenticate host provenance or file contents.
+
+Release smoke now requires strict WorkspaceEdit-v2 for every new successful
+edit and rejects missing, legacy, cross-branch, malformed, or drifted evidence.
+The extracted validator is source-fingerprinted and shipped in the preview
+archive. New readers continue to accept historical successful edits without
+Evidence; older binaries fail closed on WorkspaceEdit-v2. This slice adds no
+delete/move operation, remote/device identity, Runner/lease/scheduler, network
+transport, OS sandbox, or broader Local ABI authority. Formal same-tree
+acceptance remains separate evidence.

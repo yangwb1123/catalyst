@@ -97,6 +97,12 @@ async fn session_actions<W: Write>(
         "open" | "o" => open_session(client, state, argument, writer).await?,
         "create" | "c" => writes::create_session(client, state, argument, writer).await?,
         "prompt" | "p" => writes::send_new_prompt(client, state, argument, writer).await?,
+        "execution-consent-grant" => {
+            tui::execution_consent::grant(client, state, argument, writer).await?;
+        }
+        "execution-consent-revoke" => {
+            tui::execution_consent::revoke(client, state, argument, writer).await?;
+        }
         "retry" => writes::retry_pending(client, state, writer).await?,
         _ => return Ok(false),
     }

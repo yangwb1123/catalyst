@@ -7,7 +7,9 @@ use serde_json::Value;
 
 use crate::{
     runtime_domain::{
-        AgentTool, Capability, ToolContext, ToolError, ToolFuture, ToolOutput, ToolSpec,
+        AgentTool, Capability, ToolContext, ToolError, ToolExecutionFuture, ToolFuture, ToolOutput,
+        ToolSpec,
+        execution::fabric::{ToolInvocationRef, WorkspaceReadToolName},
     },
     workspace_discovery::{
         IncompleteReason, MAX_TOOL_OUTPUT_BYTES, WalkDirective, WalkOptions, WalkStats,
@@ -76,6 +78,19 @@ impl AgentTool for ListFilesTool {
             .await
             .map_err(|error| ToolError::new("list_task_failed", error.to_string()))?
         })
+    }
+
+    fn execute_with_invocation_evidence(
+        &self,
+        arguments: Value,
+        context: ToolContext,
+        invocation: ToolInvocationRef,
+    ) -> ToolExecutionFuture<'_> {
+        crate::workspace_read_evidence::attach(
+            self.execute(arguments, context),
+            invocation,
+            WorkspaceReadToolName::ListFiles,
+        )
     }
 }
 

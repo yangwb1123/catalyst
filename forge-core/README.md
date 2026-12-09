@@ -75,6 +75,29 @@ go -C forge-core test ./...
 gofmt -l forge-core
 ```
 
+### Repository-only Go HTTP lexical view (candidate)
+
+ADR-0140 is implemented as an opt-in command run from this source tree,
+pending formal acceptance. It is not a registered `forge` subcommand or an
+installed, scaffolded, or portable capability. From the root of this Git
+checkout, trace the Go taskd example on a supported Unix host:
+
+```sh
+go -C forge-core run ./cmd/forge-go-lexical-http graph-trace \
+  --repo "$PWD" --module examples/go-taskd --run lexical-demo --project go-taskd \
+  --constructor-package example/taskd/internal/httpapi --constructor-name New \
+  --method PATCH --pattern '/tasks/'
+```
+
+Use `graph` with the same repository, module, run, and project arguments
+and no selector to emit the whole composed view. The command combines the
+unchanged ADR-0066 base with lexical HTTP declarations and test references
+from the exact ADR-0053 capture. It does not read an API schema, run the
+observed code or its tests, resolve runtime calls, or determine freshness or
+change impact. A missing lexical match is not proof of no dependency.
+
+### Workflow and gate commands
+
 Run a workflow or a single gate (repo root defaults to `$FORGE_REPO_ROOT`, else
 the current directory; override with `--root`):
 

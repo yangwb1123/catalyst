@@ -1,0 +1,1 @@
+{"info":{"title":"Synthetic employee runtime fixture","version":"1"},"openapi":"3.1.0","paths":{"/employees":{"delete":{"operationId":"deleteEmployee","responses":{"204":{"description":"Synthetic fixture no-content response"}}},"get":{"operationId":"listEmployees","responses":{"200":{"description":"Synthetic fixture read response"}}}}}}

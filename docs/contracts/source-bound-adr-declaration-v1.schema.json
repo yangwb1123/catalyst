@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgeos.dev/contracts/source-bound-adr-declaration-v1.schema.json",
+  "title": "ForgeOS source-bound ADR declaration v1",
+  "description": "Partial lexical observation of one explicitly selected, proposed-only ADR v2 Markdown source. No reference resolution, freshness, system completeness, approval, or authority is established.",
+  "$comment": "This schema checks decoded shape only. Replay requires the exact report bytes and original request, strictly validates the ADR-0070 capture and the bound ADR-0067 document, and compares the complete recomputed canonical wire. Schema validation cannot verify source membership, digest preimages, UTF-8 byte bounds, reference order, basename/ID relations, the full inventory path policy, or declaration authenticity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "adr_coverage", "api_version", "atomic", "authority_attested", "canonicalization",
+    "declaration", "declaration_sha256", "freshness_status", "project_id",
+    "reference_resolution_status", "run_id", "source", "system_knowledge_status"
+  ],
+  "properties": {
+    "adr_coverage": {"const": "partial"},
+    "api_version": {"const": "forgeos.governance.source-bound-adr-declaration/v1"},
+    "atomic": {"const": false},
+    "authority_attested": {"const": false},
+    "canonicalization": {"const": "forgeos.canonical-json/v1"},
+    "declaration": {"$ref": "#/$defs/declaration"},
+    "declaration_sha256": {"$ref": "#/$defs/sha256"},
+    "freshness_status": {"const": "unknown"},
+    "project_id": {"$ref": "#/$defs/identifier"},
+    "reference_resolution_status": {"const": "not_performed"},
+    "run_id": {"$ref": "#/$defs/identifier"},
+    "source": {"$ref": "#/$defs/sourceEvidence"},
+    "system_knowledge_status": {"const": "unknown"}
+  },
+  "x-forgeos-canonicalization": {
+    "format": "forgeos.canonical-json/v1",
+    "encoding": "compact UTF-8 JSON with lexically sorted object keys and no trailing LF",
+    "max_wire_bytes": 524288,
+    "digest_algorithm": "SHA-256(domain-tag UTF-8 || NUL || canonical JSON UTF-8)",
+    "declaration_digest_domain": "forgeos.governance.source-bound-adr-declaration.v1",
+    "declaration_digest_preimage": "The complete canonical report with only declaration_sha256 set to the empty string.",
+    "source_digest_semantics": "Content SHA-256 covers the exact raw Markdown file bytes. The other source digests retain their ADR-0070 meanings, and body_sha256 and self_sha256 retain their independent ADR-0067 domains."
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string", "minLength": 64, "maxLength": 64,
+      "pattern": "^[a-f0-9]{64}(?![\\s\\S])"
+    },
+    "identifier": {
+      "type": "string", "minLength": 1, "maxLength": 160,
+      "pattern": "^[a-z0-9][a-z0-9._:/-]*(?![\\s\\S])"
+    },
+    "adrId": {
+      "type": "string",
+      "pattern": "^ADR-(?!0000)[0-9]{4}(?![\\s\\S])"
+    },
+    "documentName": {
+      "type": "string", "maxLength": 255,
+      "pattern": "^ADR-(?!0000)[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*\\.md(?![\\s\\S])"
+    },
+    "sourcePath": {
+      "type": "string", "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!(?:[^/]+/)*\\.{1,2}/)(?:[^/\\\\]+/){0,255}ADR-(?!0000)[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*\\.md(?![\\s\\S])",
+      "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]"},
+      "$comment": "Replay checks the full ADR-0070 path policy and 16,384-byte ceiling and binds the exact case-sensitive path to a regular manifest entry."
+    },
+    "identifierSet": {
+      "type": "array", "maxItems": 64, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/identifier"}
+    },
+    "requiredIdentifierSet": {
+      "$ref": "#/$defs/identifierSet",
+      "minItems": 1
+    },
+    "graphNodeSet": {
+      "type": "array", "maxItems": 64, "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^graph-node-[a-f0-9]{64}(?![\\s\\S])"}
+    },
+    "implementationRefSet": {
+      "type": "array", "maxItems": 64, "uniqueItems": true,
+      "items": {
+        "type": "string", "minLength": 1, "maxLength": 4096,
+        "pattern": "^(?!\\.(?:git|forge)(?:/|#|(?![\\s\\S])))(?!(?:[^/#]+/)*\\.{1,2}(?:/|#|(?![\\s\\S])))[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*(?:#L[1-9][0-9]{0,9})?(?![\\s\\S])"
+      },
+      "$comment": "Replay checks the ADR-0067 numeric line range (1..2147483647) and sorted reference order. Paths and line locators are never opened or resolved."
+    },
+    "supersedesSet": {
+      "type": "array", "maxItems": 64, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/adrId"}
+    },
+    "references": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "affected_node_ids", "approver_refs", "assumption_claim_ids", "context_claim_ids",
+        "decision_driver_claim_ids", "evidence_record_ids", "implementation_refs",
+        "owner_refs", "scope_refs", "supersedes"
+      ],
+      "properties": {
+        "affected_node_ids": {"$ref": "#/$defs/graphNodeSet"},
+        "approver_refs": {"$ref": "#/$defs/requiredIdentifierSet"},
+        "assumption_claim_ids": {"$ref": "#/$defs/identifierSet"},
+        "context_claim_ids": {"$ref": "#/$defs/identifierSet"},
+        "decision_driver_claim_ids": {"$ref": "#/$defs/identifierSet"},
+        "evidence_record_ids": {"$ref": "#/$defs/identifierSet"},
+        "implementation_refs": {"$ref": "#/$defs/implementationRefSet"},
+        "owner_refs": {"$ref": "#/$defs/requiredIdentifierSet"},
+        "scope_refs": {"$ref": "#/$defs/requiredIdentifierSet"},
+        "supersedes": {"$ref": "#/$defs/supersedesSet"}
+      }
+    },
+    "declaration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["adr_id", "body_sha256", "document_name", "references", "self_sha256", "status"],
+      "properties": {
+        "adr_id": {"$ref": "#/$defs/adrId"},
+        "body_sha256": {"$ref": "#/$defs/sha256"},
+        "document_name": {"$ref": "#/$defs/documentName"},
+        "references": {"$ref": "#/$defs/references"},
+        "self_sha256": {"$ref": "#/$defs/sha256"},
+        "status": {"const": "proposed"}
+      }
+    },
+    "sourceEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bytes", "content_sha256", "entry_sha256", "envelope_sha256", "manifest_sha256",
+        "path", "path_sha256", "snapshot_sha256"
+      ],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 262144},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "entry_sha256": {"$ref": "#/$defs/sha256"},
+        "envelope_sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "path": {"$ref": "#/$defs/sourcePath"},
+        "path_sha256": {"$ref": "#/$defs/sha256"},
+        "snapshot_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}
