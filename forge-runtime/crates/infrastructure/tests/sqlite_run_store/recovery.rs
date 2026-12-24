@@ -67,6 +67,7 @@ fn local_execution_evidence_survives_run_event_storage_and_recovery() {
             output: "ok".into(),
             is_error: false,
             truncated: false,
+            process_exit: None,
             execution_evidence: Some(evidence.clone()),
         },
     );
@@ -200,6 +201,7 @@ fn round_trip_evidence(
             output: output.into(),
             is_error: false,
             truncated: false,
+            process_exit: None,
             execution_evidence: Some(evidence),
         },
     );

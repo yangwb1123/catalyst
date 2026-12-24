@@ -45,6 +45,89 @@ Use an existing project directory and an explicit local state directory:
 ./forge-runtime --state-dir ./forge-state -C /path/to/project session list
 ```
 
+To observe a task, start `tui`, press 2, select the Run and press `f`.
+Press Esc to return to history. You can also start a second process.
+Use the session and Run identifiers returned by the first two commands.
+
+```sh
+./forge-runtime --state-dir ./forge-state -C /path/to/project runtime sessions
+./forge-runtime --state-dir ./forge-state -C /path/to/project runtime runs SESSION_ID
+./forge-runtime --state-dir ./forge-state -C /path/to/project runtime events SESSION_ID RUN_ID --follow
+```
+
+These read-only queries return JSON Lines. Keep `data.next_cursor` after
+each processed event page. Add `--cursor TOKEN` to continue from that
+point. A terminal Run can still have more pages. Read until `has_more`
+is false. Stop following with Ctrl+C. No key is needed to observe.
+Only local project sessions without account ownership are visible.
+For a persistent client, run `runtime serve` with the same state and project
+options. Write one request per line to its stdin and read one reply per line.
+
+```json
+{"v":1,"id":"list","method":"sessions","limit":10}
+```
+
+### Project task center
+
+Use the same state directory and project for all commands. Replace
+`SESSION_ID` with an existing local session ID. This offline example
+requires a project containing `README.md`.
+
+```sh
+printf '%s' 'Read the README' | ./forge-runtime --state-dir ./forge-state -C /path/to/project runtime submit SESSION_ID --key read-1 --read README.md -
+./forge-runtime --state-dir ./forge-state -C /path/to/project runtime tasks
+./forge-runtime --state-dir ./forge-state -C /path/to/project runtime result SESSION_ID RUN_ID
+```
+
+Use `data.run_id` from the receipt. Keep the same key and exact stdin
+bytes when retrying. Each task page scans up to 20 entries by default.
+For `--status nonterminal` even an empty page can have a `next_cursor`.
+Open `tui` and press `4` to browse. Use `h` and `l` for pages, `g` to
+refresh and `f` to follow. On Control tasks use Enter for a completed
+answer or `c` then `y` to request cancellation.
+
+```sh
+./forge-runtime --state-dir ./forge-state -C /path/to/project runtime cancel SESSION_ID RUN_ID --confirm
+./forge-runtime --state-dir ./forge-state -C /path/to/project runtime resume SESSION_ID RUN_ID --after-sequence N --confirm
+```
+
+These are separate actions. Cancelled tasks are terminal. Resume only a
+known interrupted Run with its exact latest sequence. Use the original
+`--model MODEL` for an Agent Run. A new provider request can incur costs.
+
+### Start a task from a local client
+
+Use a trusted local project containing `README.md`. In control mode the
+service accepts one JSON object per line. This example needs no model.
+
+```sh
+./forge-runtime --state-dir ./forge-state -C /path/to/project runtime serve --control
+```
+
+Send the first line and substitute its `data.conversation_id` in the second.
+After the second reply, save `data.run_id` and close stdin. Restart the
+same command, fill in both IDs and send the third line.
+
+```jsonl
+{"v":1,"id":"1","method":"create_session","title":"First task","key":"session-1"}
+{"v":1,"id":"2","method":"submit","conversation_id":"SESSION_ID","key":"task-1","prompt":"Read the README","read_path":"README.md"}
+{"v":1,"id":"3","method":"result","conversation_id":"SESSION_ID","run_id":"RUN_ID"}
+```
+
+Wait for `completed` and read `data.answer`. You can use `runtime events
+SESSION_ID RUN_ID --follow` to wait for progress. Repeat the original
+submission with the same key to recover a lost receipt. Use a new key
+for a new task. Only one Run executes per Hub. A `cancel` request uses
+the same fields as `result`. Cancellation is cooperative. Check the final
+status. An interrupted task requires explicit `resume` with the last
+`latest_sequence` as `after_sequence`. Pending tools cannot be replayed.
+
+Keep these pipes private. A control client can read project files and
+completed answers. Adding `--model MODEL` to the service permits read-only
+Agent calls and possible charges. Omit `read_path` for that profile.
+
+### Run an Agent from the CLI
+
 For model-backed tasks, set `OPENAI_API_KEY` in the environment and replace
 `MODEL` with a model supported by your provider. `OPENAI_BASE_URL` may point to
 a compatible Responses `/v1` endpoint; a nonempty API key is still required.
@@ -96,7 +179,124 @@ anchors without credentials, Prompt text, or request bodies. This path creates
 no Run, lease, device action, dispatch, or Runner contact. Web/App/Mobile
 consent mutation remains outside this preview.
 
+### Local terminal workspace
+
+Run in a Unix terminal at least 64 columns wide and 16 lines high. Keep
+the state directory outside the project. Browsing needs no provider key.
+
+```sh
+./forge-runtime --state-dir ./forge-state -C "$PROJECT" tui
+./forge-runtime --state-dir ./forge-state -C "$PROJECT" tui --dev --model MODEL
+```
+
+Press `1` for sessions, `2` for runs, `3` for reviews, `4` for tasks,
+`5` for patch approvals or `6` for commands. Use `n` for a new
+session and `i` for a read-only question. With `--dev`, `e` starts an edit in
+a separate private Git copy. Add `--accept` to check each new edit there.
+Press Enter on a checkpoint to inspect the patch, then `a` to apply, `u` to
+undo or `d` to discard. Only `y` confirms. An incomplete preview disables
+these actions. Use `?` for help and `q` to exit.
+
+Use Ctrl+C to stop an active Agent. In Runs or a linked review journal
+(`v`), `r` asks to resume an incomplete run. Match the original provider
+URL and model. A cancelled or otherwise terminal run cannot be resumed.
+Review the same-user, plaintext and provider disclosures above before
+sending any prompt.
+
+### Approve each command
+
+On Unix, start `agent --dev --approve-commands "Run the focused tests"`.
+Choose a private state directory outside the project. In a second terminal
+open `tui --dev` with the same state and project. Press `6`, then `g` to
+refresh. Press Enter to inspect every argument, workspace, cwd and timeout.
+Press `a` to approve or `x` to reject, then `y` to confirm. The waiting Agent
+consumes each decision once. Rejection and expiry allow it to continue.
+
+Use `approvals commands`, then `approvals command ID` for the full preview.
+Use `approvals approve ID --confirm SHA` or `approvals reject ID --confirm SHA`.
+Wait time defaults to five minutes per invocation. File edits remain enabled.
+Approved programs retain your permissions. Keep the dedicated operator pipe
+`runtime serve --commands` private. With `--review`, select the original
+project to approve during the initial launch. Omit `--accept`.
+
+### Request a local patch approval
+
+On Unix, inspect a nonempty pending diff under `3` in `tui --dev`. Press
+`p`, then `y` to seal it. On the same machine another terminal using the
+same state directory and Git root can press `5`, then Enter to inspect the
+exact proposal. With `--dev`, press `a` to approve and apply immediately or
+`x` to reject, then `y` to confirm. Later edits to the private copy stay out
+of the approved patch. Use `3` to undo a successful application.
+
+```sh
+./forge-runtime --state-dir ./forge-state -C "$PROJECT" approvals list
+./forge-runtime --state-dir ./forge-state -C "$PROJECT" approvals show "$ID" --patch
+./forge-runtime --state-dir ./forge-state -C "$PROJECT" approvals list --all
+```
+
+Use `approvals request`, `approvals approve` or `approvals reject` with
+`"$ID" --confirm "$SHA"` after checking the digest and contents. The separate
+`runtime serve --approvals` operator pipe can read patches and modify the
+original worktree. Keep it private. Local approval applies to this patch
+only. It provides no user authentication or process sandbox.
+
+### Review a local Git change
+
+Keep the state directory private and outside your trusted Git root. With
+Git on PATH, put `--dev --review` before the prompt. The Agent gets a fresh
+session and a private Git copy including uncommitted edits. Ignored untracked
+files, history and remotes stay behind. Use `changes start` instead of the
+Agent to create a copy without a model call.
+
+```sh
+./forge-runtime --state-dir ./forge-state -C "$PROJECT" agent --model MODEL \
+  --dev --review "Fix the failing test"
+# Set ID to the checkpoint_id printed above or listed by changes list.
+./forge-runtime --state-dir ./forge-state -C "$PROJECT" changes show "$ID" --patch
+# Set SHA to the patch_sha256 printed with the reviewed diff.
+./forge-runtime --state-dir ./forge-state -C "$PROJECT" changes apply "$ID" --confirm "$SHA"
+```
+
+Use `discard` in place of `apply` to archive a pending proposal, or `undo`
+to reverse an applied patch. Both require the ID and digest. These decisions
+leave the original index untouched. Do not edit concurrently. If interrupted
+in `applying` or `undoing`, inspect the saved diff and original files manually.
+The CLI blocks automatic retries for an uncertain write.
+
+For a project with a trusted `harness/acceptance.mjs` and Node, add
+`--accept` before the prompt to check the copy. Inspect `acceptance` in
+`changes show`. A pass applies to the observed copy only. Applying a patch
+always requires an explicit decision. Checkpoints retain plaintext source
+under local state separately from Hub backups. Same-user commands still
+have access outside the copy. This preview supports regular single-link
+files with UTF-8 names and patches up to 8 MiB.
+
 ### Back up before upgrading
+
+Pause Hub writers. Before the first ordinary command from the new package,
+use **that package's binary** to back up the existing state directory. Keep the
+old binary for recovery. Verify that help lists the full two-word command.
+
+```sh
+./forge-runtime --help
+./forge-runtime --state-dir ./forge-state --json backup create
+```
+
+Use both words. Older releases can interpret a lone `backup` as a project path.
+On success, `backup_file` names a new file under `backups/` relative to the
+state directory. Save its `sha256`, `size_bytes` and `schema_version` with the
+snapshot. Check the digest after copying it to protected storage. The file
+contains plaintext Hub data. Workspace files and OS keyring entries are excluded.
+
+The command accepts existing private WAL Hubs with a recognized schema (v1–v36).
+It never initializes or migrates the source. It uses SQLite's backup API,
+including committed data in a valid WAL/SHM pair, then checks the standalone
+copy's schema, integrity and foreign keys before publishing it without overwrite.
+Missing or inconsistent sidecars can block the backup. Preserve them and stop
+the upgrade on failure. The checks cannot establish journal compatibility or
+recover missing commits from a damaged WAL. A crash can leave a private
+`.hub-backup-*` staging directory. Rely on a successful receipt and a checked
+copy for recovery.
 
 Successful Agent read tools (`list_files`, `search_text`, `read_file`, including
 allowlisted reads), `edit_file`, and `exec_command` now write content-free Evidence v2. It binds
@@ -113,9 +313,7 @@ outside this slice.
 The new binary reads legacy Evidence v1 and historical events without evidence,
 including successful `edit_file` events. Older preview binaries, including
 `d28fd85fb2dc` and `d5044380c6e5`, reject WorkspaceEdit-v2 and other v2 journal
-records even without a SQLite schema migration. Explicitly create a consistent Hub backup
-before upgrading, using SQLite's backup API, `VACUUM INTO`, or an offline copy
-after all writers have stopped. Retain the old compatible package with that
+records even without a SQLite schema migration. Retain the old compatible package with that
 snapshot, and retain the matching new package with post-upgrade v2 data.
 Automatic schema-migration backups do not protect wire changes without a
 migration. Restoring the pre-upgrade snapshot with its old package restores only
@@ -283,8 +481,9 @@ the Run, invocation, branch-specific local target/environment/effect and exact
 rendered-output digest; missing, legacy or cross-branch evidence cannot pass this
 new-package check.
 This validates runtime plumbing, not real-model quality or remote deployment.
-The fixture also takes a consistent SQLite backup after all commands have exited,
-opens it in a separate state directory, checks database integrity and references,
+The fixture also runs `backup create` after the other commands have exited,
+verifies the receipt, permissions, size and SHA-256, copies the snapshot into a
+separate state directory, checks database integrity and references,
 and compares the restored sessions and complete Run journal through the binary.
 This is a local completed-Run restore check, not a production disaster-recovery
 or interrupted-effect recovery certification.

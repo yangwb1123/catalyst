@@ -6,10 +6,17 @@ use super::{
     RunRecoveryState, RunRequest, RunService, SqliteHubStore, agent_workspace, canonical_project,
     hub_database_path, persisted_resume_prompt, run_provider, validate_project_binding,
 };
-use crate::runtime_domain::{Capability, RunExecution, RunExecutionCheck};
+use crate::runtime_domain::{Capability, RunExecution, RunExecutionCheck, WorkspaceReadFactory};
 use forge_runtime_infrastructure::CapStdAgentWorkspace;
 
 pub(super) fn prepare(args: &Args, run_id: &str) -> Result<ResumePreparation, Box<dyn Error>> {
+    // A generic resume also reconciles completed answers. Neither operation
+    // may skip the controller's execution profile and local ownership checks.
+    if crate::local_runtime::is_task_id(run_id) {
+        return Err(
+            "Control tasks require runtime resume with --after-sequence and --confirm".into(),
+        );
+    }
     let selected = args
         .project
         .as_deref()
@@ -20,7 +27,24 @@ pub(super) fn prepare(args: &Args, run_id: &str) -> Result<ResumePreparation, Bo
     let execution_guard = store.try_acquire_run_execution_guard()?;
     let service = RunService::new(store.clone());
     let inspection = service.inspect_run(run_id)?;
-    from_inspection(store, execution_guard, workspace, inspection, None)
+    let gate = if inspection.run.execution.requires_command_approval() {
+        Some(agent_workspace::Gate::new(
+            args,
+            &CapStdAgentWorkspace::open(&workspace)?,
+            300_000,
+        )?)
+    } else {
+        None
+    };
+    from_inspection_with_anchor(
+        store,
+        execution_guard,
+        workspace,
+        inspection,
+        None,
+        None,
+        gate,
+    )
 }
 
 pub(super) fn from_inspection(
@@ -30,9 +54,35 @@ pub(super) fn from_inspection(
     inspection: RunInspection,
     check: Option<Arc<dyn RunExecutionCheck>>,
 ) -> Result<ResumePreparation, Box<dyn Error>> {
+    from_inspection_with_anchor(
+        store,
+        execution_guard,
+        workspace,
+        inspection,
+        check,
+        None,
+        None,
+    )
+}
+
+/// A control worker must keep its selected directory pinned across the gap
+/// between accepting the request and starting even a deterministic read.
+pub(super) fn from_inspection_with_anchor(
+    store: Arc<SqliteHubStore>,
+    execution_guard: RunExecutionGuard,
+    workspace: PathBuf,
+    inspection: RunInspection,
+    check: Option<Arc<dyn RunExecutionCheck>>,
+    anchored: Option<CapStdAgentWorkspace>,
+    gate: Option<agent_workspace::Gate>,
+) -> Result<ResumePreparation, Box<dyn Error>> {
     let run_id = &inspection.run.run_id;
     let action = validate_resume_selection(&store, run_id, &workspace, &inspection)?;
-    let agent_workspace = agent_workspace::open(inspection.run.execution.is_agent(), &workspace)?;
+    let agent_workspace = match anchored {
+        Some(root) if root.canonical_path() == workspace => Some(root),
+        Some(_) => return Err("local control workspace selection changed".into()),
+        None => agent_workspace::open(inspection.run.execution.is_agent(), &workspace)?,
+    };
     agent_workspace::validate_execution(&inspection.run.execution, agent_workspace.as_ref())?;
     if matches!(action, ResumeAction::ReconcileCompleted) {
         return Ok(ResumePreparation::ReconcileCompleted {
@@ -47,7 +97,7 @@ pub(super) fn from_inspection(
         MAX_HISTORY_CONTENT_BYTES,
     )?;
     let (runtime, allowed_capabilities) =
-        runtime_for(&inspection.run.execution, agent_workspace, check)?;
+        runtime_for(&inspection.run.execution, gate, agent_workspace, check)?;
     let request = RunRequest {
         session_id: inspection.run.conversation_id.clone(),
         run_id: inspection.run.run_id.clone(),
@@ -69,6 +119,7 @@ pub(super) fn from_inspection(
 
 fn runtime_for(
     execution: &RunExecution,
+    gate: Option<agent_workspace::Gate>,
     agent_workspace: Option<CapStdAgentWorkspace>,
     check: Option<Arc<dyn RunExecutionCheck>>,
 ) -> Result<(AgentRuntime, Vec<Capability>), Box<dyn Error>> {
@@ -77,8 +128,11 @@ fn runtime_for(
     }
     let provider = run_provider::for_execution(execution)?;
     let (tools, allowed_capabilities) =
-        agent_workspace::runtime_tools(execution, agent_workspace.as_ref())?;
-    let workspace_factory = agent_workspace::runtime_factory(execution, agent_workspace)?;
+        agent_workspace::runtime_tools_with_gate(execution, agent_workspace.as_ref(), gate)?;
+    let workspace_factory: Arc<dyn WorkspaceReadFactory> = match agent_workspace {
+        Some(root) if !execution.is_agent() => Arc::new(root),
+        other => agent_workspace::runtime_factory(execution, other)?,
+    };
     let runtime = AgentRuntime::new(provider, tools, workspace_factory);
     let runtime = crate::agent_response_schema::configure_runtime(runtime, execution)?;
     let runtime = match check {

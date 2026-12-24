@@ -4,9 +4,30 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Cancellation, WorkspaceReadCapability,
+    Cancellation, RunExecution, RunProvider, WorkspaceReadCapability,
     execution::fabric::{ExecutionEvidence, ToolInvocationRef},
 };
+
+impl RunExecution {
+    /// Dev catalog with per-invocation command approval. Older hosts reject this version.
+    pub const COMMAND_APPROVAL_TOOLSET_VERSION: u16 = 3;
+
+    #[must_use]
+    pub fn requires_command_approval(&self) -> bool {
+        matches!(
+            &self.provider,
+            RunProvider::OpenAiAgent {
+                dev: true,
+                toolset_version: Self::COMMAND_APPROVAL_TOOLSET_VERSION,
+                ..
+            } | RunProvider::OpenAiAgentJsonSchema {
+                dev: true,
+                toolset_version: Self::COMMAND_APPROVAL_TOOLSET_VERSION,
+                ..
+            }
+        )
+    }
+}
 
 /// A started effect could not be proven stopped or completed. The journal must
 /// retain its pending `ToolStarted` fence instead of recording a result.
@@ -40,6 +61,25 @@ pub struct ToolCall {
 pub struct ToolOutput {
     pub content: String,
     pub truncated: bool,
+}
+
+/// Direct child status. This observation does not decide the Run outcome.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProcessExit {
+    Exited { code: i32 },
+    Signaled {},
+}
+
+impl ProcessExit {
+    /// The local process adapter's existing output prefix, before truncation.
+    #[must_use]
+    pub fn output_header(self) -> String {
+        match self {
+            Self::Exited { code } => format!("exit_code: {code}\n"),
+            Self::Signaled {} => "exit_code: signal\n".into(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -80,6 +120,8 @@ pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<ToolOutput, ToolErr
 pub struct ToolExecutionResult {
     pub output: ToolOutput,
     pub execution_evidence: Option<ExecutionEvidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_exit: Option<ProcessExit>,
 }
 
 pub type ToolExecutionFuture<'a> =
@@ -114,6 +156,7 @@ pub trait AgentTool: Send + Sync {
             execution.await.map(|output| ToolExecutionResult {
                 output,
                 execution_evidence: None,
+                process_exit: None,
             })
         })
     }

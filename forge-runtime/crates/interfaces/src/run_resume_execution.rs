@@ -19,7 +19,19 @@ pub(super) async fn execute_resume(
     run_id: &str,
     output: ResumeOutput,
 ) -> Result<RunOutcome, Box<dyn Error>> {
-    let cancellation = Cancellation::default();
+    let store = prepared.store.clone();
+    execute_resume_with_cancellation(prepared, output, Cancellation::default(), || {
+        reconcile_terminal_by_id(&store, run_id)
+    })
+    .await
+}
+
+pub(super) async fn execute_resume_with_cancellation(
+    prepared: PreparedResume,
+    output: ResumeOutput,
+    cancellation: Cancellation,
+    reconcile: impl FnOnce() -> Result<RunOutcome, Box<dyn Error>>,
+) -> Result<RunOutcome, Box<dyn Error>> {
     let listener = cancellation_listener(cancellation.clone());
     let stdout = io::stdout();
     let mut downstream: Box<dyn EventSink> = match output {
@@ -39,11 +51,9 @@ pub(super) async fn execute_resume(
         )
         .await;
     listener.abort();
-    match result {
-        Ok(_) => reconcile_terminal_by_id(&prepared.store, run_id),
-        Err(error) => {
-            let _ = reconcile_terminal_by_id(&prepared.store, run_id);
-            Err(Box::new(error))
-        }
-    }
+    // An error can arrive after the terminal event commits. Both outcomes
+    // must use the caller's writeback policy while we still hold the guard.
+    let durable = reconcile();
+    result?;
+    durable
 }

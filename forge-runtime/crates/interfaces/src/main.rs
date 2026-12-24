@@ -1,10 +1,15 @@
+mod agent_acceptance;
+mod agent_candidate;
 mod agent_command;
 mod agent_response_schema;
 mod agent_run_limits;
 mod agent_workspace;
 mod args;
+mod changes;
 mod cli_usage;
 mod client_instance_session_scope;
+#[cfg(unix)]
+mod command_approval;
 mod demo;
 mod device;
 mod governance_journal;
@@ -22,6 +27,9 @@ mod hub_output;
 mod human_event_sink;
 #[path = "intent_run/mod.rs"]
 mod intent_run_command;
+mod local_runtime;
+#[cfg(unix)]
+mod local_tui;
 mod openai_prepared_dispatch;
 mod remote_command;
 mod remote_credential_candidate;
@@ -70,6 +78,15 @@ async fn dispatch(args: &Args) -> ExitCode {
         Command::Demo(demo_args) => run_demo(demo_args, args.project.as_deref()).await,
         Command::Device(command) => device::device_dispatch::run(command, args.json),
         Command::Agent(agent_args) => run_agent(args, agent_args).await,
+        Command::Runtime(command) => local_runtime::run(args, command).await,
+        Command::Changes(command) => changes::run(args, command),
+        #[cfg(unix)]
+        Command::Tui(options) => local_tui::run(args, options),
+        #[cfg(not(unix))]
+        Command::Tui(_) => {
+            eprintln!("The local TUI requires a Unix terminal");
+            ExitCode::FAILURE
+        }
         Command::Governance(command) => run_governance_journal(args, command),
         Command::Remote(command) => remote_dispatch::run(args, command).await,
         Command::Run(command) => run_project_command(args, command).await,
@@ -328,8 +345,10 @@ async fn run_persisted(args: &Args, options: run_command::StartOptions<'_>) -> E
 
 async fn run_agent(args: &Args, agent_args: &args::AgentArgs) -> ExitCode {
     match agent_command::run(args, agent_args).await {
-        Ok(RunOutcome::Completed { .. }) => ExitCode::SUCCESS,
-        Ok(outcome) => {
+        Ok((RunOutcome::Completed { .. }, acceptance)) => {
+            acceptance.map_or(ExitCode::SUCCESS, agent_acceptance::Status::exit_code)
+        }
+        Ok((outcome, _)) => {
             write_agent_stopped(args, &outcome);
             ExitCode::from(2)
         }

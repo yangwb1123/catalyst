@@ -172,7 +172,7 @@ fn local_target_binds_observation_to_attempt_without_claiming_verification() {
     let target = LocalExecutionTarget::new(tool);
     let input =
         parse_input(json!({ "program": "printf", "argv": ["ok"] })).expect("valid process request");
-    let (output, evidence) = target
+    let result = target
         .execute(
             &input,
             Some(ToolInvocationRef {
@@ -185,7 +185,7 @@ fn local_target_binds_observation_to_attempt_without_claiming_verification() {
             1024,
         )
         .expect("local execution succeeds");
-    let evidence = evidence.expect("attempt evidence is bound");
+    let evidence = result.execution_evidence.expect("bound observation");
     let evidence = serde_json::to_value(evidence).expect("evidence serializes");
 
     assert_eq!(evidence["v"], 2);
@@ -208,7 +208,11 @@ fn local_target_binds_observation_to_attempt_without_claiming_verification() {
         evidence["observation"]["rendered_output_digest"]["algorithm"],
         "sha256"
     );
-    assert!(output.content.contains("stdout:\nok"));
+    assert!(result.output.content.contains("stdout:\nok"));
+    assert_eq!(
+        result.process_exit,
+        Some(super::ProcessExit::Exited { code: 0 })
+    );
 }
 
 #[cfg(unix)]

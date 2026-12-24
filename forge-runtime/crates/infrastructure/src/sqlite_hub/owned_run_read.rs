@@ -11,8 +11,9 @@ use super::{
 };
 mod query;
 mod summary;
-use query::{corrupt, invalid_page, not_found_conversation, query_run_summaries};
-pub(super) use summary::{bounded_latest_run_event, bounded_run_summary};
+use query::query_run_summaries;
+pub(super) use query::{corrupt, invalid_page, not_found_conversation};
+pub(super) use summary::{bounded_latest_run_event, bounded_run_summary, local_run_summary};
 
 type RunSummaryRow = (String, String, i64, i64, i64);
 
@@ -150,7 +151,7 @@ fn decode_run_summary(
         return Ok(None);
     }
     *source_event_bytes += event_bytes;
-    let event_json = latest_event_json(transaction, &run_id, latest_sequence, event_bytes)?;
+    let event_json = event_json_at(transaction, &run_id, latest_sequence, event_bytes)?;
     let (event_type, event) =
         decode_event_envelope(&event_json, &run_id, conversation_id, latest_sequence)?;
     let status = if event_type == OwnedRunTimelineEventType::RunFinished {
@@ -186,9 +187,31 @@ pub(super) fn owned_run_timeline_page(
 
     ensure_owned_conversation(&transaction, owner, conversation_id)?;
     ensure_run_in_conversation(&transaction, conversation_id, run_id)?;
-    let rows = query_event_skeletons(&transaction, run_id, after, scan_limit)?;
-    let (events, has_more) = project_timeline_events(
+    let page = scoped_timeline(
         &transaction,
+        conversation_id,
+        run_id,
+        after,
+        limit,
+        scan_limit,
+    )?;
+    transaction.commit().map_err(read_error)?;
+    Ok(page)
+}
+
+/// Caller must have authorized this Run in the same snapshot.
+pub(super) fn scoped_timeline(
+    transaction: &Transaction<'_>,
+    conversation_id: &str,
+    run_id: &str,
+    after: i64,
+    limit: usize,
+    scan_limit: i64,
+) -> Result<OwnedRunTimelinePage, HubStoreError> {
+    let after_sequence = decode_sequence(after)?;
+    let rows = query_event_skeletons(transaction, run_id, after, scan_limit)?;
+    let (events, has_more) = project_timeline_events(
+        transaction,
         conversation_id,
         run_id,
         after_sequence,
@@ -196,7 +219,6 @@ pub(super) fn owned_run_timeline_page(
         limit,
     )?;
     let scanned_through_sequence = events.last().map_or(after_sequence, |event| event.seq);
-    transaction.commit().map_err(read_error)?;
     Ok(OwnedRunTimelinePage {
         conversation_id: conversation_id.to_owned(),
         run_id: run_id.to_owned(),
@@ -321,15 +343,6 @@ fn ensure_run_in_conversation(
     }
 }
 
-fn latest_event_json(
-    transaction: &Transaction<'_>,
-    run_id: &str,
-    sequence: u64,
-    expected_bytes: usize,
-) -> Result<String, HubStoreError> {
-    event_json_at(transaction, run_id, sequence, expected_bytes)
-}
-
 fn event_json_at(
     transaction: &Transaction<'_>,
     run_id: &str,
@@ -449,7 +462,7 @@ fn validate_cursor(
     })
 }
 
-fn validate_identifier(value: &str, entity: &str) -> Result<(), HubStoreError> {
+pub(super) fn validate_identifier(value: &str, entity: &str) -> Result<(), HubStoreError> {
     if value.is_empty() || value.trim() != value || value.len() > MAX_HUB_ENTITY_ID_BYTES {
         return Err(invalid_page(&format!("invalid {entity} identifier")));
     }

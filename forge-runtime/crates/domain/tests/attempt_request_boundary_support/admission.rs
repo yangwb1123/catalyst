@@ -7,7 +7,7 @@ use std::path::Path;
 const REVIEWED: &[(&str, &str)] = &[
     (
         "crates/infrastructure/src/lib.rs",
-        "db7ce906c5ae77accc6473b7d6ce7a73c1a4759de14172767b102345d35c2342",
+        "78754d75aa48af3bd3e40c66dabc90c394b9ac022d9099c25f16f78edb4ace30",
     ),
     (
         "crates/infrastructure/src/sqlite_execution/budget.rs",

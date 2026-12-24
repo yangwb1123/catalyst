@@ -29,6 +29,7 @@ fn execution_evidence_must_bind_to_the_adjacent_local_tool_start() {
         output: "ok".into(),
         is_error: false,
         truncated: false,
+        process_exit: None,
         execution_evidence: Some(local_evidence(4, 2)),
     });
 
@@ -52,6 +53,7 @@ fn execution_evidence_observation_must_match_the_tool_finished_output() {
         output: "ok".into(),
         is_error: false,
         truncated: false,
+        process_exit: None,
         execution_evidence: Some(local_evidence(5, 1)),
     });
 

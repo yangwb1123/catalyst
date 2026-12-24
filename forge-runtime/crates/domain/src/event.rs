@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Message, RunOutcome, ToolCall, execution::fabric::ExecutionEvidence};
+use crate::{Message, ProcessExit, RunOutcome, ToolCall, execution::fabric::ExecutionEvidence};
 
 pub const PROTOCOL_VERSION: u16 = 1;
 
@@ -41,6 +41,8 @@ pub enum RuntimeEventKind {
         truncated: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         execution_evidence: Option<ExecutionEvidence>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        process_exit: Option<ProcessExit>,
     },
     ToolRejected {
         call: ToolCall,
@@ -90,6 +92,19 @@ pub trait EventSink {
 #[cfg(test)]
 mod tests {
     use super::{PROTOCOL_VERSION, RuntimeEvent, RuntimeEventKind};
+    use crate::ProcessExit;
+
+    #[test]
+    fn process_exit_wire_rejects_ambiguous_or_impossible_shapes() {
+        for invalid in [
+            serde_json::json!({"kind": "signaled", "code": 7}),
+            serde_json::json!({"kind": "exited"}),
+            serde_json::json!({"kind": "exited", "code": "7"}),
+            serde_json::json!({"kind": "unknown"}),
+        ] {
+            assert!(serde_json::from_value::<ProcessExit>(invalid).is_err());
+        }
+    }
 
     #[test]
     fn legacy_tool_finished_json_decodes_without_changing_its_shape() {
@@ -113,6 +128,7 @@ mod tests {
             event.kind,
             RuntimeEventKind::ToolFinished {
                 execution_evidence: None,
+                process_exit: None,
                 ..
             }
         ));

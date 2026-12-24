@@ -1,6 +1,23 @@
 use std::{error::Error, path::Path, sync::Arc};
 
-use forge_runtime_infrastructure::{CapStdAgentWorkspace, CapStdWorkspaceFactory, ReadFileTool};
+#[cfg(unix)]
+pub(crate) use crate::command_approval::Gate;
+pub(crate) use forge_runtime_infrastructure::CapStdAgentWorkspace;
+#[cfg(unix)]
+pub(crate) use forge_runtime_infrastructure::ExecCommandTool;
+use forge_runtime_infrastructure::{CapStdWorkspaceFactory, ReadFileTool};
+#[cfg(not(unix))]
+pub(crate) struct Gate;
+#[cfg(not(unix))]
+impl Gate {
+    pub(crate) fn new(
+        _: &crate::args::Args,
+        _: &CapStdAgentWorkspace,
+        _: u32,
+    ) -> Result<Self, &'static str> {
+        Err("command approval requires Unix")
+    }
+}
 
 use crate::{
     runtime_application::{
@@ -58,10 +75,22 @@ pub(crate) fn ensure_dev_supported(dev: bool) -> Result<(), RuntimeError> {
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn runtime_tools(
     execution: &RunExecution,
     agent_workspace: Option<&CapStdAgentWorkspace>,
 ) -> Result<(ToolCatalog, Vec<Capability>), Box<dyn Error>> {
+    runtime_tools_with_gate(execution, agent_workspace, None)
+}
+
+pub(crate) fn runtime_tools_with_gate(
+    execution: &RunExecution,
+    agent_workspace: Option<&CapStdAgentWorkspace>,
+    gate: Option<Gate>,
+) -> Result<(ToolCatalog, Vec<Capability>), Box<dyn Error>> {
+    if execution.requires_command_approval() != gate.is_some() {
+        return Err("command approval policy unavailable or mismatched".into());
+    }
     let mut tools = ToolCatalog::default();
     if let RunProvider::OpenAiAgent {
         dev,
@@ -77,12 +106,19 @@ pub(crate) fn runtime_tools(
         validate_toolset_version(execution)?;
         let workspace = agent_workspace.ok_or_else(missing)?;
         tools.register(Arc::new(ReadFileTool))?;
-        if *toolset_version == CURRENT_AGENT_TOOLSET_VERSION {
+        if *toolset_version != LEGACY_AGENT_TOOLSET_VERSION {
             tools.register(Arc::new(workspace.list_files_tool()))?;
             tools.register(Arc::new(workspace.search_text_tool()))?;
         }
         if *dev {
             tools.register(Arc::new(workspace.edit_file_tool()))?;
+            #[cfg(unix)]
+            if let Some(gate) = gate {
+                tools.register(Arc::new(gate.tool(workspace)))?;
+            } else {
+                tools.register(Arc::new(workspace.exec_command_tool()))?;
+            }
+            #[cfg(not(unix))]
             tools.register(Arc::new(workspace.exec_command_tool()))?;
         }
         validate_agent_tool_catalog(execution, &tools)?;
@@ -130,7 +166,7 @@ fn validate_toolset_version(execution: &RunExecution) -> Result<(), RuntimeError
         ),
         _ => return Ok(()),
     };
-    if supported {
+    if supported || execution.requires_command_approval() {
         return Ok(());
     }
     Err(RuntimeError::Protocol(format!(

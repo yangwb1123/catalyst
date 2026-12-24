@@ -54,6 +54,7 @@ pub struct CliOutput {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OutputKind {
+    HubBackup(forge_runtime_infrastructure::HubBackup),
     HubStatus {
         schema_version: i64,
         expected_schema_version: i64,
@@ -198,20 +199,7 @@ pub fn write_output(
 }
 fn write_human(kind: &OutputKind, writer: &mut impl Write) -> Result<(), io::Error> {
     match kind {
-        OutputKind::HubStatus {
-            schema_version,
-            expected_schema_version,
-            migration_pending,
-            backups,
-            healthy,
-        } => write_hub_status(
-            *schema_version,
-            *expected_schema_version,
-            *migration_pending,
-            *backups,
-            *healthy,
-            writer,
-        ),
+        OutputKind::HubStatus { .. } | OutputKind::HubBackup(_) => write_maintenance(kind, writer),
         OutputKind::Hub { snapshot, remote } => write_hub(snapshot, *remote, writer),
         OutputKind::Sessions { scope, sessions } => write_sessions(scope, sessions, writer),
         OutputKind::SessionCreated { session } => {
@@ -468,22 +456,27 @@ fn remote_label(status: RemoteStatus) -> &'static str {
     }
 }
 
-fn write_hub_status(
-    schema_version: i64,
-    expected: i64,
-    migration_pending: bool,
-    backups: usize,
-    healthy: bool,
-    writer: &mut impl io::Write,
-) -> io::Result<()> {
-    writeln!(
-        writer,
-        "schema_version: {schema_version} (expected {expected})"
-    )?;
-    writeln!(
-        writer,
-        "migration_pending: {migration_pending}\nbackups: {backups}\nhealthy: {healthy}"
-    )
+fn write_maintenance(kind: &OutputKind, writer: &mut impl Write) -> io::Result<()> {
+    match kind {
+        OutputKind::HubStatus {
+            schema_version,
+            expected_schema_version,
+            migration_pending,
+            backups,
+            healthy,
+        } => writeln!(
+            writer,
+            "schema_version: {schema_version} (expected {expected_schema_version})\n\
+             migration_pending: {migration_pending}\nbackups: {backups}\nhealthy: {healthy}"
+        ),
+        OutputKind::HubBackup(snapshot) => writeln!(
+            writer,
+            "Hub backup (relative to state directory): {}\nSchema v{}, {} bytes\nSHA-256: {}\n\
+             Keep this plaintext snapshot private and retain the matching executable.",
+            snapshot.backup_file, snapshot.schema_version, snapshot.size_bytes, snapshot.sha256
+        ),
+        _ => unreachable!("non-maintenance command"),
+    }
 }
 
 #[cfg(test)]

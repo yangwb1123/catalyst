@@ -20,8 +20,17 @@ pub(super) fn begin(
     connection: &mut Connection,
     request: &BeginRunWithPrompt,
 ) -> Result<BeginRunResult, RunStoreError> {
+    begin_checked(connection, request, |_| Ok(()))
+}
+
+pub(super) fn begin_checked(
+    connection: &mut Connection,
+    request: &BeginRunWithPrompt,
+    authorize: impl FnOnce(&Transaction<'_>) -> Result<(), HubStoreError>,
+) -> Result<BeginRunResult, RunStoreError> {
     validate_request(request)?;
     let transaction = immediate(connection)?;
+    authorize(&transaction).map_err(from_hub)?;
     let result = begin_locked(&transaction, request)?;
     transaction.commit().map_err(unavailable)?;
     Ok(result)
@@ -46,6 +55,31 @@ fn begin_locked(
         run.prompt_id.clone_from(&prompt.id);
         begin_run_locked(transaction, &run)?
     };
+    ensure_seed_prefix(transaction, &result)?;
+    Ok(result)
+}
+
+/// Read-only retries require the caller's exact existing Run ID. Never fall
+/// back to allocating a Prompt or starting a Run when no key is present.
+pub(super) fn replay_locked(
+    transaction: &Transaction<'_>,
+    request: &BeginRunWithPrompt,
+) -> Result<BeginRunResult, RunStoreError> {
+    validate_request(request)?;
+    let existing =
+        find_run_by_key(transaction, &request.run.idempotency_key)?.ok_or_else(|| {
+            RunStoreError::NotFound {
+                entity: RunEntity::Run,
+                id: request.run.run_id.clone(),
+            }
+        })?;
+    if existing.record.run_id != request.run.run_id {
+        return Err(conflict(
+            RunEntity::Run,
+            "Run ID does not match its retry key",
+        ));
+    }
+    let result = replay_existing(transaction, request, existing)?;
     ensure_seed_prefix(transaction, &result)?;
     Ok(result)
 }
@@ -253,7 +287,7 @@ fn validate_stored_prompt(
     ))
 }
 
-fn from_hub(error: HubStoreError) -> RunStoreError {
+pub(super) fn from_hub(error: HubStoreError) -> RunStoreError {
     match error {
         HubStoreError::NotFound { entity, id } => match mapped_entity(entity) {
             Some(entity) => RunStoreError::NotFound { entity, id },

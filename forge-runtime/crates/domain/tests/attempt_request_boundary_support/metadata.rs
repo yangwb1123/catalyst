@@ -19,7 +19,7 @@ const METADATA_TIMEOUT: Duration = Duration::from_secs(30);
 const EXPECTED_DEPENDENCY_FILES: &[(&str, &str)] = &[
     (
         "Cargo.lock",
-        "fe0a2c496621696f093936f90396a0434b23189630696eae3cca433c92020f74",
+        "d4bcc54897fd71cc2f4983bff2b541c426eb2903879b0924361f790d044e89b6",
     ),
     (
         "Cargo.toml",
@@ -39,11 +39,11 @@ const EXPECTED_DEPENDENCY_FILES: &[(&str, &str)] = &[
     ),
     (
         "crates/infrastructure/Cargo.toml",
-        "2e79441e4a502d4aeda8a1574db268ae744445e04f6ae529b1a4ed4661c49f69",
+        "50077bcdd93d40485c69dc159edfefbbadefcd63b2fbbc05c5bd0041e1962f3e",
     ),
     (
         "crates/interfaces/Cargo.toml",
-        "43fe763b14e2720bf18f77a990a9ea0be7356bc4070f8c15637b789e4cbc8476",
+        "dacc417e80eae6be02dc046ad6ef2af00c4089c0627de10d1de1339e0aa3df4b",
     ),
     (
         "crates/runner/domain/Cargo.toml",

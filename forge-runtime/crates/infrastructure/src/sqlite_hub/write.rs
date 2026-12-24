@@ -65,33 +65,40 @@ pub(super) fn create_conversation(
     idempotency_key: &str,
 ) -> Result<Conversation, HubStoreError> {
     let transaction = begin(connection)?;
-    ensure_scope_exists(&transaction, scope)?;
-    if let Some(existing) = conversation_by_key(&transaction, idempotency_key)? {
+    let conversation = create_conversation_locked(&transaction, scope, title, idempotency_key)?;
+    transaction
+        .commit()
+        .map_err(|error| write_error(HubEntity::Conversation, error))?;
+    Ok(conversation)
+}
+
+pub(super) fn create_conversation_locked(
+    transaction: &Transaction<'_>,
+    scope: &ConversationScope,
+    title: &str,
+    idempotency_key: &str,
+) -> Result<Conversation, HubStoreError> {
+    ensure_scope_exists(transaction, scope)?;
+    if let Some(existing) = conversation_by_key(transaction, idempotency_key)? {
         ensure_same_conversation(&existing, scope, title)?;
-        transaction
-            .commit()
-            .map_err(|error| write_error(HubEntity::Conversation, error))?;
         return Ok(existing);
     }
     let now = rows::now_ms()?;
     let conversation = Conversation {
-        id: rows::new_id(&transaction, "session")?,
+        id: rows::new_id(transaction, "session")?,
         scope: scope.clone(),
         title: title.into(),
         created_at_ms: now,
         updated_at_ms: now,
     };
-    insert_conversation(&transaction, &conversation, idempotency_key)?;
+    insert_conversation(transaction, &conversation, idempotency_key)?;
     super::change_write::append_conversation_change(
-        &transaction,
+        transaction,
         "conversation_created",
         &conversation.id,
         &conversation.id,
         conversation.created_at_ms,
     )?;
-    transaction
-        .commit()
-        .map_err(|error| write_error(HubEntity::Conversation, error))?;
     Ok(conversation)
 }
 
@@ -131,7 +138,7 @@ pub(super) fn append_prompt(
     Ok(prompt)
 }
 
-fn begin(connection: &mut Connection) -> Result<Transaction<'_>, HubStoreError> {
+pub(super) fn begin(connection: &mut Connection) -> Result<Transaction<'_>, HubStoreError> {
     connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(super::unavailable)

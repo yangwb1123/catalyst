@@ -2,13 +2,16 @@
 """Exercise a standalone release binary offline; Python is only the test driver."""
 
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 import hashlib
 import http.server
 import json
+import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -35,6 +38,67 @@ def digest(path):
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             result.update(chunk)
     return result.hexdigest()
+
+
+def parse_backup_receipt(output):
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        require(len(fields) == len(pairs), "duplicate backup receipt field")
+        return fields
+
+    try:
+        receipt = json.loads(output, object_pairs_hook=unique_fields)
+    except ValueError as error:
+        raise SmokeFailure("invalid backup receipt JSON") from error
+    fields = {"v", "type", "schema_version", "backup_file", "size_bytes", "sha256"}
+    require(type(receipt) is dict and set(receipt) == fields, "invalid backup receipt fields")
+    require(type(receipt["v"]) is int and receipt["v"] == 1 and receipt["type"] == "hub_backup"
+            and type(receipt["schema_version"]) is int and receipt["schema_version"] == 36,
+            "unexpected backup receipt type or version")
+    require(type(receipt["backup_file"]) is str and re.fullmatch(
+            r"backups/hub-v36-manual-[a-zA-Z0-9]{16}\.sqlite3", receipt["backup_file"]),
+            "invalid backup file path")
+    require(type(receipt["size_bytes"]) is int and receipt["size_bytes"] > 0,
+            "invalid backup size")
+    require(type(receipt["sha256"]) is str and re.fullmatch(r"[0-9a-f]{64}", receipt["sha256"]),
+            "invalid backup SHA-256")
+    return receipt
+
+
+@contextmanager
+def private_directory(name, parent=None):
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    try:
+        require(stat.S_IMODE(os.fstat(fd).st_mode) == 0o700, "insecure backup directory")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def restore_backup(state, output, database):
+    receipt = parse_backup_receipt(output)
+    name = Path(receipt["backup_file"]).name
+    try:
+        with private_directory(state) as root, private_directory("backups", root) as backups:
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            with os.fdopen(os.open(name, flags, dir_fd=backups), "rb") as source:
+                info = os.fstat(source.fileno())
+                require(stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
+                        and info.st_nlink == 1, "expected a private regular backup file")
+                require(info.st_size == receipt["size_bytes"], "backup size mismatch")
+                create = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                with os.fdopen(os.open(database, create, 0o600), "wb") as target:
+                    shutil.copyfileobj(source, target)
+    except OSError as error:
+        raise SmokeFailure("could not restore private backup") from error
+    require(digest(database) == receipt["sha256"], "backup SHA-256 mismatch")
+    with closing(sqlite3.connect(database)) as destination:
+        require(destination.execute("PRAGMA user_version").fetchone() == (receipt["schema_version"],),
+                "restored database schema version mismatch")
+        require(destination.execute("PRAGMA integrity_check").fetchall() == [("ok",)],
+                "restored database integrity check failed")
+        require(not destination.execute("PRAGMA foreign_key_check").fetchall(),
+                "restored database has broken references")
 
 
 def frames(events):
@@ -139,13 +203,13 @@ class Smoke:
         (self.workspace / "note.txt").write_text(NOTE_BEFORE, encoding="utf-8")
         self.state = temp / "state"
 
-    def run(self, arguments, env=None, success=True):
+    def run(self, arguments, env=None, success=True, *, input_text=None):
         arguments = list(map(str, arguments))
         try:
             process = subprocess.run(
                 [str(self.installed), *arguments], cwd=self.temp,
                 env={"PATH": "", "LANG": "C.UTF-8", **(env or {})},
-                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                input=input_text, capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=30,
             )
         except subprocess.TimeoutExpired as error:
@@ -158,8 +222,8 @@ class Smoke:
                 f"stderr={process.stderr[:2000]!r}; stdout={process.stdout[:1000]!r}")
         return process
 
-    def query(self, arguments):
-        return json.loads(self.run(["--state-dir", self.state, "--json", *arguments]).stdout)
+    def query(self, arguments, *, state=None):
+        return json.loads(self.run(["--state-dir", state or self.state, "--json", *arguments]).stdout)
 
     def check_version(self):
         state = self.temp / "version-state"
@@ -201,11 +265,17 @@ class Smoke:
         verify_tool_events(events, {"read_file": README_CONTENT})
         run_id = events[0]["run_id"]
         self.record("offline deterministic run executes workspace read and finishes")
+        self.check_runtime(run_id, events)
         self.check_durable_run(run_id, events)
         require(self.run(arguments).stdout == "", "idempotent replay emitted new execution")
         replay = self.query(["run", "show", run_id])["inspection"]
         require(replay["events"] == events, "idempotent replay changed durable events")
         self.record("idempotent replay emits no new execution")
+
+    def check_runtime(self, run_id, events):
+        release_evidence.verify_observer(self.run, self.state, self.workspace, self.session_id,
+                                         run_id, events, require)
+        self.record("local stdio cursor continues in CLI through the final event")
 
     def check_durable_run(self, run_id, events):
         inspection = self.query(["run", "show", run_id])["inspection"]
@@ -288,29 +358,16 @@ class Smoke:
     def check_backup_restore(self):
         expected_run = self.query(["run", "show", self.dev_run_id])["inspection"]
         expected_sessions = self.query(["-C", self.workspace, "session", "list"])
+        backup = self.run(["--state-dir", self.state, "--json", "backup", "create"])
+        require(not backup.stderr, "backup wrote to stderr")
         restored = self.temp / "restored-state"
         restored.mkdir(mode=0o700)
-        database = restored / "hub.sqlite3"
-        # All fixture commands have exited. The test driver uses SQLite's
-        # consistent backup API, then opens the isolated restored state via CLI.
-        with closing(sqlite3.connect(self.state / "hub.sqlite3")) as source:
-            with closing(sqlite3.connect(database)) as destination:
-                source.backup(destination)
-                require(destination.execute("PRAGMA integrity_check").fetchall() == [("ok",)],
-                        "restored database integrity check failed")
-                require(not destination.execute("PRAGMA foreign_key_check").fetchall(),
-                        "restored database has broken references")
-        database.chmod(0o600)
-        original_state = self.state
-        self.state = restored
-        try:
-            require(self.query(["run", "show", self.dev_run_id])["inspection"] == expected_run,
-                    "restored Run differs from the original durable journal")
-            require(self.query(["-C", self.workspace, "session", "list"]) == expected_sessions,
-                    "restored session listing differs from the original")
-        finally:
-            self.state = original_state
-        self.record("consistent backup restores sessions and complete Run in isolated state")
+        restore_backup(self.state, backup.stdout, restored / "hub.sqlite3")
+        run = self.query(["run", "show", self.dev_run_id], state=restored)["inspection"]
+        require(run == expected_run, "restored Run differs from the original durable journal")
+        sessions = self.query(["-C", self.workspace, "session", "list"], state=restored)
+        require(sessions == expected_sessions, "restored session listing differs from the original")
+        self.record("native backup restores sessions and complete Run in isolated state")
 
     def execute(self):
         with tempfile.TemporaryDirectory(prefix="forge-binary-smoke-") as directory:
@@ -318,6 +375,16 @@ class Smoke:
             self.check_version()
             self.check_hub()
             self.check_deterministic_run()
+            release_evidence.verify_control(self.run, self.temp / "control-state", self.workspace,
+                                            README_CONTENT.strip(), require)
+            self.record("local control detaches, reconnects, returns the answer and deduplicates")
+            release_evidence.verify_task_center(self.run, self.temp / "task-state", self.workspace, require)
+            self.record("one-shot background submission, project task listing, retry and result")
+            release_evidence.verify_approval_scope(self.run, self.temp / "approval-state",
+                                                   self.workspace, require)
+            self.record("approval inbox stays isolated and demands explicit confirmation")
+            release_evidence.verify_commands(self, LocalResponses, tool_stream, final_stream, require)
+            self.record("one local command approved, repeated invocation rejected, receipt replay safe")
             self.check_missing_key()
             self.check_readonly()
             self.check_dev()

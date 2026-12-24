@@ -1,8 +1,9 @@
-use std::path::Path;
+use std::{fs, path::Path};
 
+use rusqlite::Connection;
 use tempfile::TempDir;
 
-use forge_runtime_infrastructure::SqliteHubStore;
+use forge_runtime_infrastructure::{SqliteHubStore, backup_hub};
 
 #[allow(dead_code)]
 mod sqlite_group_agent_graph_execution_schedule_support;
@@ -20,6 +21,146 @@ fn fixture() -> (TempDir, SqliteHubStore) {
     let root = TempDir::new().expect("hub root");
     let store = SqliteHubStore::open(root.path().join("hub.sqlite3").as_path()).expect("open hub");
     (root, store)
+}
+
+#[test]
+fn manual_backup_preserves_old_schema_without_opening_a_migrating_store() {
+    let (root, _) = fixture();
+    let database = root.path().join("hub.sqlite3");
+    downgrade_to_v24(&database);
+    let before = fs::read(&database).unwrap();
+    let receipt = backup_hub(&database).expect("backup v24");
+    assert_eq!(receipt.schema_version, 24);
+    assert!(receipt.backup_file.starts_with("backups/hub-v24-manual-"));
+    assert_eq!(fs::read(&database).unwrap(), before);
+    assert_eq!(
+        fs::read_dir(root.path().join("backups")).unwrap().count(),
+        1
+    );
+    let snapshot = Connection::open(root.path().join(receipt.backup_file)).unwrap();
+    let version: i64 = snapshot
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 24);
+}
+
+#[test]
+fn manual_backup_includes_committed_hot_wal_but_not_pending_or_later_rows() {
+    let (root, _) = fixture();
+    let database = root.path().join("hub.sqlite3");
+    let writer = Connection::open(&database).unwrap();
+    writer
+        .execute_batch(
+            "PRAGMA wal_checkpoint(TRUNCATE);
+         PRAGMA wal_autocheckpoint=0;
+         INSERT INTO groups VALUES('first','First','key-1',1);
+         BEGIN IMMEDIATE;
+         INSERT INTO groups VALUES('second','Second','key-2',2);",
+        )
+        .unwrap();
+    let wal = root.path().join("hub.sqlite3-wal");
+    let before = fs::read(&wal).unwrap();
+    assert!(before.len() > 32);
+    let receipt = backup_hub(&database).expect("backup with WAL");
+    assert_eq!(fs::read(wal).unwrap(), before);
+    writer
+        .execute_batch(
+            "COMMIT;
+         INSERT INTO groups VALUES('third','Third','key-3',3);",
+        )
+        .unwrap();
+    let snapshot = Connection::open(root.path().join(receipt.backup_file)).unwrap();
+    let rows = |db: &Connection| {
+        db.query_row(
+            "SELECT group_concat(id, ',') FROM (SELECT id FROM groups ORDER BY id)",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(rows(&snapshot), "first");
+    assert_eq!(rows(&writer), "first,second,third");
+}
+
+#[test]
+fn cold_manual_backup_keeps_immutable_reads_available_on_both_files() {
+    let (root, _) = fixture();
+    let database = root.path().join("hub.sqlite3");
+    let receipt = backup_hub(&database).unwrap();
+    for path in [database, root.path().join(receipt.backup_file)] {
+        SqliteHubStore::open_existing_current_read_only(path).expect("no sidecars");
+    }
+}
+
+#[test]
+fn invalid_references_cannot_publish_a_manual_backup() {
+    let (root, _) = fixture();
+    let database = root.path().join("hub.sqlite3");
+    Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "PRAGMA foreign_keys=OFF;
+         INSERT INTO group_projects VALUES('missing','absent','member','private-key',42);",
+        )
+        .unwrap();
+    let before = fs::read(&database).unwrap();
+    let error = backup_hub(&database).expect_err("dangling foreign key");
+    assert!(error.to_string().contains("foreign key"));
+    assert!(!error.to_string().contains("private-key"));
+    assert_eq!(
+        fs::read_dir(root.path().join("backups")).unwrap().count(),
+        0
+    );
+    assert_eq!(fs::read(&database).unwrap(), before);
+}
+
+#[test]
+fn manual_backup_never_ignores_incomplete_or_unsafe_sidecars() {
+    let (root, _) = fixture();
+    let database = root.path().join("hub.sqlite3");
+    let before = fs::read(&database).unwrap();
+    for suffix in ["-journal", "-shm", "-wal"] {
+        let path = root.path().join(format!("hub.sqlite3{suffix}"));
+        fs::write(&path, b"keep").unwrap();
+        assert!(backup_hub(&database).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"keep");
+        fs::remove_file(path).unwrap();
+    }
+    assert!(!root.path().join("backups").exists());
+    assert_eq!(fs::read(&database).unwrap(), before);
+}
+
+#[test]
+fn backup_rejects_a_bad_wal_header_checksum_and_a_partial_frame() {
+    let (root, _) = fixture();
+    let database = root.path().join("hub.sqlite3");
+    let wal = root.path().join("hub.sqlite3-wal");
+    let shm = root.path().join("hub.sqlite3-shm");
+    let writer = Connection::open(&database).unwrap();
+    writer
+        .execute_batch(
+            "PRAGMA wal_checkpoint(TRUNCATE);
+         INSERT INTO groups VALUES('wal','Wal','wal-key',1);",
+        )
+        .unwrap();
+    let frames = fs::read(&wal).unwrap();
+    assert!(frames.len() > 32);
+    drop(writer);
+    let mut bad_checksum = frames.clone();
+    bad_checksum[24] ^= 1;
+    for bytes in [&bad_checksum[..], &frames[..frames.len() - 1]] {
+        fs::write(&wal, bytes).unwrap();
+        fs::write(&shm, vec![0_u8; 32_768]).unwrap();
+        for path in [&wal, &shm] {
+            fs::set_permissions(path, fs::metadata(&database).unwrap().permissions()).unwrap();
+        }
+        let error = backup_hub(&database).expect_err("damaged WAL");
+        assert!(
+            error.to_string().contains("invalid SQLite WAL header"),
+            "{error}"
+        );
+        assert!(!root.path().join("backups").exists());
+    }
 }
 
 #[test]

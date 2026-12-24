@@ -1,6 +1,9 @@
 usage:
   forge-runtime [--json] --version|-V
   forge-runtime [--state-dir PATH] [--json] [PATH|-C PATH|--group GROUP_ID]
+  forge-runtime [--state-dir PATH] [--json] status
+  forge-runtime [--state-dir PATH] [--json] backup create
+    Pause writers first. Saves a private plaintext Hub snapshot under PATH/backups without migration.
   forge-runtime [OPTIONS] [PATH|-C PATH|--group GROUP_ID] session list
   forge-runtime [OPTIONS] [PATH|-C PATH|--group GROUP_ID] session new [--title TITLE]
   forge-runtime [OPTIONS] prompt add SESSION_ID PROMPT|-

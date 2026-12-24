@@ -3,10 +3,25 @@ use serde_json::json;
 use super::{Args, PreparedPrompt};
 use crate::group_context_output::terminal_text;
 
-pub(super) fn announce(args: &Args, prepared: &PreparedPrompt, run_id: &str, dev: bool) {
+pub(super) fn announce(
+    args: &Args,
+    prepared: &PreparedPrompt,
+    run_id: &str,
+    dev: bool,
+    guarded: bool,
+) {
     if args.json {
-        println!("{}", agent_started_json(prepared, run_id, dev));
+        let mut event = agent_started_json(prepared, run_id, dev);
+        if guarded {
+            event["command_approval_required"] = json!(true);
+        }
+        println!("{event}");
         return;
+    }
+    if guarded {
+        eprintln!(
+            "Each exec_command requires approval. Check 'approvals commands' in a second terminal."
+        );
     }
     eprintln!("session: {}", terminal_text(&prepared.session_id));
     eprintln!("run: {}", terminal_text(run_id));

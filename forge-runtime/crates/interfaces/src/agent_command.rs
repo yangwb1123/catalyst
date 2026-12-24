@@ -1,6 +1,7 @@
 use std::{error::Error, io::Read, sync::Arc};
 
 use crate::{
+    agent_acceptance::{Plan, Status},
     agent_response_schema,
     args::{AgentArgs, AgentCommand, Args, MAX_PROMPT_BYTES, validate_prompt},
     run_command::{self, AgentAccess, StartMode, StartOptions, StartOutput},
@@ -42,12 +43,55 @@ struct AgentRequest<'a> {
     max_output_tokens: u32,
 }
 
-pub async fn run(args: &Args, agent: &AgentArgs) -> Result<RunOutcome, Box<dyn Error>> {
+type AgentResult = Result<(RunOutcome, Option<Status>), Box<dyn Error>>;
+
+pub async fn run(args: &Args, agent: &AgentArgs) -> AgentResult {
     let request = agent_request(agent);
     validate_agent_preflight(args, &request)?;
     let prompt = resolve_prompt(request.prompt, &mut std::io::stdin().lock())?;
     let workspace = selected_workspace(args)?;
-    execute(args, request, prompt, workspace).await
+    let gate = agent
+        .command_wait_ms
+        .map(|ms| crate::agent_workspace::Gate::new(args, &workspace, ms))
+        .transpose()?;
+    let mut review = agent
+        .review
+        .then(|| crate::changes::begin(args, &workspace))
+        .transpose()?;
+    let workspace = review
+        .as_ref()
+        .map_or(workspace, crate::changes::Review::workspace);
+    let plan = agent
+        .accept
+        .then(|| Plan::prepare(&workspace))
+        .transpose()?;
+    execute(
+        args,
+        request,
+        prompt,
+        workspace,
+        plan,
+        review.as_mut(),
+        gate,
+    )
+    .await
+}
+
+fn configure_agent(
+    request: AgentRequest<'_>,
+    workspace: &CapStdAgentWorkspace,
+    access: AgentAccess,
+    format: Option<&AgentResponseSchemaConfig>,
+) -> Result<RunExecution, Box<dyn Error>> {
+    requested_execution(
+        workspace,
+        access,
+        request.model,
+        request.max_turns,
+        request.max_tool_calls,
+        request.max_output_tokens,
+        format,
+    )
 }
 
 async fn execute(
@@ -55,34 +99,71 @@ async fn execute(
     request: AgentRequest<'_>,
     prompt: String,
     agent_workspace: CapStdAgentWorkspace,
-) -> Result<RunOutcome, Box<dyn Error>> {
+    plan: Option<Plan>,
+    mut review: Option<&mut crate::changes::Review>,
+    gate: Option<crate::agent_workspace::Gate>,
+) -> AgentResult {
     let project_path = agent_workspace.canonical_path().to_path_buf();
     let response_format = agent_response_schema::load(request.response_schema, &project_path)?;
-    let access = agent_access(request.dev);
-    let execution = requested_execution(
-        &agent_workspace,
-        access,
-        request.model,
-        request.max_turns,
-        request.max_tool_calls,
-        request.max_output_tokens,
-        response_format.as_ref(),
-    )?;
+    let access = if gate.is_some() {
+        AgentAccess::Guarded
+    } else {
+        agent_access(request.dev)
+    };
+    let execution = configure_agent(request, &agent_workspace, access, response_format.as_ref())?;
     let (prepared, seed, store) =
         prepare_prompt(args, &prompt, request.session, &project_path, &execution)
             .map_err(stable_setup_error)?;
     if seed.disposition == BeginRunDisposition::Created {
-        start_output::announce(args, &prepared, &seed.run.run_id, request.dev);
+        if let Some(review) = review.as_mut() {
+            review.bind(&seed.run.run_id)?;
+        }
+        start_output::announce(
+            args,
+            &prepared,
+            &seed.run.run_id,
+            request.dev,
+            gate.is_some(),
+        );
     }
-    run_command::start_seeded_agent(
+    let run_id = seed.run.run_id.clone();
+    let result = run_command::start_seeded_agent(
         start_options(args, &prepared, request, access, response_format.as_ref()),
         seed,
         store,
         project_path,
         agent_workspace,
+        gate,
     )
     .await
-    .map_err(stable_execution_error)
+    .map_err(stable_execution_error);
+    finish_plan(plan, review, result, &run_id, args.json).await
+}
+
+async fn finish_plan(
+    plan: Option<Plan>,
+    review: Option<&mut crate::changes::Review>,
+    result: Result<run_command::AgentExecution, Box<dyn Error>>,
+    run_id: &str,
+    json: bool,
+) -> AgentResult {
+    let status = match plan {
+        Some(plan) => {
+            let skip = match &result {
+                Ok(run) if run.replayed => Some("replayed_run"),
+                Ok(run) if matches!(run.outcome, RunOutcome::Completed { .. }) => None,
+                _ => Some("agent_incomplete"),
+            };
+            let receipt = plan.finish(run_id, skip, json).await;
+            let status = receipt.status;
+            if let Some(review) = review {
+                review.record_acceptance(receipt)?;
+            }
+            Some(status)
+        }
+        None => None,
+    };
+    result.map(|run| (run.outcome, status))
 }
 
 fn agent_request(agent: &AgentArgs) -> AgentRequest<'_> {

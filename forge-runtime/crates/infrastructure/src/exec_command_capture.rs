@@ -6,7 +6,7 @@ use std::{
     time::Instant,
 };
 
-use super::{BoundedCapture, ToolError, ToolOutput};
+use super::{BoundedCapture, ProcessExit, ToolError, ToolOutput};
 
 pub(super) struct CaptureReaders {
     stdout: Receiver<io::Result<BoundedCapture>>,
@@ -85,18 +85,21 @@ pub(super) fn render_output(
     stdout: &BoundedCapture,
     stderr: &BoundedCapture,
     limit: usize,
-) -> ToolOutput {
-    let exit_code = status
+) -> (ToolOutput, ProcessExit) {
+    let exit = status
         .code()
-        .map_or_else(|| "signal".into(), |code| code.to_string());
+        .map_or(ProcessExit::Signaled {}, |code| ProcessExit::Exited {
+            code,
+        });
     let mut content = format!(
-        "exit_code: {exit_code}\nstdout:\n{}\nstderr:\n{}",
+        "{}stdout:\n{}\nstderr:\n{}",
+        exit.output_header(),
         String::from_utf8_lossy(&stdout.bytes),
         String::from_utf8_lossy(&stderr.bytes)
     );
     let truncated = stdout.truncated || stderr.truncated || content.len() > limit;
     truncate_utf8(&mut content, limit);
-    ToolOutput { content, truncated }
+    (ToolOutput { content, truncated }, exit)
 }
 
 fn truncate_utf8(value: &mut String, maximum: usize) {

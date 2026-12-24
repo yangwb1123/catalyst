@@ -26,6 +26,7 @@ pub(crate) fn invoke_without_openai_key(arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_forge-runtime"))
         .args(arguments)
         .env_remove("OPENAI_API_KEY")
+        .env_remove("OPENAI_BASE_URL")
         .output()
         .expect("run forge-runtime without an OpenAI key")
 }

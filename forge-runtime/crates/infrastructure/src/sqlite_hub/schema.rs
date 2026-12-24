@@ -14,8 +14,18 @@ pub(super) use database_open::{
 pub(super) mod checkpoint_test_support;
 #[path = "schema_location.rs"]
 mod location;
+#[path = "manual_backup.rs"]
+mod manual_backup;
+pub use manual_backup::{HubBackup, backup_hub};
 #[path = "schema_contract/reentry.rs"]
 mod reentry;
+#[path = "schema_runtime_header.rs"]
+mod runtime_header;
+#[cfg(unix)]
+pub(super) use runtime_header::HeaderLease;
+#[path = "schema_runtime.rs"]
+mod runtime;
+pub(super) use runtime::{RuntimeConnection, open_local_worker_database};
 
 pub(super) fn open_existing_dispatch_reentry_read_only_database(
     path: &Path,

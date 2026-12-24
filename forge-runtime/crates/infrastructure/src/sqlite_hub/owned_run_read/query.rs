@@ -18,21 +18,21 @@ WHERE o.issuer = ?1 AND o.subject = ?2 AND o.tenant_id = ?3
 ORDER BY r.created_at_ms DESC, r.id COLLATE BINARY DESC
 LIMIT ?7";
 
-pub(super) fn not_found_conversation(conversation_id: &str) -> HubStoreError {
+pub(in crate::sqlite_hub) fn not_found_conversation(conversation_id: &str) -> HubStoreError {
     HubStoreError::NotFound {
         entity: HubEntity::Conversation,
         id: conversation_id.to_owned(),
     }
 }
 
-pub(super) fn invalid_page(message: &str) -> HubStoreError {
+pub(in crate::sqlite_hub) fn invalid_page(message: &str) -> HubStoreError {
     HubStoreError::Conflict {
         entity: HubEntity::Conversation,
         message: message.to_owned(),
     }
 }
 
-pub(super) fn corrupt(message: &str) -> HubStoreError {
+pub(in crate::sqlite_hub) fn corrupt(message: &str) -> HubStoreError {
     HubStoreError::Corrupt {
         message: message.to_owned(),
     }

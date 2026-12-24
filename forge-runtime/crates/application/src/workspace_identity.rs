@@ -53,7 +53,9 @@ pub fn validate_resume_workspace_identity(
     let Some((toolset_version, workspace_identity)) = agent_binding(&execution.provider) else {
         return Ok(());
     };
-    if ![LEGACY_AGENT_TOOLSET_VERSION, CURRENT_AGENT_TOOLSET_VERSION].contains(toolset_version) {
+    if !execution.requires_command_approval()
+        && ![LEGACY_AGENT_TOOLSET_VERSION, CURRENT_AGENT_TOOLSET_VERSION].contains(toolset_version)
+    {
         return Err(RuntimeError::Protocol(format!(
             "unsupported persisted Agent toolset version {toolset_version}"
         )));
@@ -81,7 +83,9 @@ pub(crate) fn validate_structured_agent_binding(
         ..
     } = &execution.provider
     {
-        if *toolset_version != CURRENT_AGENT_TOOLSET_VERSION {
+        if !execution.requires_command_approval()
+            && *toolset_version != CURRENT_AGENT_TOOLSET_VERSION
+        {
             return Err(RuntimeError::Protocol(
                 "schema Agent requires the current toolset version".into(),
             ));

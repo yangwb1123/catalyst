@@ -29,7 +29,11 @@ pub(super) fn authorization_for(execution: &RunExecution) -> AuthorizationView {
         ),
         process: optional_capability(
             capabilities.contains(&Capability::Process),
-            "initial_cwd_anchored_to_selected_workspace; subprocess retains ambient same-user filesystem and network access",
+            if execution.requires_command_approval() {
+                "per-call local command approval required; initial cwd anchored to selected workspace; subprocess retains ambient same-user filesystem and network access"
+            } else {
+                "initial_cwd_anchored_to_selected_workspace; subprocess retains ambient same-user filesystem and network access"
+            },
             exposed_status,
         ),
         network: network_boundary(execution),
@@ -122,8 +126,9 @@ fn runtime_exposure_status(execution: &RunExecution) -> &'static str {
             ..
         } => {
             workspace_identity.is_some()
-                && [LEGACY_AGENT_TOOLSET_VERSION, CURRENT_AGENT_TOOLSET_VERSION]
-                    .contains(toolset_version)
+                && (execution.requires_command_approval()
+                    || [LEGACY_AGENT_TOOLSET_VERSION, CURRENT_AGENT_TOOLSET_VERSION]
+                        .contains(toolset_version))
         }
         RunProvider::OpenAiAgentJsonSchema {
             toolset_version,
@@ -132,7 +137,8 @@ fn runtime_exposure_status(execution: &RunExecution) -> &'static str {
             ..
         } => {
             workspace_identity.is_some()
-                && *toolset_version == CURRENT_AGENT_TOOLSET_VERSION
+                && (execution.requires_command_approval()
+                    || *toolset_version == CURRENT_AGENT_TOOLSET_VERSION)
                 && response_format.validate().is_ok()
         }
         _ => true,

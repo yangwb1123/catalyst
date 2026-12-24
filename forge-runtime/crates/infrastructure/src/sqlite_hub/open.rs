@@ -12,11 +12,25 @@ pub(super) enum SqliteHubStoreOpenMode {
     ExistingCurrentReadOnly,
     ExistingCurrentLiveReadOnly,
     ExistingCurrentWritable,
+    LocalWorker,
     ExistingDispatchPreflightReadOnly,
     ExistingDispatchReentryReadOnly,
 }
 
 impl SqliteHubStore {
+    /// Open a current Hub for a local worker that owns the execution slot.
+    /// Retry transient contention during connection setup only.
+    ///
+    /// # Errors
+    /// Rejects missing, unsafe, unavailable and incompatible Hub databases.
+    pub fn open_local_worker(database_path: &Path) -> Result<Self, HubStoreError> {
+        schema::open_local_worker_database(database_path)?;
+        Ok(Self {
+            database_path: database_path.to_path_buf(),
+            open_mode: SqliteHubStoreOpenMode::LocalWorker,
+        })
+    }
+
     /// Opens or creates a versioned local Hub database.
     ///
     /// # Errors
@@ -162,6 +176,9 @@ impl SqliteHubStore {
             }
             SqliteHubStoreOpenMode::ExistingCurrentLiveReadOnly => {
                 schema::open_existing_current_live_read_only_database(&self.database_path)
+            }
+            SqliteHubStoreOpenMode::LocalWorker => {
+                schema::open_local_worker_database(&self.database_path)
             }
             SqliteHubStoreOpenMode::ExistingCurrentWritable => {
                 schema::open_existing_current_writable_database(&self.database_path)

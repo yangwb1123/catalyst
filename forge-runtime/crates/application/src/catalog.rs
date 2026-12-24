@@ -59,6 +59,7 @@ const LEGACY_READ_ONLY_SHA256: &str =
 const LEGACY_DEV_SHA256: &str = "af9aaadb86b1cb0efe579570a0188a2e73a62c825489c5fea7dcc3c2050a26e1";
 const CURRENT_READ_ONLY_SHA256: &str =
     "9477986d8ca549aa0811d0093ea05df63a291c449f6c8be9d26dd12de6e009d0";
+const GUARDED_DEV_SHA256: &str = "71d1bc031862bf3872e47279b1a51df2e75d78f2efdd34ff7cff9162b529bb1c";
 const CURRENT_DEV_SHA256: &str = "165f689751b29579fa5c06f3119d0b192a2a9da077163e5b03dcd87838f6d939";
 
 const LEGACY_READ_ONLY: &[ExpectedTool] = &[ExpectedTool {
@@ -160,6 +161,7 @@ fn expected_surface(version: u16, dev: bool) -> Result<ExpectedSurface, RuntimeE
         (LEGACY_AGENT_TOOLSET_VERSION, false) => (LEGACY_READ_ONLY, LEGACY_READ_ONLY_SHA256),
         (LEGACY_AGENT_TOOLSET_VERSION, true) => (LEGACY_DEV, LEGACY_DEV_SHA256),
         (CURRENT_AGENT_TOOLSET_VERSION, false) => (CURRENT_READ_ONLY, CURRENT_READ_ONLY_SHA256),
+        (RunExecution::COMMAND_APPROVAL_TOOLSET_VERSION, true) => (CURRENT_DEV, GUARDED_DEV_SHA256),
         (CURRENT_AGENT_TOOLSET_VERSION, true) => (CURRENT_DEV, CURRENT_DEV_SHA256),
         _ => Err(RuntimeError::Protocol(format!(
             "unsupported persisted Agent toolset version {version}"

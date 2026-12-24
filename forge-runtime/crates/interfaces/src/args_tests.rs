@@ -28,6 +28,31 @@ fn a_bare_path_enters_its_project_hub() {
 }
 
 #[test]
+fn changes_preserves_legacy_demo_prompts() {
+    let args = parse(&["--workspace", "..", "changes", "start"]);
+    let Command::Demo(demo) = args.command else {
+        panic!("a legacy prompt must never create a checkpoint");
+    };
+    assert_eq!(demo.prompt, "changes start");
+}
+
+#[test]
+fn changes_can_still_name_a_project() {
+    let args = parse(&["changes"]);
+    assert_eq!(args.project.as_deref(), Some(Path::new("changes")));
+    assert_eq!(args.command, Command::Hub);
+    let args = parse(&["changes", "agent", "inspect"]);
+    assert_eq!(args.project.as_deref(), Some(Path::new("changes")));
+    assert!(matches!(args.command, Command::Agent(_)));
+    assert_eq!(
+        parse(&["changes", "changes", "start"]),
+        parse(&["-C", "changes", "changes", "start"])
+    );
+    let error = parse_tokens(["changes", "start"].map(str::to_owned)).unwrap_err();
+    assert!(error.contains("changes requires -C"));
+}
+
+#[test]
 fn project_option_scopes_a_new_session() {
     let args = parse(&["-C", "/srv/api", "session", "new", "--title", "API"]);
     assert_eq!(args.project.as_deref(), Some(Path::new("/srv/api")));

@@ -34,6 +34,7 @@ mod group_run_codec;
 mod group_run_read;
 mod group_run_write;
 mod intent_run;
+mod local_runtime;
 mod open;
 mod owned_run_read;
 mod pending_run_intent;
@@ -148,8 +149,10 @@ pub(super) use crate::runtime_domain::{
 };
 use rusqlite::{Connection, Error as SqliteError, ErrorCode};
 
+pub use local_runtime::LocalRuntimeReader;
 use open::SqliteHubStoreOpenMode;
 pub use run_execution_lock::RunExecutionGuard;
+pub use schema::{HubBackup, backup_hub};
 
 #[derive(Clone, Debug)]
 pub struct SqliteHubStore {

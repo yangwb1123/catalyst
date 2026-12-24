@@ -126,6 +126,42 @@ fn dev_agent_registers_the_explicit_mutating_tools() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn guarded_catalog_requires_approval_and_rejects_the_ordinary_dev_surface() {
+    let workspace = TempDir::new().unwrap();
+    let state = TempDir::new().unwrap();
+    let bundle = CapStdAgentWorkspace::open(workspace.path()).unwrap();
+    let args = crate::args::parse_tokens(
+        [
+            "--state-dir",
+            state.path().to_str().unwrap(),
+            "--project",
+            workspace.path().to_str().unwrap(),
+            "agent",
+            "--dev",
+            "--approve-commands",
+            "test",
+        ]
+        .map(str::to_owned),
+    )
+    .unwrap();
+    let execution =
+        execution_for_opened(&agent_options(AgentAccess::Guarded), Some(&bundle)).unwrap();
+    assert!(execution.requires_command_approval());
+    assert!(agent_workspace::runtime_tools(&execution, Some(&bundle)).is_err());
+    let dev = execution_for_opened(&agent_options(AgentAccess::Dev), Some(&bundle)).unwrap();
+    let (ordinary, _) = agent_workspace::runtime_tools(&dev, Some(&bundle)).unwrap();
+    assert!(
+        crate::runtime_application::validate_agent_tool_catalog(&execution, &ordinary).is_err()
+    );
+    let gate = agent_workspace::Gate::new(&args, &bundle, 300_000).unwrap();
+    let (guarded, _) =
+        agent_workspace::runtime_tools_with_gate(&execution, Some(&bundle), Some(gate)).unwrap();
+    assert_eq!(tool_names(&guarded), tool_names(&ordinary));
+    assert!(crate::runtime_application::validate_agent_tool_catalog(&dev, &guarded).is_err());
+}
+
 #[test]
 fn legacy_agent_toolset_restores_only_the_original_read_tool() {
     let workspace = TempDir::new().expect("workspace");

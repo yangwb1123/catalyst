@@ -282,3 +282,23 @@ interfaces 145 files）+ `fan-in` 2 项。需按值域/子域拆包，属 ADR �
   G0, planning/DAG, routing, Run/journal/lifecycle, Approval/Grant/permission,
   persistence, execution, truth, completion or effect. ADR-0131 remains
   Proposed/null; formal repository acceptance cannot advance its lifecycle.
+
+## 2026-12-14 — Explicit pre-upgrade Hub backup
+
+- The new Runtime can create a consistent snapshot with `backup create`
+  before any migration-capable command. A two-word command also makes older
+  preview parsers reject the request before opening a Project Hub.
+- The source must be an existing private WAL Hub with a supported schema.
+  Pause writers. Cold reads avoid sidecars. Live reads include committed WAL
+  pages and reject malformed headers and partial frames. The backup API writes
+  to private staging, then checks the standalone schema, integrity and foreign
+  keys and publishes a fresh file without overwrite.
+- The receipt gives a state-relative path, schema version, byte count and
+  SHA-256. The file contains plaintext. Preserve the old compatible executable
+  separately. The status count excludes staging directories and does not
+  validate contents.
+- Regression fixtures cover v24 preservation, committed versus pending WAL
+  rows, rejected paths and broken references. Preview smoke restores the native
+  snapshot to an isolated directory and compares sessions and a complete Run.
+  This does not repair damaged WALs, validate every journal event, back up
+  workspace files, restore in place or establish production disaster recovery.

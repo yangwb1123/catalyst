@@ -46,6 +46,7 @@ pub use read_file::{AllowlistedReadFileTool, ReadFileTool};
 pub use scripted_provider::ScriptedProvider;
 pub use search_text::SearchTextTool;
 pub use sqlite_hub::{
-    CURRENT_SCHEMA_VERSION, RunExecutionGuard, SqliteHubStore, hub_schema_version,
+    CURRENT_SCHEMA_VERSION, HubBackup, LocalRuntimeReader, RunExecutionGuard, SqliteHubStore,
+    backup_hub, hub_schema_version,
 };
 pub use workspace::{CapStdAgentWorkspace, CapStdWorkspaceFactory};

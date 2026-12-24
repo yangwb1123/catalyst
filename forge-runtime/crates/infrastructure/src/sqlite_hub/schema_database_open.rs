@@ -77,7 +77,7 @@ pub(in crate::sqlite_hub) fn open_existing_dispatch_preflight_read_only_database
         "schema version 11..=32",
     )
 }
-fn open_existing_validated_read_only_database(
+pub(super) fn open_existing_validated_read_only_database(
     path: &Path,
     accepted_versions: &[i64],
     requirement: &str,

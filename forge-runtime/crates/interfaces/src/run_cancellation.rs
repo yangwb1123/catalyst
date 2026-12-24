@@ -1,12 +1,12 @@
 use crate::runtime_domain::Cancellation;
 
 #[cfg(unix)]
-pub(super) fn cancellation_listener(cancellation: Cancellation) -> tokio::task::JoinHandle<()> {
+pub(crate) fn cancellation_listener(cancellation: Cancellation) -> tokio::task::JoinHandle<()> {
     unix_listener(cancellation)
 }
 
 #[cfg(not(unix))]
-pub(super) fn cancellation_listener(cancellation: Cancellation) -> tokio::task::JoinHandle<()> {
+pub(crate) fn cancellation_listener(cancellation: Cancellation) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
             cancellation.cancel();

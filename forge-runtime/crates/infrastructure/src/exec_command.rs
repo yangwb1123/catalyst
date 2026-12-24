@@ -7,8 +7,8 @@ use std::{
 };
 
 use crate::runtime_domain::{
-    AgentTool, Cancellation, Capability, TOOL_EFFECT_UNCERTAIN_CODE, ToolContext, ToolError,
-    ToolExecutionFuture, ToolExecutionResult, ToolFuture, ToolOutput, ToolSpec,
+    AgentTool, Cancellation, Capability, ProcessExit, TOOL_EFFECT_UNCERTAIN_CODE, ToolContext,
+    ToolError, ToolExecutionFuture, ToolExecutionResult, ToolFuture, ToolOutput, ToolSpec,
     execution::fabric::{
         EXECUTION_ATTEMPT_V2, EffectClassification, ExecutionAttemptV2, ExecutionEvidence,
         ExecutionTarget, ExecutionTargetScope, Mobility, ToolInvocationRef,
@@ -136,6 +136,26 @@ impl AgentTool for ExecCommandTool {
 }
 
 impl ExecCommandTool {
+    /// Validate a proposed call using the same parser and defaults as execution.
+    ///
+    /// # Errors
+    ///
+    /// Returns the tool's argument error for invalid inputs or unsafe cwd.
+    pub fn approval_parameters(
+        arguments: &Value,
+    ) -> Result<(String, Vec<String>, String, u64), ToolError> {
+        let input = parse_input(arguments.clone())?;
+        if let Some(cwd) = &input.cwd {
+            validate_cwd(cwd)?;
+        }
+        Ok((
+            input.program,
+            input.argv,
+            input.cwd.unwrap_or_else(|| ".".into()),
+            input.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS),
+        ))
+    }
+
     fn execute_inner(
         &self,
         arguments: Value,
@@ -156,10 +176,6 @@ impl ExecCommandTool {
             })
             .await
             .map_err(blocking_task_failure)?
-            .map(|(output, execution_evidence)| ToolExecutionResult {
-                output,
-                execution_evidence,
-            })
         })
     }
 }
@@ -183,7 +199,7 @@ impl LocalExecutionTarget {
         invocation: Option<ToolInvocationRef>,
         cancellation: &Cancellation,
         output_limit: usize,
-    ) -> Result<(ToolOutput, Option<ExecutionEvidence>), ToolError> {
+    ) -> Result<ToolExecutionResult, ToolError> {
         let environment = SafeEnvironment::capture();
         let attempt = invocation.map(|invocation| {
             ExecutionAttemptV2::local_process_with_environment(invocation, environment.digest())
@@ -191,17 +207,21 @@ impl LocalExecutionTarget {
         if let Some(attempt) = &attempt {
             self.validate_attempt(attempt)?;
         }
-        let output = run_command(
+        let (output, process_exit) = run_command(
             &self.workspace,
             input,
             &environment,
             cancellation,
             output_limit,
         )?;
-        let evidence = attempt.map(|attempt| {
+        let execution_evidence = attempt.map(|attempt| {
             ExecutionEvidence::local_process_v2(attempt, &output.content, output.truncated)
         });
-        Ok((output, evidence))
+        Ok(ToolExecutionResult {
+            output,
+            execution_evidence,
+            process_exit: Some(process_exit),
+        })
     }
 
     fn validate_attempt(&self, attempt: &ExecutionAttemptV2) -> Result<(), ToolError> {
@@ -305,7 +325,7 @@ fn run_command(
     environment: &SafeEnvironment,
     cancellation: &Cancellation,
     output_limit: usize,
-) -> Result<ToolOutput, ToolError> {
+) -> Result<(ToolOutput, ProcessExit), ToolError> {
     if cancellation.is_cancelled() {
         return Err(cancelled_error());
     }

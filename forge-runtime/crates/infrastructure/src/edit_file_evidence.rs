@@ -17,6 +17,7 @@ pub(crate) fn attach(
         Ok(ToolExecutionResult {
             output,
             execution_evidence: Some(evidence),
+            process_exit: None,
         })
     })
 }

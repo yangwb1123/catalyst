@@ -133,6 +133,7 @@ fn started_fixture(kind: EvidenceKind) -> (Fixture, RuntimeEvent) {
             output: "ok".into(),
             is_error: false,
             truncated: false,
+            process_exit: None,
             execution_evidence: Some(evidence),
         },
     );

@@ -13,6 +13,55 @@ OPENAI_API_KEY=... cargo run -p forge-runtime-cli -- \
   -C /path/to/project agent --dev "检查项目并修复当前失败的测试"
 ```
 
+在 Unix 终端运行 `forge-runtime tui` 打开当前项目的[本地工作台](forge-runtime/README.md#local-terminal-workspace)。
+按 `n` 创建会话，`i` 提问。`1` 到 `6` 分别切换会话、运行历史、改动审阅、任务中心、补丁审批和命令审批。
+需要编辑时，用 `forge-runtime -C /path/to/project tui --dev` 启动并按 `e`。按 `?` 查看快捷键。
+
+在另一个终端打开同一项目，按 `2` 选择运行记录，再按 `f` 跟随进度。按 Esc 返回，观察端退出不会取消任务。
+本地应用可以通过 [Runtime 只读接口](docs/design/local-runtime-observation-v1.md) 查询未绑定账号的项目会话和任务。
+以下命令使用同一份 Hub 数据。保存每页返回的 `data.next_cursor`，重连时加 `--cursor TOKEN` 即可续看。
+
+```bash
+forge-runtime -C /path/to/project runtime sessions
+forge-runtime -C /path/to/project runtime runs SESSION_ID
+forge-runtime -C /path/to/project runtime events SESSION_ID RUN_ID --follow
+```
+
+按 `4` 打开当前项目的[任务中心](docs/design/local-task-center-v1.md)，跨会话查看任务。
+按 `h` 和 `l` 翻页，按 `f` 跟随进度。对于标为 Control 的任务，完成后可按 Enter 读答案，执行中可按 `c` 再按 `y` 请求取消。
+也可以直接在终端提交离线任务。以下示例需要一个已有会话和项目中的 `README.md`。
+
+```bash
+printf '%s' '读取项目说明' | forge-runtime -C /path/to/project runtime submit SESSION_ID --key read-1 --read README.md -
+forge-runtime -C /path/to/project runtime tasks
+forge-runtime -C /path/to/project runtime result SESSION_ID RUN_ID
+```
+
+本地客户端还可以启动 [Runtime 控制服务](docs/design/local-runtime-control-v1.md)。
+在 Unix 上使用 `forge-runtime -C /path/to/project runtime serve --control` 创建会话、提交任务、断开后取回结果或请求取消。
+默认只读指定文件，加 `--model MODEL` 后允许调用只读 Agent，可能产生模型费用。普通 `runtime serve` 保持只读。
+
+要让另一个本地客户端审批补丁，在 `tui --dev` 的第 3 页打开待审差异，按 `p` 再按 `y` 固定送审版本。
+打开同一项目和状态目录，按 `5` 进入[审批中心](docs/design/local-patch-approvals-v1.md)，按 Enter 核对补丁。
+按 `a` 批准并立即应用，或按 `x` 拒绝，均需 `y` 确认。可用 `forge-runtime -C /path/to/project approvals list` 查看待办。
+
+需要[逐条确认本地命令](docs/design/local-command-approvals-v1.md)时，在 Unix 上从命令行启动受控任务。状态目录放在项目外。
+
+```bash
+# 终端一
+forge-runtime -C /path/to/project agent --dev --approve-commands "检查并修复失败的测试"
+# 终端二
+forge-runtime -C /path/to/project tui --dev
+```
+
+在终端二按 `6`，按 `g` 刷新，Enter 核对程序、每个参数、工作目录和超时。按 `a` 批准或 `x` 拒绝，再按 `y` 确认。
+每次调用默认等待 5 分钟。文件编辑仍会直接执行。加 `--review` 可让 Agent 在 Git 副本工作，审批端仍选原项目。
+获准的程序拥有当前用户的权限，可能访问其他目录和网络。
+
+在 Git 项目中想先看补丁再采纳，也可用 `agent --dev --review "修复当前失败的测试"`。
+Agent 在独立副本工作。回到原项目运行 `changes show <检查点ID> --patch` 查看差异，
+再用补丁摘要确认采纳、撤销或放弃。详见[改动审阅与检查点](forge-runtime/README.md#review-a-change-before-applying-it)。
+
 不带 `--dev` 时 Agent 只有工作区读取能力。v1 的 `--dev` 仅支持 Unix，并在其他平台创建
 Agent 状态前失败关闭；它是受信 same-user 开发模式，不是 OS sandbox。在重要仓库使用前应先提交或备份当前改动。详见
 [`forge-runtime/README.md`](forge-runtime/README.md) 与

@@ -12,11 +12,20 @@ pub(super) fn reconcile_completed_assistant(
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(unavailable)?;
-    let inspection = run_read::inspect(&transaction, run_id)?;
-    let answer = completed_answer(&inspection)?;
-    let prompt = writeback_locked(&transaction, &inspection.run, answer)?;
+    let prompt = reconcile_locked(&transaction, run_id, |_, _| Ok(()))?;
     transaction.commit().map_err(unavailable)?;
     Ok(prompt)
+}
+
+pub(super) fn reconcile_locked(
+    transaction: &Transaction<'_>,
+    run_id: &str,
+    validate: impl FnOnce(&RunRecord, &str) -> Result<(), RunStoreError>,
+) -> Result<PromptRecord, RunStoreError> {
+    let inspection = run_read::inspect(transaction, run_id)?;
+    let answer = completed_answer(&inspection)?;
+    validate(&inspection.run, answer)?;
+    writeback_locked(transaction, &inspection.run, answer)
 }
 
 fn completed_answer(inspection: &RunInspection) -> Result<&str, RunStoreError> {

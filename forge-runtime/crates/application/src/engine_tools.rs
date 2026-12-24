@@ -61,14 +61,20 @@ pub(super) fn commit_tool_result(
     state: &mut RunState,
     emitter: &mut EventEmitter<'_>,
 ) -> Result<(), RuntimeError> {
-    let (output, is_error, execution_evidence) = match result {
-        Ok(result) => (result.output, false, result.execution_evidence),
+    let (output, is_error, execution_evidence, process_exit) = match result {
+        Ok(result) => (
+            result.output,
+            false,
+            result.execution_evidence,
+            result.process_exit,
+        ),
         Err((code, message)) => (
             ToolOutput {
                 content: format!("{code}: {message}"),
                 truncated: false,
             },
             true,
+            None,
             None,
         ),
     };
@@ -80,6 +86,7 @@ pub(super) fn commit_tool_result(
         is_error,
         truncated: output.truncated,
         execution_evidence,
+        process_exit,
     })?;
     commit_tool_message(
         call,

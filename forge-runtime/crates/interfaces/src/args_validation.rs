@@ -42,7 +42,8 @@ fn validate_management_scope(options: &GlobalOptions, command: &Command) -> Resu
     if (options.project.is_some() || options.group.is_some())
         && matches!(
             command,
-            Command::Prompt(_)
+            Command::HubBackup
+                | Command::Prompt(_)
                 | Command::Device(_)
                 | Command::Remote(_)
                 | Command::Governance(_)
@@ -73,6 +74,9 @@ fn validate_group_execution_scope(
             command,
             Command::Demo(_)
                 | Command::Agent(_)
+                | Command::Changes(_)
+                | Command::Tui(_)
+                | Command::Runtime(_)
                 | Command::Run(
                     RunCommand::Start { .. }
                         | RunCommand::PrepareIntent { .. }
@@ -93,6 +97,17 @@ fn validate_group_execution_scope(
 }
 
 fn require_project(options: &GlobalOptions, command: &Command) -> Result<(), String> {
+    if matches!(command, Command::Tui(_)) && (options.project.is_none() || options.json) {
+        return Err("tui requires -C/--project PATH and cannot be combined with --json".into());
+    }
+    if matches!(command, Command::Runtime(_)) && options.project.is_none() {
+        return Err("runtime requires -C/--project PATH".into());
+    }
+    if let Command::Changes(op) = command
+        && options.project.is_none()
+    {
+        return Err(format!("{} requires -C/--project PATH", op.name()));
+    }
     if matches!(command, Command::Agent(_)) && options.project.is_none() {
         return Err(format!("agent requires -C/--project PATH\n\n{}", usage()));
     }
@@ -223,6 +238,11 @@ fn group_accepts_idempotency_key(command: &GroupCommand) -> bool {
 }
 
 fn validate_execution_options(options: &GlobalOptions, command: &Command) -> Result<(), String> {
+    if options.idempotency_key.is_some() && matches!(command, Command::Agent(a) if a.review) {
+        return Err(
+            "use changes start and select the returned workspace for keyed Agent requests".into(),
+        );
+    }
     if options.json && matches!(command, Command::Remote(RemoteCommand::Tui)) {
         return Err(format!(
             "remote tui cannot be combined with --json\n\n{}",

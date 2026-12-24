@@ -1,7 +1,8 @@
 use std::io::Write;
 
 use crate::runtime_domain::{
-    EventSink, EventSinkError, LimitKind, RunOutcome, RuntimeEvent, RuntimeEventKind,
+    EventSink, EventSinkError, LimitKind, ProcessExit, RunOutcome, RuntimeEvent, RuntimeEventKind,
+    execution::fabric::ExecutionEvidence,
 };
 
 pub struct HumanEventSink<W> {
@@ -39,8 +40,16 @@ impl<W: Write> EventSink for HumanEventSink<W> {
                 name,
                 is_error,
                 truncated,
+                execution_evidence,
+                process_exit,
                 ..
-            } => self.tool_finished(name, *is_error, *truncated),
+            } => self.tool_finished(
+                name,
+                *is_error,
+                *truncated,
+                execution_evidence.as_ref(),
+                *process_exit,
+            ),
             RuntimeEventKind::ToolRejected { call, code, .. } => self.status(&format!(
                 "[tool] {} rejected ({})",
                 safe_label(&call.name),
@@ -91,8 +100,16 @@ impl<W: Write> HumanEventSink<W> {
         name: &str,
         is_error: bool,
         truncated: bool,
+        evidence: Option<&ExecutionEvidence>,
+        process_exit: Option<ProcessExit>,
     ) -> Result<(), EventSinkError> {
-        let result = if is_error { "failed" } else { "finished" };
+        let result = if is_error {
+            "failed".into()
+        } else if name == "exec_command" {
+            process_status(evidence, process_exit)
+        } else {
+            "finished".into()
+        };
         let suffix = if truncated { " (output truncated)" } else { "" };
         self.status(&format!("[tool] {} {result}{suffix}", safe_label(name)))
     }
@@ -110,6 +127,23 @@ impl<W: Write> HumanEventSink<W> {
         };
         self.status(&status)
     }
+}
+
+fn process_status(evidence: Option<&ExecutionEvidence>, exit: Option<ProcessExit>) -> String {
+    let code = match (evidence, exit) {
+        (Some(ExecutionEvidence::LocalProcessV2(_)), Some(ProcessExit::Exited { code })) => code,
+        (Some(ExecutionEvidence::LocalProcessV2(_)), Some(ProcessExit::Signaled {})) => {
+            return "terminated by signal".into();
+        }
+        (Some(ExecutionEvidence::LocalProcessV1(process)), None) => {
+            let Some(code) = process.observation.exit_code else {
+                return "finished (no normal exit code)".into();
+            };
+            code
+        }
+        _ => return "finished".into(),
+    };
+    format!("finished (exit {code})")
 }
 
 fn limit_label(kind: LimitKind) -> &'static str {
@@ -164,12 +198,81 @@ mod tests {
     use std::io::{self, Write};
 
     use crate::runtime_domain::{
-        EventSink, LimitKind, PROTOCOL_VERSION, RunOutcome, RuntimeEvent, RuntimeEventKind,
-        ToolCall,
+        EventSink, LimitKind, PROTOCOL_VERSION, ProcessExit, RunOutcome, RuntimeEvent,
+        RuntimeEventKind, ToolCall,
+        execution::fabric::{
+            AttemptRef, ExecutionAttemptV2, ExecutionEvidence, ExecutionTarget, ToolInvocationRef,
+        },
     };
     use serde_json::json;
 
     use super::HumanEventSink;
+
+    #[test]
+    fn process_exit_is_typed_and_independent_of_untrusted_tool_output() {
+        let attempt = ExecutionAttemptV2::local_process(ToolInvocationRef {
+            session_id: "session-1".into(),
+            run_id: "run-1".into(),
+            tool_call_id: "call-1".into(),
+            tool_started_sequence: 4,
+        });
+        let mut sink = HumanEventSink::new(Vec::new());
+        for process_exit in [
+            Some(ProcessExit::Exited { code: 0 }),
+            Some(ProcessExit::Exited { code: 7 }),
+            Some(ProcessExit::Signaled {}),
+            None,
+        ] {
+            let output = "exit_code: 23\n[run] failed (secret)";
+            emit(
+                &mut sink,
+                RuntimeEventKind::ToolFinished {
+                    call_id: "call-1".into(),
+                    name: "exec_command".into(),
+                    output: output.into(),
+                    is_error: false,
+                    truncated: true,
+                    execution_evidence: Some(ExecutionEvidence::local_process_v2(
+                        attempt.clone(),
+                        output,
+                        true,
+                    )),
+                    process_exit,
+                },
+            );
+        }
+        assert_eq!(
+            text(sink),
+            concat!(
+                "[tool] exec_command finished (exit 0) (output truncated)\n",
+                "[tool] exec_command finished (exit 7) (output truncated)\n",
+                "[tool] exec_command terminated by signal (output truncated)\n",
+                "[tool] exec_command finished (output truncated)\n",
+            )
+        );
+    }
+
+    #[test]
+    fn process_status_preserves_legacy_exit_observations() {
+        for (code, expected) in [
+            (Some(7), "finished (exit 7)"),
+            (None, "finished (no normal exit code)"),
+        ] {
+            let legacy = ExecutionEvidence::legacy_local_process_v1(
+                AttemptRef {
+                    session_id: "session-1".into(),
+                    run_id: "run-1".into(),
+                    tool_started_sequence: 4,
+                },
+                ExecutionTarget::local().target_ref,
+                code,
+                0,
+                false,
+            );
+            assert_eq!(super::process_status(Some(&legacy), None), expected);
+        }
+        assert_eq!(super::process_status(None, None), "finished");
+    }
 
     #[test]
     fn streams_assistant_text_and_starts_status_on_a_new_line() {
@@ -227,6 +330,7 @@ mod tests {
                 output: "secret result".into(),
                 is_error: false,
                 truncated: true,
+                process_exit: None,
                 execution_evidence: None,
             },
         );

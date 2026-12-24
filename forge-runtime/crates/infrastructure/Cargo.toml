@@ -11,7 +11,7 @@ cap-std.workspace = true
 forge-runtime-domain.workspace = true
 futures-util.workspace = true
 reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls", "stream"] }
-rusqlite.workspace = true
+rusqlite = { workspace = true, features = ["backup"] }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

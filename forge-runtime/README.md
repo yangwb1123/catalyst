@@ -8,6 +8,11 @@ advanced or uncertain Runs require explicit recovery. Terminal retries return
 metadata without calling a provider. The checks are cooperative call-boundary
 checks, with a check-to-dispatch race; they do not interrupt in-flight effects.
 
+For a live provider, `run execute-intent` requires the profile endpoint to
+match `OPENAI_BASE_URL` exactly. The default is `https://api.openai.com/v1`.
+Verify the endpoint and use a key issued for that service. A mismatch leaves
+the prepared Run unexecuted and sends no provider request.
+
 Inspect the canonical profile pin using `run intent-profile PROFILE_FILE`.
 Separate effect-free preparation remains available through
 `-C PATH run prepare-intent INTENT_ID --owner OWNER_FILE --profile PROFILE_FILE`.
@@ -82,6 +87,148 @@ sends once, and never retries automatically. After an uncertain result,
 preview; deterministic rejection clears the pending mutation. EOF, oversized
 input, and explicit discard print credential- and body-free recovery metadata.
 
+## Observe local Agent progress
+
+Use an existing project and the same Hub state directory as the Agent.
+Open a second terminal to inspect activity without a provider key.
+
+```sh
+forge-runtime -C "$PROJECT" runtime sessions
+forge-runtime -C "$PROJECT" runtime runs "$SESSION_ID"
+forge-runtime -C "$PROJECT" runtime events "$SESSION_ID" "$RUN_ID" --follow
+forge-runtime -C "$PROJECT" runtime events "$SESSION_ID" "$RUN_ID" --cursor "$CURSOR"
+```
+
+Each line is a JSON response. Save `data.next_cursor` after consuming the
+events. Use that cursor with the same project, session and Run in another
+process. The observer can disconnect at any time without cancelling the
+Agent. Use `--limit 1` through `--limit 32` to bound a page. A single
+`--wait-ms 5000` waits for progress for up to five seconds plus query time.
+`--follow` drains the backlog before stopping on a terminal Run and emits
+idle pages until then. A nonterminal journal can also belong to a stopped
+process. Observation never resumes execution.
+
+An editor can keep one child process open for multiple requests.
+
+```sh
+printf '%s\n' '{"v":1,"id":"s1","method":"sessions","limit":10}' |
+  forge-runtime -C "$PROJECT" runtime serve
+```
+
+Only local project sessions without an account owner are visible. This
+includes session titles, identifiers, timestamps, Run status and event
+markers. Keep that data private. For the wire format, cursor rules and
+SQLite limitations see the [local observation protocol](../docs/design/local-runtime-observation-v1.md).
+
+## Project task center
+
+Run `forge-runtime -C "$PROJECT" runtime tasks` to discover tasks across
+local sessions. Use the same state directory on every invocation. Supply
+an existing local session ID and read the Run ID from the receipt.
+
+```sh
+printf '%s' 'Read the README' | forge-runtime -C "$PROJECT" runtime submit "$SESSION_ID" --key read-1 --read README.md -
+forge-runtime -C "$PROJECT" runtime tasks --status nonterminal --limit 20
+forge-runtime -C "$PROJECT" runtime events "$SESSION_ID" "$RUN_ID" --follow
+forge-runtime -C "$PROJECT" runtime result "$SESSION_ID" "$RUN_ID"
+```
+
+The command reads stdin through EOF and exits after admission. Reuse the
+same key and input to retrieve a receipt. Only tasks marked `control: true`
+support explicit result, cancel and resume operations. See the
+[task center guide](../docs/design/local-task-center-v1.md) for cancellation,
+interrupted Runs, cursor handling and the optional read-only Agent profile.
+
+## Control local tasks
+
+A trusted Unix client can start a background task and close its pipe after
+the receipt. A new process can follow progress, request cancellation, read
+the completed answer or resume an interrupted Run at a verified sequence.
+Use the same project and state directory in each process.
+
+```sh
+forge-runtime --state-dir "$STATE" -C "$PROJECT" runtime serve --control
+```
+
+The default control profile reads one named file without a provider.
+Explicitly adding `--model MODEL` permits a read-only Agent to send project
+data to the configured provider and can incur charges. Keep both pipes private.
+See the [control protocol and reconnect example](../docs/design/local-runtime-control-v1.md).
+
+## Local terminal workspace
+
+On Unix, open a terminal at least 64 columns wide and 16 rows high.
+`tui` selects the current directory. Use `-C` to select another project.
+The local workspace uses the same Hub, Agent commands and review copies
+as the CLI. `remote tui` continues to use the remote service.
+
+```sh
+forge-runtime tui
+forge-runtime --state-dir "$HOME/.forge-local" -C "$PROJECT" tui --model MODEL
+forge-runtime --state-dir "$HOME/.forge-local" -C "$PROJECT" tui --dev --accept
+```
+
+Keep the state directory private and outside the Git root. Browsing opens
+local Hub state and requires no provider credential. Sending a prompt uses
+`OPENAI_API_KEY` and the configured Responses endpoint. Session history,
+including earlier prompts outside the displayed journal, selected files and
+tool results can reach the provider. Local journals contain plaintext.
+
+| Keys | Action |
+| --- | --- |
+| `1` / `2` / `3` / `4` / `5` / `6`, Tab | Browse Sessions, Runs, Reviews, Tasks, Approvals or Commands |
+| Enter on Commands | Inspect one waiting invocation. With `--dev`, press `a` to approve or `x` to reject, then `y` to confirm |
+| `p`, then `y` on a pending diff | Freeze the patch and request local approval in development mode |
+| Enter on Approvals | Inspect the sealed diff. With `--dev`, press `a` to approve and apply or `x` to reject, then `y` to confirm |
+| `h` / `l` on Tasks | Browse newer or older pages across sessions. Press `g` to refresh from the first page |
+| `f` on Tasks | Follow event markers. Press Esc to return |
+| Enter on Tasks | View the answer of a completed Control task |
+| `c`, then `y` on Tasks | Request cancellation of the selected nonterminal Control task. Check its final status |
+| ↑ / ↓ or `k` / `j` | Select an entry, or scroll an open diff |
+| PgUp / PgDn, Home / End | Scroll the transcript or diff |
+| `n`, `i` | Create a named session, or ask a read-only question in the selected session |
+| `e` | Start a fresh Agent in a private copy with `--dev` enabled |
+| Enter, Ctrl+J, Esc | Submit, insert a newline in a prompt, or cancel editing |
+| Enter on a review, `v` | Inspect the patch, or read its linked Run |
+| `a` / `u` / `d`, then `y` | Apply, undo or discard the displayed patch with `--dev` enabled |
+| Ctrl+C | Ask the active Agent to stop, or exit when idle |
+| `f` on Runs | Follow the selected local Run. Press `f` or Esc to return to its history |
+| `r`, then `y` | Confirm resumption of an eligible incomplete Run |
+| `g`, `?`, `q` | Refresh, show shortcuts or exit |
+
+On the Runs page, follow mode shows recent event markers and incoming
+progress from another process. The view stays on that Run until you
+leave it. While following, Ctrl+C exits this terminal and leaves the
+writer running. If the observer loses access it clears the progress view.
+Leaving a failed observation does not reopen the transcript automatically.
+Normal TUI browsing retains the local operator's existing history access.
+Press `g` outside follow mode to discover new Runs.
+
+Sessions display up to four recent runs. Runs lists up to 50 entries for
+that session. The timeline combines assistant deltas and summarizes tool
+activity without displaying raw arguments or tool output. Use `run show` for
+the complete journal. Review edits always start a new session in the copy,
+even with an existing project session selected. With `--accept`, the project
+gate checks each new edit in that copy. The UI displays the observed verdict.
+Same-user commands can access paths outside the copy.
+
+The review view switches to two columns at 76 columns. Literal backslashes
+are doubled, control characters escaped, and trailing spaces shown as
+`\x20`. The viewer blocks decisions on binary, non-UTF-8 or partial previews.
+The display limit is 128 KiB, 2,000 lines and 4,096 bytes per line. For a
+larger patch, inspect the full `changes show ID --patch` output before using
+the [checkpoint commands](#review-a-change-before-applying-it). The CLI
+rechecks the displayed digest and project state before writing.
+
+Resume requires a nonempty journal without uncertain tool effects.
+Terminal runs, including cancelled runs, stay closed. For a private run,
+open its pending checkpoint with `v` in `tui --dev`. For an original
+in-place development run, inspect it and use the original CLI. Resume
+continues recorded tools without automatically rerunning acceptance.
+The TUI requires the recorded model. Both the CLI and the TUI refuse
+live continuation when the recorded endpoint differs from the current
+`OPENAI_BASE_URL` or its default, before loading the current credential.
+
 ## Use the Dev Agent
 
 ```bash
@@ -105,6 +252,154 @@ trusted `[run]`/`[tool]` status lines therefore remain distinguishable.
 Use `--session SESSION_ID` to select another existing Project session and
 `--model MODEL` to override the default. `OPENAI_BASE_URL` may select an
 OpenAI-compatible self-hosted `/v1` endpoint.
+
+### Hand off a patch for local approval
+
+For a pending Git review copy, request approval with the digest from
+`changes show ID --patch`. Other clients using the same local state and
+original project can inspect the sealed patch, apply it or reject it.
+Decisions are bound to the checkpoint ID and exact patch digest. Use
+`approvals list --all` to inspect the history, including later undo.
+The separate `runtime serve --approvals` pipe can modify the original project.
+Reserve it for a trusted operator. See the
+[offline walkthrough and protocol](../docs/design/local-patch-approvals-v1.md).
+
+### Approve individual Agent commands
+
+On Unix, start a foreground Agent with `--dev --approve-commands`. Use the
+same private state outside the project in both terminals. During the initial launch,
+review requests from the original project, even with `--review`. After an
+explicit `run resume`, use the same `-C` path as the resumed run for **command**
+decisions. For a private review this means `-C "$PRIVATE_COPY"`, using the
+workspace shown by `changes show`. Patch decisions stay with the original
+project. A resumed Agent starts fresh five-minute waits.
+
+```sh
+# Terminal 1
+forge-runtime -C "$PROJECT" agent --dev --approve-commands "Run the focused tests"
+# Terminal 2
+forge-runtime -C "$PROJECT" approvals commands
+forge-runtime -C "$PROJECT" approvals command "$ID"
+# After checking each argument, cwd, workspace and timeout, choose approve or reject.
+forge-runtime -C "$PROJECT" approvals approve "$ID" --confirm "$SHA"
+```
+
+Use the reviewed `cmd-` ID and `command_sha256`. Each invocation has its
+own digest. `--approval-timeout-ms` sets a wait of 1 to 3600000 ms for this
+launch, default 300000. Rejection and expiry return a tool error and the
+Agent may continue. Stop it with Ctrl+C to cancel the run. An approval
+receipt alone cannot establish what ran. Consult the Run journal.
+
+Only `exec_command` waits. Edits remain enabled. Approved commands retain
+same-user filesystem and network access. The reviewed arguments and cwd
+do not freeze programs, files or environment. Keep the state and operator
+pipe private. See [command approvals](../docs/design/local-command-approvals-v1.md)
+for JSONL, recovery and the limits of this local workflow.
+
+### Review a change before applying it
+
+On Unix, select a trusted Git root and place all Agent flags **before** the
+prompt. Use the same private `--state-dir` outside the repository on every
+invocation if overriding the default.
+
+```sh
+forge-runtime -C "$PROJECT" agent --dev --review "Fix the failing test"
+forge-runtime -C "$PROJECT" changes list
+# Set ID to the checkpoint_id printed by the Agent or list.
+forge-runtime -C "$PROJECT" changes show "$ID" --patch
+
+# Set SHA to the patch_sha256 you just reviewed.
+forge-runtime -C "$PROJECT" changes apply "$ID" --confirm "$SHA"
+# To reverse the applied change, use the same digest.
+forge-runtime -C "$PROJECT" changes undo "$ID" --confirm "$SHA"
+# Alternatively, close a pending proposal without applying it.
+forge-runtime -C "$PROJECT" changes discard "$ID" --confirm "$SHA"
+```
+
+The first `agent_checkpoint` event includes the ID and private workspace.
+Each review creates a fresh session there, so omit `--session` and
+`--idempotency-key`. For a manually editable copy or a keyed Agent retry,
+run `changes start` first and use the returned `workspace` as the Agent's
+`-C` path without `--review`. Use that path for Run recovery too. Always
+inspect and decide from the **original** root. `changes` needs no provider.
+The list samples up to 1,024 records and sets `truncated` when incomplete.
+
+The copy starts with the current worktree bytes, including staged and
+unstaged edits and non-ignored untracked files. It has one synthetic Git
+commit, no original history or remotes, and no ignored dependency caches.
+The patch compares the two snapshots. Apply and undo leave the original Git
+index untouched. `show` lists paths and the digest by default. `--patch`
+reveals content. Human output escapes control characters. For exact bytes use
+`--json` and read the UTF-8 `patch` or decode `patch_base64`.
+
+Combine `--dev --review --accept` to run the project gate inside the copy.
+`changes show` reports the recorded `acceptance` for that candidate and
+marks a mismatched observation `stale`. After a decision it describes the
+sealed proposal. An explicit digest confirms a patch independently of the
+gate verdict. Run checks again in the destination when its environment matters.
+
+Changes to the patch or drift in the original project block apply. Undo checks
+the live index, saved candidate paths and affected files again, even if
+`.gitignore` or a custom excludes file hides them. Newly visible or newly
+created untracked files outside that set are left alone. Avoid concurrent
+writers. If a process stops during
+`applying` or `undoing`, inspect the frozen patch and original files manually
+before recovery. The CLI will not retry an uncertain operation automatically.
+
+This preview supports regular, single-link files with UTF-8 names. It rejects
+submodules, symlinks, special mode bits and unsafe path collisions. The limits
+are 100,000 entries, a 16 MiB Git listing, 1 GiB of file content per observation
+and an 8 MiB patch. Git tracks content and the executable bit. New files are
+owner-only. The CLI preserves pre-existing parent directories and their basic
+permissions when Git prunes them. The patch excludes empty-directory edits,
+ownership, extended attributes and ACLs. Snapshots and archived proposals remain in plaintext under
+`checkpoints-v1` in local state, separate from Hub database backups. Keep
+space for multiple copies. Only run trusted tools and projects. Same-user
+commands can still access paths outside the copy, and undo cannot reverse
+their external effects.
+
+### Require project acceptance after a local edit
+
+On a trusted Unix host with Git and Node installed, select the project root
+and put both flags before the prompt. Keep the Hub state outside that tree.
+
+```sh
+forge-runtime -C /path/to/project agent --dev --accept "Fix the failing test"
+forge-runtime --json -C /path/to/project agent --dev --accept -
+```
+
+By default a successful Agent exit means the model finished answering.
+`--accept` additionally requires a **fresh completed Run** and a passing
+`node harness/acceptance.mjs --json` in the selected Git root. The CLI checks
+the entry file and Git snapshot before starting the Agent. It runs the gate
+after releasing the Hub execution guard. Only use this on projects whose
+code and tools you trust to run with your account's permissions.
+
+| Exit | Meaning with `--dev --accept` |
+| --- | --- |
+| 0 | The local gate passed on an unchanged candidate. |
+| 1 or 2 | Setup, execution or argument error, or the Run did not complete. |
+| 3 | The gate rejected the candidate. |
+| 4 | The Run completed but acceptance was skipped, stale or indeterminate. |
+
+Human mode prints the checks to stderr. In JSON mode keep reading beyond
+`run_finished` for the separate `agent_acceptance` line. It includes the Run
+ID, status (`passed`, `failed`, `unknown`, `stale` or `not_run`), reason,
+gate exit code, baseline and candidate SHA-256, and per-criterion status and
+category. Missing results never count as a pass. N-A stays distinct from PASS.
+Raw gate output and detail strings are omitted. Save the final line if you need
+a receipt. It is local CLI output, separate from the model transcript and Hub
+journal. An idempotent replay never runs the gate or reuses a previous verdict.
+To verify the current tree separately, run `node harness/acceptance.mjs` at its root.
+
+The CLI compares the Git index and actual tracked and non-ignored untracked
+files at both ends of the check. It also compares the selected directory
+identity and entry-file digest. Git-ignored untracked files, changes made and
+reverted between observations, and edits after the report are outside this
+comparison. This local digest differs from the Harness scanner fingerprint.
+The entry check is no protection against a malicious project or imported code.
+See [the proposed contract](../docs/adr/ADR-0159-local-agent-acceptance-v1.md)
+for resource limits, environment and cancellation behavior.
 
 ### Structured final answers
 
@@ -158,6 +453,21 @@ existing answer mode.
 
 ### Local tool evidence and upgrade compatibility
 
+Pause writers and run the new binary's `backup create` command **before** any
+ordinary Hub operation. Verify the command appears in `--help`. Use the full
+command because older binaries can interpret a bare `backup` as a project path.
+
+```sh
+forge-runtime --state-dir /path/to/existing-state --json backup create
+```
+
+The command opens an existing private WAL Hub without creating or migrating it
+and checks the copied schema, integrity and foreign keys. Each successful call
+produces a new plaintext snapshot. Resolve `backup_file` relative to the state
+directory, keep the SHA-256 receipt, and protect the file like the original Hub.
+See [the upgrade procedure](PREVIEW.md#back-up-before-upgrading) for constraints.
+Use `-C ./backup` to select a project directory named `backup`.
+
 Successful Agent `list_files`, `search_text`, `read_file` (including allowlisted
 reads), `edit_file`, and `exec_command` results now carry content-free Evidence
 v2 in the journal. It binds the session/Run/call, adjacent journal sequences,
@@ -167,6 +477,14 @@ only the existing local create/unique-replace success paths and requires the
 `forge.workspace_edit.local` adapter, `workspace_write` effect, empty artifact
 sets, pinned mobility, and an untruncated result. Direct tool execution keeps its
 existing output-only contract.
+
+New successful process observations also include an optional `process_exit`
+on the surrounding `tool_finished` event. For example,
+`{"kind":"exited","code":7}` records a real nonzero exit and
+`{"kind":"signaled"}` records termination by signal. This field leaves Evidence
+v2 unchanged. A command can return a nonzero code for an expected probe.
+Tool dispatch, process exit, Run completion and project acceptance are separate
+observations. Historical events may have no exit observation.
 
 The evidence contains no raw paths, arguments, output, workspace content,
 environment values or credentials. Under the existing journal contract, the

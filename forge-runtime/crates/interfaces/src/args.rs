@@ -5,6 +5,9 @@ mod agent_args;
 mod args_validation;
 #[path = "args/basic.rs"]
 mod basic_args;
+#[path = "args/tui.rs"]
+mod tui;
+pub use tui::TuiOptions;
 #[path = "device_args.rs"]
 mod device_args;
 #[path = "governance_journal/args.rs"]
@@ -57,6 +60,7 @@ pub struct Args {
 pub enum Command {
     Hub,
     HubStatus, // readiness probe (no migration)
+    HubBackup,
     Session(SessionCommand),
     Prompt(PromptCommand),
     Device(DeviceCommand),
@@ -65,6 +69,9 @@ pub enum Command {
     Group(GroupCommand),
     Run(RunCommand),
     Agent(AgentArgs),
+    Tui(TuiOptions),
+    Runtime(crate::local_runtime::Command),
+    Changes(crate::changes::Command),
     Demo(DemoArgs),
     Help,
     Version,
@@ -169,7 +176,8 @@ fn parse_command(
     let Some(first) = tokens.pop_front() else {
         return Ok(Command::Hub);
     };
-    if is_command(&first) {
+    let positional = positional_or_demo(&first, tokens.front().map(String::as_str), options)?;
+    if is_command(&first) && !positional {
         return parse_named_command(&first, tokens, options);
     }
     if options.legacy_demo {
@@ -192,6 +200,26 @@ fn parse_command(
     parse_named_command(&command, tokens, options)
 }
 
+// Preserve legacy positional project paths and demo prompts. Never reinterpret
+// approval decisions or runtime operations as a prompt for the demo reader.
+fn positional_or_demo(
+    first: &str,
+    next: Option<&str>,
+    options: &GlobalOptions,
+) -> Result<bool, String> {
+    if options.legacy_demo {
+        if first == "approvals" || (first == "runtime" && crate::local_runtime::is_method(next)) {
+            return Err(format!(
+                "{first} commands require -C PATH and do not accept global --read or --workspace"
+            ));
+        }
+        return Ok(matches!(first, "runtime" | "changes" | "tui"));
+    }
+    Ok(options.project.is_none()
+        && matches!(first, "changes" | "tui" | "approvals")
+        && (next.is_some_and(is_command) || (first != "tui" && next.is_none())))
+}
+
 fn is_command(value: &str) -> bool {
     matches!(
         value,
@@ -202,9 +230,14 @@ fn is_command(value: &str) -> bool {
             | "group"
             | "run"
             | "agent"
+            | "changes"
+            | "approvals"
+            | "tui"
+            | "runtime"
             | "demo"
             | "help"
             | "status"
+            | "backup"
             | "remote"
     )
 }
@@ -213,6 +246,9 @@ pub(crate) fn parse_tokens(tokens: impl IntoIterator<Item = String>) -> Result<A
     let mut tokens: VecDeque<_> = tokens.into_iter().collect();
     let mut options = parse_global_options(&mut tokens)?;
     let command = parse_command(&mut tokens, &mut options)?;
+    if matches!(command, Command::Tui(_)) && options.project.is_none() {
+        options.project = Some(PathBuf::from("."));
+    }
     args_validation::validate_options(&options, &command)?;
     Ok(Args {
         state_dir: options.state_dir,
@@ -238,10 +274,23 @@ fn parse_named_command(
         "group" => group_args::parse(tokens, &mut options.idempotency_key),
         "run" => run_args::parse(tokens, options),
         "agent" => Ok(Command::Agent(agent_args::parse(tokens)?)),
+        "changes" => crate::changes::parse(tokens).map(Command::Changes),
+        "approvals" => crate::changes::parse_approval(tokens).map(Command::Changes),
+        "runtime" => crate::local_runtime::parse(tokens).map(Command::Runtime),
+        "tui" => tui::parse(tokens).map(Command::Tui),
         "demo" => parse_demo(tokens, options),
         "status" => {
             require_empty(tokens)?;
             Ok(Command::HubStatus)
+        }
+        "backup" => {
+            // A one-token command would be treated as a project path by old
+            // binaries, which open the Hub for migration before path validation.
+            if tokens.pop_front().as_deref() != Some("create") {
+                return Err(format!("expected 'backup create'\n\n{}", usage()));
+            }
+            require_empty(tokens)?;
+            Ok(Command::HubBackup)
         }
         "help" => {
             require_empty(tokens)?;

@@ -51,7 +51,9 @@ fn committed_agent_seed_requires_explicit_resume_without_duplicate_provider_effe
         seeded
     );
 
-    let resumed = invoke_resume(state.path(), project.path(), &run_id);
+    let resumed = spawn_resume(&endpoint, state.path(), project.path(), &run_id)
+        .wait_with_output()
+        .expect("explicitly resume seeded Agent");
     assert_success(&resumed);
     let requests = server.finish();
     assert_eq!(
@@ -146,9 +148,9 @@ fn concurrent_resumes_allow_only_one_provider_request() {
     let (server, gate) = LocalResponses::start_gated(final_stream("single resume winner"));
     let (_, run_id, _) = seed_crash_prefix(state.path(), project.path(), server.endpoint());
 
-    let first = spawn_resume(state.path(), project.path(), &run_id);
+    let first = spawn_resume(server.endpoint(), state.path(), project.path(), &run_id);
     gate.wait_for_request();
-    let second = spawn_resume(state.path(), project.path(), &run_id);
+    let second = spawn_resume(server.endpoint(), state.path(), project.path(), &run_id);
     let second = second.wait_with_output().expect("second resume exits");
     gate.release();
     let first = first.wait_with_output().expect("first resume exits");
@@ -180,7 +182,9 @@ fn explicit_resume_does_not_print_provider_control_text() {
     let (store, run_id, _) = seed_crash_prefix(state.path(), project.path(), server.endpoint());
     append_finished_tool_prefix(store.as_ref(), &run_id);
 
-    let resumed = invoke_resume(state.path(), project.path(), &run_id);
+    let resumed = spawn_resume(server.endpoint(), state.path(), project.path(), &run_id)
+        .wait_with_output()
+        .expect("explicitly resume seeded Agent");
 
     assert!(!resumed.status.success());
     let stderr = String::from_utf8_lossy(&resumed.stderr);
@@ -311,6 +315,7 @@ fn append_finished_tool_prefix(store: &SqliteHubStore, run_id: &str) {
                 output: "private-tool-output".into(),
                 is_error: false,
                 truncated: false,
+                process_exit: None,
                 execution_evidence: None,
             },
         })
@@ -403,26 +408,6 @@ fn invoke_agent(
         .env("OPENAI_API_KEY", "dummy-offline-key")
         .output()
         .expect("invoke seeded Agent")
-}
-
-fn invoke_resume(
-    state: &std::path::Path,
-    project: &std::path::Path,
-    run_id: &str,
-) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_forge-runtime"))
-        .args([
-            "--state-dir",
-            path_text(state),
-            "-C",
-            path_text(project),
-            "run",
-            "resume",
-            run_id,
-        ])
-        .env("OPENAI_API_KEY", "dummy-offline-key")
-        .output()
-        .expect("explicitly resume seeded Agent")
 }
 
 fn event_count(

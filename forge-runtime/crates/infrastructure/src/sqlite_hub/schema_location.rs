@@ -1,6 +1,5 @@
 use std::{
     fs,
-    io::Read,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -153,7 +152,7 @@ pub(super) fn checked_database_metadata(path: &Path) -> Result<fs::Metadata, Hub
     Ok(metadata)
 }
 
-fn reject_auxiliary_files(path: &Path) -> Result<(), HubStoreError> {
+pub(super) fn reject_auxiliary_files(path: &Path) -> Result<(), HubStoreError> {
     for suffix in ["-wal", "-shm", "-journal"] {
         let auxiliary = auxiliary_path(path, suffix);
         match fs::symlink_metadata(&auxiliary) {
@@ -174,16 +173,13 @@ fn reject_auxiliary_files(path: &Path) -> Result<(), HubStoreError> {
 
 pub(super) fn validate_persistent_wal_header(path: &Path) -> Result<(), HubStoreError> {
     let mut header = [0_u8; SQLITE_HEADER_BYTES];
-    fs::File::open(path)
-        .map_err(unavailable)?
-        .read_exact(&mut header)
-        .map_err(|error| {
-            if error.kind() == std::io::ErrorKind::UnexpectedEof {
-                invalid_database_header("header is truncated")
-            } else {
-                unavailable(error)
-            }
-        })?;
+    super::runtime_header::read(path, &mut header).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::UnexpectedEof {
+            invalid_database_header("header is truncated")
+        } else {
+            unavailable(error)
+        }
+    })?;
     if &header[..SQLITE_HEADER_MAGIC.len()] != SQLITE_HEADER_MAGIC {
         return Err(invalid_database_header("magic is invalid"));
     }

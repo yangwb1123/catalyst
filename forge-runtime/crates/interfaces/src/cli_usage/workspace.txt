@@ -129,10 +129,38 @@
   forge-runtime [OPTIONS] group synthesis show SYNTHESIS_ID [--include-result]
   forge-runtime [OPTIONS] group synthesis list [PANEL_ID] [--limit N]
   forge-runtime [OPTIONS] group list
+  forge-runtime [OPTIONS] -C PATH runtime serve [--control [--model MODEL]]
+  forge-runtime [OPTIONS] -C GIT_ROOT runtime serve --approvals
+  forge-runtime [OPTIONS] -C PATH runtime serve --commands
+  forge-runtime [OPTIONS] -C PATH runtime sessions [--cursor TOKEN] [--limit N]
+  forge-runtime [OPTIONS] -C PATH runtime tasks [--cursor TOKEN] [--limit N]
+                [--status nonterminal|completed|cancelled|failed|limit_exceeded]
+  forge-runtime [OPTIONS] -C PATH runtime submit SESSION_ID --key KEY
+                (--read FILE | --model MODEL) -
+  forge-runtime [OPTIONS] -C PATH runtime result SESSION_ID RUN_ID
+  forge-runtime [OPTIONS] -C PATH runtime cancel SESSION_ID RUN_ID --confirm
+  forge-runtime [OPTIONS] -C PATH runtime resume SESSION_ID RUN_ID
+                --after-sequence N [--model MODEL] --confirm
+  forge-runtime [OPTIONS] -C PATH runtime runs SESSION_ID [--cursor TOKEN] [--limit N]
+  forge-runtime [OPTIONS] -C PATH runtime events SESSION_ID RUN_ID [--cursor TOKEN]
+                [--limit N] [--wait-ms MS] [--follow]
+  forge-runtime [OPTIONS] [-C PATH] tui [--model MODEL] [--dev [--accept]]
   forge-runtime [OPTIONS] -C PATH agent [--session SESSION_ID] [--model MODEL]
                 [--response-schema FILE]
-                [--dev] [--max-turns N] [--max-tool-calls N]
+                [--dev [--review] [--accept | --approve-commands [--approval-timeout-ms N]]]
+                [--max-turns N] [--max-tool-calls N]
                 [--max-output-tokens N] [--] PROMPT|-
+  forge-runtime [OPTIONS] -C GIT_ROOT changes start|list
+  forge-runtime [OPTIONS] -C GIT_ROOT changes show CHECKPOINT_ID [--patch]
+  forge-runtime [OPTIONS] -C GIT_ROOT changes apply|undo|discard CHECKPOINT_ID
+                --confirm PATCH_SHA256
+  forge-runtime [OPTIONS] -C PATH approvals commands [--all]
+  forge-runtime [OPTIONS] -C PATH approvals command COMMAND_ID
+  forge-runtime [OPTIONS] -C PATH approvals approve|reject COMMAND_ID --confirm COMMAND_SHA256
+  forge-runtime [OPTIONS] -C GIT_ROOT approvals list [--all]
+  forge-runtime [OPTIONS] -C GIT_ROOT approvals show CHECKPOINT_ID [--patch]
+  forge-runtime [OPTIONS] -C GIT_ROOT approvals request|approve|reject CHECKPOINT_ID
+                --confirm PATCH_SHA256
   forge-runtime [OPTIONS] -C PATH run start SESSION_ID PROMPT_ID [--read FILE]
   forge-runtime [OPTIONS] -C PATH run start SESSION_ID PROMPT_ID --live
                 [--allow-read RELATIVE_FILE]... [--model MODEL]
@@ -158,6 +186,23 @@
 
   Mutations accept --idempotency-key KEY before the command.
   Live execution requires an explicit idempotency key and OPENAI_API_KEY.
+  Local runtime reads existing project metadata over JSON Lines. Use limits 1..32
+  and waits 0..5000 ms. Save the returned event cursor to resume observation.
+  runtime serve defaults to observation. On Unix, --control adds create_session,
+  submit, result, cancel and resume. A submit requires a key and read_path.
+  --model MODEL enables a read-only Agent instead. Omit read_path in this mode.
+  runtime submit reads UTF-8 from stdin through EOF. Reuse the same key and
+  input to recover a receipt. On Unix the task continues after the CLI exits.
+  A tasks status filter applies to each scanned page. Follow next_cursor even
+  on an empty page. Nonterminal status alone does not imply a live worker.
+  Local tui uses the current directory unless -C selects another project.
+  It requires an interactive Unix terminal and cannot use --json. Press
+  1 Sessions, 2 Runs, 3 Reviews, 4 Tasks, 5 Approvals, 6 Commands, ? Help, q Quit.
+  Use n for a new session, i to ask a question or e to edit.
+  On Runs press f to follow local progress, then f or Esc to leave.
+  Ask is read-only. Edit needs tui --dev and always starts a private review.
+  Open a diff with Enter and confirm a proposed action with y. Add --accept
+  to check new edits. Resume requires the recorded endpoint and model.
   Agent execution requires OPENAI_API_KEY and automatically reuses one Project
   session. It is read-only by default, with bounded file listing, literal text
   search, and UTF-8 file reads. Explicit --dev on Unix exposes workspace edits and
@@ -166,6 +211,35 @@
   model responses are journaled locally in plaintext. Use '-' as the sole Agent
   prompt token to read bounded UTF-8 from stdin and avoid exposing sensitive Prompt
   text in argv, process listings, and shell history.
+  Put Agent flags before the prompt. Use -- to start a literal prompt.
+  --dev --approve-commands waits for approval of each exec_command invocation.
+  Keep state outside the project. In a second terminal use the same state and
+  original project. Inspect with approvals command ID or press 6 in tui --dev.
+  Press g to refresh, Enter to inspect, a or x to decide and y to confirm.
+  --approval-timeout-ms sets the wait per call (1..3600000, default 300000).
+  Rejection or expiry skips that command. File edits remain enabled. Only give
+  runtime serve --commands to a trusted operator who may approve local processes.
+  --dev --review opens a private Git copy of tracked and non-ignored untracked
+  files, with a fresh session. Omit --session and --idempotency-key. Keep the
+  private state directory outside the project. The copy is not a sandbox.
+  Run changes show ID --patch from the original root, review the diff and use
+  its patch_sha256 with --confirm. Apply edits the original worktree only.
+  Undo requires an applied checkpoint. Discard archives the pending proposal.
+  Checkpoint files remain on disk in plaintext. No action commits or stages
+  changes in the original project. Use --json for exact patch bytes.
+  For handoff, approvals request freezes a nonempty patch. Review it with
+  approvals show ID --patch. Approve immediately applies it to the original.
+  Reject closes the request. Use approvals list --all for prior decisions.
+  In tui --dev, press p on an open pending diff to request approval. Press
+  5 then Enter to inspect a request, a to approve or x to reject, y to confirm.
+  runtime serve --approvals is a separate trusted Unix operator pipe with
+  patch access and write authority. Never forward it to an untrusted client.
+  With --dev --accept, a newly completed Agent runs the trusted Git project's
+  node harness/acceptance.mjs --json as your user. The final agent_acceptance
+  record is separate from run_finished. Exit 0 requires a passing gate on an
+  unchanged candidate. Exit 3 means rejected, 4 unknown, stale or skipped.
+  Replaying a completed Run never executes the gate. Ordinary Agent completion
+  without --accept does not imply project acceptance.
   On Unix, --response-schema FILE requests a constrained JSON answer. FILE must
   be a regular local schema body of at most 16 KiB; relative paths use the selected
   workspace. The validated schema is persisted with the Run and reused on resume.
@@ -357,4 +431,4 @@
   automatically. The result is one single-model synthesis, not discussion, consensus,
   factual verification, tool work, workspace access, or writeback. Result text is
   hidden unless --include-result is explicit; Prompt, input, and request stay hidden.
-  A PATH named session/prompt/governance/group/run/demo/help must use ./PATH or -C PATH.
+  For a project named runtime/tui/session/prompt/governance/group/run/demo/help use ./PATH or -C PATH.

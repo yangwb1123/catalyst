@@ -10,6 +10,10 @@ use super::{SqliteHubStore, SqliteHubStoreOpenMode};
 /// Holds cooperative, process-wide execution ownership for one local Hub.
 #[must_use = "dropping the guard releases local Run execution ownership"]
 pub struct RunExecutionGuard {
+    // Close the idle connection before releasing execution ownership.
+    local_writer: Option<Box<std::sync::Mutex<rusqlite::Connection>>>,
+    #[cfg(unix)]
+    header: Option<super::schema::HeaderLease>,
     _lock_file: fs::File,
 }
 
@@ -33,6 +37,28 @@ impl SqliteHubStore {
 }
 
 impl RunExecutionGuard {
+    /// Claim a local worker slot and keep its WAL open between journal writes.
+    /// Otherwise the last connection can close concurrently with an observer
+    /// and the next exact writable open can see disappearing sidecars. This
+    /// connection holds no transaction or snapshot during model calls.
+    ///
+    /// # Errors
+    /// Rejects an occupied slot or a Hub that fails writable validation.
+    pub fn try_acquire_local_hub(database_path: &Path) -> Result<Self, RunStoreError> {
+        let mut guard = Self::try_acquire_existing_hub(database_path)?;
+        #[cfg(unix)]
+        {
+            guard.header = Some(
+                super::schema::HeaderLease::retain(database_path)
+                    .map_err(super::run_error_from_hub)?,
+            );
+        }
+        let connection = super::schema::open_local_worker_database(database_path)
+            .map_err(super::run_error_from_hub)?;
+        guard.local_writer = Some(Box::new(std::sync::Mutex::new(connection)));
+        Ok(guard)
+    }
+
     /// Claims the existing Hub's execution slot without opening `SQLite`.
     ///
     /// Use before writable setup so a losing contender cannot interfere with
@@ -60,6 +86,9 @@ impl RunExecutionGuard {
             ));
         }
         Ok(Self {
+            local_writer: None,
+            #[cfg(unix)]
+            header: None,
             _lock_file: lock_file,
         })
     }

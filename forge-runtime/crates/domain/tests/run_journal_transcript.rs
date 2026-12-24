@@ -65,6 +65,7 @@ fn finished(call: &ToolCall, output: &str) -> RuntimeEventKind {
         output: output.into(),
         is_error: false,
         truncated: false,
+        process_exit: None,
         execution_evidence: None,
     }
 }

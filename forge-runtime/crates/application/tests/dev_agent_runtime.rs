@@ -15,6 +15,62 @@ use tempfile::TempDir;
 
 type ProviderEvent = Result<ModelEvent, forge_runtime_domain::ProviderError>;
 
+#[cfg(unix)]
+#[tokio::test]
+async fn process_exit_survives_output_truncation_without_deciding_the_run() {
+    let workspace = TempDir::new().expect("workspace");
+    let command = |id, script: &str| {
+        tool_turn(
+            id,
+            "exec_command",
+            json!({"program": "/bin/sh", "argv": ["-c", script]}),
+        )
+    };
+    let turns = vec![
+        command("nonzero", "printf 'exit_code: 0'; exit 7"),
+        command("signal", "kill -TERM $$"),
+        vec![
+            Ok(ModelEvent::TextDelta {
+                delta: "observed".into(),
+            }),
+            Ok(ModelEvent::Finished {
+                reason: ModelFinishReason::Completed,
+            }),
+        ],
+    ];
+    let mut request = request(&workspace);
+    request.limits.max_tool_output_bytes = 3;
+    let mut sink = forge_runtime_infrastructure::JsonlEventSink::new(Vec::new());
+    let result = runtime(&workspace, turns)
+        .run(request, Cancellation::default(), &mut sink)
+        .await
+        .expect("agent can continue after the commands");
+    assert!(matches!(result.outcome, RunOutcome::Completed { .. }));
+    assert_truncated_process_events(&String::from_utf8(sink.into_inner()).unwrap());
+}
+
+#[cfg(unix)]
+fn assert_truncated_process_events(jsonl: &str) {
+    let finished: Vec<serde_json::Value> = jsonl
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|event| event["type"] == "tool_finished")
+        .collect();
+    assert_eq!(finished.len(), 2);
+    assert_eq!(
+        finished[0]["process_exit"],
+        json!({"kind":"exited", "code":7})
+    );
+    assert_eq!(finished[1]["process_exit"], json!({"kind":"signaled"}));
+    for event in finished {
+        assert_eq!(event["is_error"], false);
+        assert_eq!(event["output"], "exi");
+        assert_eq!(event["truncated"], true);
+        assert_eq!(event["execution_evidence"]["v"], 2);
+        serde_json::from_value::<RuntimeEvent>(event).expect("replayable event");
+    }
+}
+
 #[tokio::test]
 async fn coding_agent_reads_edits_verifies_and_finishes() {
     let workspace = TempDir::new().expect("temporary workspace");

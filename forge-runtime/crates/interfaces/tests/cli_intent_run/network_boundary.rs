@@ -65,6 +65,7 @@ fn live_profile_checks_consent_before_credentials_and_replays_terminal_without_t
         .unwrap();
     let denied = fixture.invoke(&arguments(&fixture));
     assert_rejected(&denied);
+    assert_eq!(denied.stderr, b"intent execution failed: conflict\n");
     assert!(!String::from_utf8_lossy(&denied.stderr).contains("OPENAI_API_KEY"));
     assert_eq!(fixture.store().inspect_run(run_id).unwrap().events.len(), 2);
     json_output(&queue_command(&fixture, "cancel-intent", &[]));
@@ -78,6 +79,34 @@ fn live_profile_checks_consent_before_credentials_and_replays_terminal_without_t
 }
 
 #[test]
+fn mismatched_live_profile_keeps_the_seed_and_contacts_neither_endpoint() {
+    let (pinned, pinned_gate) =
+        responses::LocalResponses::start_gated(responses::final_stream("no"));
+    let (active, active_gate) =
+        responses::LocalResponses::start_gated(responses::final_stream("no"));
+    let fixture = fixture(pinned.endpoint());
+    let prepared = json_output(&fixture.prepare());
+    let run_id = prepared["run_id"].as_str().unwrap();
+    let before = fixture.store().inspect_run(run_id).unwrap().events;
+    let output = fixture
+        .command(&arguments(&fixture))
+        .env("OPENAI_BASE_URL", active.endpoint())
+        .env("OPENAI_API_KEY", "dummy-offline-key")
+        .output()
+        .unwrap();
+    assert_rejected(&output);
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostic.contains("input_or_store_unavailable"));
+    assert!(!diagnostic.contains(pinned.endpoint()));
+    assert!(!diagnostic.contains(active.endpoint()));
+    assert!(!diagnostic.contains("dummy-offline-key"));
+    assert_eq!(fixture.store().inspect_run(run_id).unwrap().events, before);
+    drop((pinned_gate, active_gate));
+    assert!(pinned.finish().is_empty());
+    assert!(active.finish().is_empty());
+}
+
+#[test]
 fn revocation_during_local_http_response_stops_tools_and_returns_exit_one() {
     let (server, gate) = responses::LocalResponses::start_gated(responses::tool_stream(
         1,
@@ -87,6 +116,7 @@ fn revocation_during_local_http_response_stops_tools_and_returns_exit_one() {
     let fixture = fixture(server.endpoint());
     let child = fixture
         .command(&arguments(&fixture))
+        .env("OPENAI_BASE_URL", server.endpoint())
         .env("OPENAI_API_KEY", "dummy-offline-key")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -134,6 +164,7 @@ fn provider_failure_output_does_not_disclose_provider_error_content() {
     let fixture = fixture(server.endpoint());
     let output = fixture
         .command(&arguments(&fixture))
+        .env("OPENAI_BASE_URL", server.endpoint())
         .env("OPENAI_API_KEY", "dummy-offline-key")
         .output()
         .unwrap();

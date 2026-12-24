@@ -1,6 +1,7 @@
 use crate::{
     Message, PROTOCOL_VERSION, RUN_STORE_VERSION, RunOutcome, RunRecord, RuntimeEvent,
-    RuntimeEventKind, ToolCall, execution::fabric::LocalEvidenceValidation,
+    RuntimeEventKind, ToolCall,
+    execution::fabric::{ExecutionEvidence, LocalEvidenceValidation},
 };
 
 #[path = "run_journal_state.rs"]
@@ -207,9 +208,25 @@ impl RunJournalCursor {
             output,
             is_error,
             truncated,
-            execution_evidence: Some(evidence),
+            execution_evidence,
+            process_exit,
         } = &event.kind
         else {
+            return Ok(());
+        };
+        if let Some(exit) = process_exit {
+            let header = exit.output_header();
+            if !matches!(
+                execution_evidence,
+                Some(ExecutionEvidence::LocalProcessV2(_))
+            ) || !(output.starts_with(&header) || (*truncated && header.starts_with(output)))
+            {
+                return Err(journal_error(
+                    "process exit contradicts local process evidence",
+                ));
+            }
+        }
+        let Some(evidence) = execution_evidence else {
             return Ok(());
         };
         let context = LocalEvidenceValidation {

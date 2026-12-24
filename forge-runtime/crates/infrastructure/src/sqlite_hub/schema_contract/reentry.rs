@@ -91,25 +91,14 @@ pub(in crate::sqlite_hub) fn open_existing_dispatch_reentry_read_only_database(
     )
 }
 
-fn open_existing_live_read_only_database(
+pub(super) fn open_existing_live_read_only_database(
     path: &Path,
     accepted_versions: &[i64],
     requirement: &str,
     upgrade_supported: bool,
 ) -> Result<Connection, HubStoreError> {
     let before = LiveDatabaseIdentity::inspect(path)?;
-    let uri = read_only_file_uri(&before.canonical_path)?;
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
-        | OpenFlags::SQLITE_OPEN_URI
-        | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let connection =
-        Connection::open_with_flags(uri.as_str(), flags).map_err(contract::sqlite_error)?;
-    connection
-        .busy_timeout(CONNECTION_BUSY_TIMEOUT)
-        .map_err(contract::sqlite_error)?;
-    connection
-        .pragma_update(None, "query_only", true)
-        .map_err(contract::sqlite_error)?;
+    let connection = read_only_connection(&before.canonical_path)?;
     let version = schema_version(&connection).map_err(contract::sqlite_error)?;
     validate_live_schema(
         &connection,
@@ -126,6 +115,46 @@ fn open_existing_live_read_only_database(
         });
     }
     Ok(connection)
+}
+
+fn read_only_connection(path: &Path) -> Result<Connection, HubStoreError> {
+    let uri = read_only_file_uri(path)?;
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
+        | OpenFlags::SQLITE_OPEN_URI
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let connection =
+        Connection::open_with_flags(uri.as_str(), flags).map_err(contract::sqlite_error)?;
+    connection
+        .busy_timeout(CONNECTION_BUSY_TIMEOUT)
+        .map_err(contract::sqlite_error)?;
+    connection
+        .pragma_update(None, "query_only", true)
+        .map_err(contract::sqlite_error)?;
+    Ok(connection)
+}
+
+// Local observation allows appends to an existing WAL. Its caller checks
+// file identities around the entire page and validates schema in the same
+// deferred snapshot as scope and content. Existing openers stay stricter.
+pub(super) fn observer_connection(path: &Path) -> Result<Connection, HubStoreError> {
+    let before = LiveDatabaseIdentity::inspect(path)?;
+    if before.wal.is_none() || before.shm.is_none() {
+        return Err(changed(path));
+    }
+    read_only_connection(&before.canonical_path)
+}
+
+pub(super) fn validate_observer_snapshot(
+    tx: &rusqlite::Transaction<'_>,
+) -> Result<(), HubStoreError> {
+    let version = schema_version(tx).map_err(contract::sqlite_error)?;
+    validate_live_schema(
+        tx,
+        version,
+        &[SCHEMA_VERSION],
+        "current schema version 36",
+        true,
+    )
 }
 
 fn validate_live_schema(

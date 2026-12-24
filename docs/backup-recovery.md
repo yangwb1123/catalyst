@@ -1,5 +1,30 @@
 # 备份与恢复
 
+## 升级前手动备份
+
+先暂停写入，保留旧版可执行文件。使用**新包**内的程序，先确认帮助中列出了完整的
+`backup create`，再对原有状态目录运行以下命令。此时不要先运行会自动迁移的普通 Hub 命令。
+
+```sh
+./forge-runtime --help
+./forge-runtime --state-dir /path/to/existing-state --json backup create
+```
+
+不要省略 `create`。旧版可能将单独的 `backup` 当成项目路径并打开 Hub。
+成功时，`backup_file` 相对于状态目录，例如 `backups/hub-v36-manual-<随机串>.sqlite3`。
+每次生成新文件，不覆盖旧快照。保存输出中的 `schema_version`、`size_bytes` 和
+`sha256`，将快照复制到受保护的独立存储后再核验。单文件包含明文会话、Prompt、工具参数和
+运行记录，不包含工作区文件或系统钥匙串。Linux 下备份目录和文件默认权限分别为 0700 和 0600。
+
+命令只接受符合既有结构的私有 WAL 模式 Hub（v1–v36），不会创建或迁移源库。无附属文件时
+按静止库读取并复查文件身份。若存在成对的 WAL/SHM，则通过 SQLite 只读连接取得一致快照，
+包含已提交的 WAL 数据，SQLite 可能协调 SHM 读锁。命令检查 WAL 头、帧长度和快照的
+schema、完整性、外键。检查无法证明所有历史提交都从损坏的 WAL 中恢复，也不校验每条
+Run 的业务语义。缺失附属文件、状态变化或校验失败时，请保留现场并暂停升级。
+
+强制中断可能留下私有临时目录 `.hub-backup-*`。只有成功回执与校验一致的快照可作为本次
+升级的恢复点。`status` 中的 `backups` 仅统计匹配自动或手动快照命名的普通文件，不验证内容。
+
 ## 备份(自动)
 
 不可逆 schema 迁移前,`SqliteHubStore::open` 自动快照现有 hub 到
@@ -9,7 +34,7 @@
 (backup-before-upgrade)的实现;降级→迁移→备份验证测试在
 `sqlite_hub_backup.rs`。
 
-手动备份必须使用 SQLite Backup API、`VACUUM INTO`，或先停止全部 writer 后做离线复制。例如在确认没有并发 writer 时：
+如需使用外部工具，可使用 SQLite Backup API、`VACUUM INTO`，或先停止全部 writer 后做离线复制。例如在确认没有并发 writer 时：
 
 ```sh
 sqlite3 .forge/state/hub.sqlite3 \
@@ -48,8 +73,8 @@ raw tool output/result；`edit_file` 结果仍含 path 与 before/after digest�
 ## 验证
 
 `forge accept` 的 backup 测试覆盖"降级→迁移→备份存在且版本正确"，并验证 hot-WAL 中已提交的 page 会进入一致的 pre-upgrade snapshot。
-发行包的离线 smoke 还会在全部 CLI 子进程结束后，通过 SQLite Backup API
-生成一致备份，并在独立私有 state directory 中检查 integrity/foreign-key、
+发行包的离线 smoke 还会执行 `backup create`，独立验证回执字段、文件权限、大小、SHA-256，
+并在独立私有 state directory 中检查 integrity/foreign-key、
 恢复后的会话列表与完整已完成 Run journal。该检查覆盖本地已完成 Run 的恢复；
 生产灾难恢复、跨版本回退和未决外部 effect 的完整演练仍属后续部署验证。
 

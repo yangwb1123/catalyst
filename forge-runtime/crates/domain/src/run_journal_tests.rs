@@ -68,6 +68,7 @@ fn resume_point_commits_a_missing_tool_message_without_replaying_the_effect() {
                     output: "result".into(),
                     is_error: false,
                     truncated: false,
+                    process_exit: None,
                     execution_evidence: None,
                 },
             ),

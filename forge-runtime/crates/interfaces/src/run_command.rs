@@ -25,17 +25,19 @@ use forge_runtime_infrastructure::{
 
 #[path = "run_cancellation.rs"]
 mod cancellation_signal;
-use cancellation_signal::cancellation_listener;
+pub(crate) use cancellation_signal::cancellation_listener;
 
 #[path = "run_agent_start.rs"]
 mod agent_start;
-pub(crate) use agent_start::{SeededAgentReplayError, start_seeded_agent};
+pub(crate) use agent_start::{AgentExecution, SeededAgentReplayError, start_seeded_agent};
 #[path = "run_resume_execution.rs"]
 mod resume_execution;
 use resume_execution::{ResumeOutput, execute_resume};
 
+mod control;
 mod intent;
 mod resume_setup;
+pub(crate) use control::{ControlRun, prepare_control_run};
 pub(crate) use intent::execute_intent_run;
 
 struct PreparedRun {
@@ -83,6 +85,7 @@ const READ_ONLY_AGENT_SYSTEM_PROMPT: &str = "You are Forge, a read-only coding a
 pub enum AgentAccess {
     ReadOnly,
     Dev,
+    Guarded,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StartMode {
@@ -126,7 +129,7 @@ pub async fn start(args: &Args, options: StartOptions<'_>) -> Result<RunOutcome,
     if prepared.disposition == BeginRunDisposition::Replayed {
         return reconcile_terminal(&prepared);
     }
-    let (runtime, allowed_capabilities) = runtime_for_prepared(&prepared, provider)?;
+    let (runtime, allowed_capabilities) = runtime_for_prepared(&prepared, None, provider)?;
     let request = runtime_request(&prepared, allowed_capabilities);
     let result = execute_runtime(
         &runtime,
@@ -150,11 +153,15 @@ pub async fn start(args: &Args, options: StartOptions<'_>) -> Result<RunOutcome,
 
 fn runtime_for_prepared(
     prepared: &PreparedRun,
+    gate: Option<agent_workspace::Gate>,
     provider: Arc<dyn crate::runtime_domain::ModelProvider>,
 ) -> Result<(AgentRuntime, Vec<Capability>), Box<dyn Error>> {
     let execution = &prepared.run.execution;
-    let (tools, allowed_capabilities) =
-        agent_workspace::runtime_tools(execution, prepared.agent_workspace.as_ref())?;
+    let (tools, allowed_capabilities) = agent_workspace::runtime_tools_with_gate(
+        execution,
+        prepared.agent_workspace.as_ref(),
+        gate,
+    )?;
     let workspace_factory =
         agent_workspace::runtime_factory(execution, prepared.agent_workspace.clone())?;
     let runtime = AgentRuntime::new(provider, tools, workspace_factory);
@@ -302,7 +309,7 @@ pub(crate) fn execution_for_opened(
     #[cfg(not(unix))]
     agent_workspace::ensure_dev_supported(matches!(
         options.mode,
-        StartMode::Agent(AgentAccess::Dev)
+        StartMode::Agent(AgentAccess::Dev | AgentAccess::Guarded)
     ))?;
     let allowed_read_paths = configured_read_paths(options);
     let workspace_read_enabled = !allowed_read_paths.is_empty();
@@ -334,8 +341,12 @@ fn agent_provider(
 ) -> RunProvider {
     let endpoint = run_provider::endpoint();
     let model = options.model.unwrap_or(run_provider::DEFAULT_MODEL).into();
-    let dev = access == AgentAccess::Dev;
-    let toolset_version = CURRENT_AGENT_TOOLSET_VERSION;
+    let dev = access != AgentAccess::ReadOnly;
+    let toolset_version = if access == AgentAccess::Guarded {
+        RunExecution::COMMAND_APPROVAL_TOOLSET_VERSION
+    } else {
+        CURRENT_AGENT_TOOLSET_VERSION
+    };
     match options.response_format {
         Some(response_format) => RunProvider::OpenAiAgentJsonSchema {
             endpoint,
@@ -357,7 +368,7 @@ fn agent_provider(
 
 fn system_prompt(options: &StartOptions<'_>, workspace_read_enabled: bool) -> &'static str {
     match options.mode {
-        StartMode::Agent(AgentAccess::Dev) => AGENT_SYSTEM_PROMPT,
+        StartMode::Agent(AgentAccess::Dev | AgentAccess::Guarded) => AGENT_SYSTEM_PROMPT,
         StartMode::Agent(AgentAccess::ReadOnly) => READ_ONLY_AGENT_SYSTEM_PROMPT,
         _ if workspace_read_enabled => READ_SYSTEM_PROMPT,
         _ => NO_TOOL_SYSTEM_PROMPT,

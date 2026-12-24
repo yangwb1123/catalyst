@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use forge_runtime_infrastructure::SqliteHubStore;
+use forge_runtime_infrastructure::{SqliteHubStore, backup_hub};
 
 use crate::{
     args::{
@@ -31,10 +31,14 @@ use crate::{
 
 pub fn execute(args: &Args) -> Result<CliOutput, Box<dyn Error>> {
     let database = hub_database_path(args.state_dir.as_deref())?;
-    if matches!(args.command, Command::HubStatus) {
-        // Readiness probe: report BEFORE any store open, which would
-        // migrate the hub. The probe never migrates or creates.
-        return hub_status(args);
+    // Both maintenance commands must precede the migration-capable store opener.
+    match args.command {
+        Command::HubStatus => return hub_status(&database),
+        Command::HubBackup => {
+            let snapshot = backup_hub(&database)?;
+            return Ok(CliOutput::new(OutputKind::HubBackup(snapshot)));
+        }
+        _ => {}
     }
     if let Command::Run(command) = &args.command
         && is_read_only_run(command)
@@ -42,13 +46,15 @@ pub fn execute(args: &Args) -> Result<CliOutput, Box<dyn Error>> {
         let store = Arc::new(SqliteHubStore::open_existing_current_read_only(database)?);
         return execute_run(&RunService::new(store), command);
     }
-    let store = Arc::new(SqliteHubStore::open(database)?);
+    execute_writable(args, Arc::new(SqliteHubStore::open(database)?))
+}
+
+fn execute_writable(args: &Args, store: Arc<SqliteHubStore>) -> Result<CliOutput, Box<dyn Error>> {
     let service = HubService::new(store.clone());
     let group_runs = GroupRunService::new(store.clone());
     let group_executions = GroupExecutionService::new(store.clone());
     match &args.command {
         Command::Hub => show_hub(&service, args.project.as_deref(), args.group.as_deref()),
-        Command::HubStatus => hub_status(args),
         Command::Session(command) => execute_session(
             &service,
             args.project.as_deref(),
@@ -70,7 +76,12 @@ pub fn execute(args: &Args) -> Result<CliOutput, Box<dyn Error>> {
         Command::Governance(_) => {
             Err("governance journal must use the dedicated journal path".into())
         }
-        Command::Agent(_)
+        Command::HubStatus
+        | Command::HubBackup
+        | Command::Agent(_)
+        | Command::Changes(_)
+        | Command::Tui(_)
+        | Command::Runtime(_)
         | Command::Demo(_)
         | Command::Device(_)
         | Command::Remote(_)
@@ -382,18 +393,19 @@ fn prompt_content(argument: &str) -> Result<String, io::Error> {
 
 /// `hub_status` — readiness probe: reports the stored schema version, the
 /// expected (current) version, whether a migration is pending, and the
-/// number of pre-upgrade backups. Does NOT migrate or create the hub
+/// number of snapshot files in backups/. Does NOT migrate or create the hub
 /// (Stage-06 High follow-up).
-fn hub_status(args: &Args) -> Result<CliOutput, Box<dyn Error>> {
-    let database = hub_database_path(args.state_dir.as_deref())?;
-    let stored = forge_runtime_infrastructure::hub_schema_version(&database)?;
+fn hub_status(database: &Path) -> Result<CliOutput, Box<dyn Error>> {
+    let stored = forge_runtime_infrastructure::hub_schema_version(database)?;
     let expected = forge_runtime_infrastructure::CURRENT_SCHEMA_VERSION;
     let backups = database
         .parent()
         .map(|dir| dir.join("backups"))
-        .filter(|dir| dir.is_dir())
+        .filter(|dir| dir.symlink_metadata().is_ok_and(|meta| meta.is_dir()))
         .and_then(|dir| std::fs::read_dir(dir).ok())
-        .map_or(0, |entries| entries.filter_map(Result::ok).count());
+        .map_or(0, |entries| {
+            entries.filter_map(Result::ok).filter(is_snapshot).count()
+        });
     Ok(CliOutput {
         v: 1,
         kind: OutputKind::HubStatus {
@@ -404,4 +416,27 @@ fn hub_status(args: &Args) -> Result<CliOutput, Box<dyn Error>> {
             healthy: stored == expected || stored == 0,
         },
     })
+}
+
+fn is_snapshot(entry: &std::fs::DirEntry) -> bool {
+    let filename = entry.file_name();
+    let Some((version, suffix)) = filename
+        .to_str()
+        .and_then(|name| name.strip_prefix("hub-v"))
+        .and_then(|name| name.strip_suffix(".sqlite3"))
+        .and_then(|name| name.split_once('-'))
+    else {
+        return false;
+    };
+    let manual = suffix
+        .strip_prefix("manual-")
+        .is_some_and(|id| id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()));
+    let automatic = suffix
+        .strip_prefix("before-upgrade-")
+        .is_some_and(|stamp| !stamp.is_empty() && stamp.bytes().all(|byte| byte.is_ascii_digit()));
+    (manual || automatic)
+        && version
+            .parse::<u32>()
+            .is_ok_and(|n| n > 0 && n.to_string() == version)
+        && entry.file_type().is_ok_and(|kind| kind.is_file())
 }

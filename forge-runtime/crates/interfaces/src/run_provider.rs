@@ -53,6 +53,9 @@ fn configured_provider(
     endpoint: &str,
     model: &str,
 ) -> Result<OpenAiResponsesProvider, Box<dyn Error>> {
+    // A stored Run may predate a change of provider. Never attach the
+    // current credential to an endpoint other than the one selected now.
+    require_endpoint(endpoint)?;
     let api_key = api_key()?;
     let provider = if endpoint == OPENAI_BASE_URL {
         OpenAiResponsesProvider::new(endpoint, model, api_key)?
@@ -60,6 +63,15 @@ fn configured_provider(
         OpenAiResponsesProvider::new_self_hosted(endpoint, model, api_key)?
     };
     Ok(provider)
+}
+
+pub(crate) fn require_endpoint(recorded: &str) -> Result<(), &'static str> {
+    if recorded != endpoint() {
+        return Err(
+            "provider endpoint changed · check OPENAI_BASE_URL against the recorded endpoint",
+        );
+    }
+    Ok(())
 }
 
 fn api_key() -> Result<String, Box<dyn Error>> {

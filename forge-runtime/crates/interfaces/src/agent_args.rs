@@ -15,6 +15,9 @@ const MAX_SCHEMA_PATH_BYTES: usize = 4_096;
 #[derive(Debug, Eq, PartialEq)]
 pub struct AgentArgs {
     pub command: AgentCommand,
+    pub accept: bool,
+    pub review: bool,
+    pub command_wait_ms: Option<u32>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -31,12 +34,21 @@ pub enum AgentCommand {
     },
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum DevMode {
+    Accept,
+    ApproveCommands,
+}
+
 #[derive(Default)]
 struct Options {
     session: Option<String>,
     model: Option<String>,
     response_schema: Option<String>,
     dev: bool,
+    mode: Option<DevMode>,
+    review: bool,
+    approval_timeout_ms: Option<u32>,
     max_turns: Option<u32>,
     max_tool_calls: Option<u32>,
     max_output_tokens: Option<u32>,
@@ -45,8 +57,25 @@ struct Options {
 pub fn parse(tokens: &mut VecDeque<String>) -> Result<AgentArgs, String> {
     let mut options = Options::default();
     parse_options(tokens, &mut options)?;
+    if options.review && (!options.dev || options.session.is_some()) {
+        return Err("--review requires --dev and starts a new project without --session".into());
+    }
+    let accept = options.mode == Some(DevMode::Accept);
+    let guarded = options.mode == Some(DevMode::ApproveCommands);
+    if accept && !options.dev {
+        return Err("--accept requires --dev to run the project's local acceptance harness".into());
+    }
+    if guarded && (!options.dev || !cfg!(unix)) {
+        return Err("--approve-commands requires --dev on Unix".into());
+    }
+    if !guarded && options.approval_timeout_ms.is_some() {
+        return Err("--approval-timeout-ms requires --approve-commands".into());
+    }
     let prompt = parse_prompt(tokens)?;
     Ok(AgentArgs {
+        accept,
+        review: options.review,
+        command_wait_ms: guarded.then_some(options.approval_timeout_ms.unwrap_or(300_000)),
         command: AgentCommand::Run {
             prompt,
             session: options.session,
@@ -75,6 +104,22 @@ fn parse_options(tokens: &mut VecDeque<String>, options: &mut Options) -> Result
             return Ok(());
         }
         if !option.starts_with('-') {
+            if options.dev
+                && tokens.iter().any(|arg| {
+                    matches!(
+                        arg.split('=').next(),
+                        Some("--approve-commands" | "--approval-timeout-ms")
+                    )
+                })
+            {
+                return Err("put command approval options before the prompt, or use -- before a literal prompt".into());
+            }
+            // A misplaced review flag must not silently enable in-place edits.
+            if options.dev && !options.review && tokens.iter().any(|arg| arg == "--review") {
+                return Err(
+                    "put --review before the prompt, or use -- before a literal prompt".into(),
+                );
+            }
             return Ok(());
         }
         let option = tokens.pop_front().expect("front token exists");
@@ -103,11 +148,22 @@ fn parse_option(
             validate_label(&value, option, MAX_SCHEMA_PATH_BYTES)?;
             set_once(&mut options.response_schema, value, option)
         }
-        "--dev" if !options.dev => {
-            options.dev = true;
-            Ok(())
+        "--dev" => enable_once(&mut options.dev, option),
+        "--review" => enable_once(&mut options.review, option),
+        "--accept" | "--approve-commands" => {
+            let mode = if option == "--accept" {
+                DevMode::Accept
+            } else {
+                DevMode::ApproveCommands
+            };
+            if options.mode.is_some_and(|prior| prior != mode) {
+                return Err("--approve-commands conflicts with --accept".into());
+            }
+            set_once(&mut options.mode, mode, option)
         }
-        "--dev" => Err(duplicate(option)),
+        "--approval-timeout-ms" => {
+            parse_number_option(tokens, &mut options.approval_timeout_ms, option, 3_600_000)
+        }
         "--max-turns" => parse_number_option(tokens, &mut options.max_turns, option, MAX_TURNS),
         "--max-tool-calls" => {
             parse_number_option(tokens, &mut options.max_tool_calls, option, MAX_TOOL_CALLS)
@@ -120,6 +176,14 @@ fn parse_option(
         ),
         _ => Err(format!("unknown agent option '{option}'")),
     }
+}
+
+fn enable_once(target: &mut bool, option: &str) -> Result<(), String> {
+    if *target {
+        return Err(duplicate(option));
+    }
+    *target = true;
+    Ok(())
 }
 
 fn parse_number_option(
@@ -245,6 +309,28 @@ mod tests {
                 256,
                 32_768,
             ))
+        );
+    }
+
+    #[test]
+    fn acceptance_requires_explicit_development_access() {
+        assert_error(["--accept", "fix"], "--dev");
+        assert_error(["--dev", "--accept", "--accept", "fix"], "--accept");
+        assert!(parse_args(["--accept", "--dev", "fix"]).unwrap().accept);
+        assert!(!parse_args(["--dev", "fix", "--accept"]).unwrap().accept);
+    }
+
+    #[test]
+    fn a_misplaced_review_flag_cannot_silently_run_in_place() {
+        assert_error(["--dev", "fix", "--review"], "before the prompt");
+        assert!(parse_args(["--dev", "--review", "fix"]).unwrap().review);
+        assert_eq!(
+            parse_args(["--dev", "--", "describe", "--review"]),
+            Ok(run("describe --review", None, None, true, 24, 64, 4_096))
+        );
+        assert_eq!(
+            parse_args(["describe", "--review"]),
+            Ok(run("describe --review", None, None, false, 24, 64, 4_096))
         );
     }
 
@@ -381,6 +467,9 @@ mod tests {
         max_output_tokens: u32,
     ) -> AgentArgs {
         AgentArgs {
+            accept: false,
+            review: false,
+            command_wait_ms: None,
             command: AgentCommand::Run {
                 prompt: prompt.into(),
                 session: session.map(str::to_owned),

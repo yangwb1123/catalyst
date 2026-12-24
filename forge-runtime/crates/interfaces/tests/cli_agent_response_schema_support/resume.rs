@@ -34,8 +34,12 @@ fn resume_uses_stored_endpoint_and_schema_after_file_removal_or_replacement() {
             ambient.local_addr().expect("tripwire address")
         );
 
-        let output = fixture.resume(&endpoint, &run_id);
+        let refused = fixture.resume(&endpoint, &run_id);
+        assert!(!refused.status.success());
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("provider endpoint changed"));
+        assert_eq!(inspection(&fixture).events.len(), 2);
 
+        let output = fixture.resume(server.endpoint(), &run_id);
         assert_success(&output);
         let requests = server.finish();
         assert_eq!(requests.len(), 1);
@@ -65,7 +69,7 @@ fn resumed_schema_is_enforced_even_when_the_original_file_no_longer_exists() {
     let run_id = seed(&fixture, server.endpoint());
     fs::remove_file(fixture.schema_path()).expect("remove original schema");
 
-    let output = fixture.resume("http://127.0.0.1:1/ambient-must-not-be-used", &run_id);
+    let output = fixture.resume(server.endpoint(), &run_id);
 
     assert_schema_failure(&fixture, &output);
     let requests = server.finish();

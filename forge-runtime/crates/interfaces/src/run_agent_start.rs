@@ -35,13 +35,19 @@ impl fmt::Display for SeededAgentReplayError {
 
 impl Error for SeededAgentReplayError {}
 
+pub(crate) struct AgentExecution {
+    pub outcome: crate::runtime_domain::RunOutcome,
+    pub replayed: bool,
+}
+
 pub(crate) async fn start_seeded_agent(
     options: StartOptions<'_>,
     seed: BeginRunResult,
     store: Arc<SqliteHubStore>,
     workspace: PathBuf,
     agent_workspace: CapStdAgentWorkspace,
-) -> Result<crate::runtime_domain::RunOutcome, Box<dyn Error>> {
+    gate: Option<crate::agent_workspace::Gate>,
+) -> Result<AgentExecution, Box<dyn Error>> {
     validate_seed_selection(&options, &seed, &workspace, &agent_workspace)?;
     if seed.disposition != BeginRunDisposition::Created {
         let inspection = RunService::new(store.clone()).inspect_run(&seed.run.run_id)?;
@@ -52,7 +58,7 @@ pub(crate) async fn start_seeded_agent(
             options.output,
         );
     }
-    start_created_seeded_agent(options, seed, store, workspace, agent_workspace).await
+    start_created_seeded_agent(options, seed, store, workspace, agent_workspace, gate).await
 }
 
 async fn start_created_seeded_agent(
@@ -61,7 +67,8 @@ async fn start_created_seeded_agent(
     store: Arc<SqliteHubStore>,
     workspace: PathBuf,
     agent_workspace: CapStdAgentWorkspace,
-) -> Result<crate::runtime_domain::RunOutcome, Box<dyn Error>> {
+    gate: Option<crate::agent_workspace::Gate>,
+) -> Result<AgentExecution, Box<dyn Error>> {
     let _execution_guard = store.try_acquire_run_execution_guard()?;
     let inspection = RunService::new(store.clone()).inspect_run(&seed.run.run_id)?;
     if !is_pristine_seed(&inspection, &seed) {
@@ -87,7 +94,7 @@ async fn start_created_seeded_agent(
         history,
         disposition: seed.disposition,
     };
-    let (runtime, allowed_capabilities) = runtime_for_prepared(&prepared, provider)?;
+    let (runtime, allowed_capabilities) = runtime_for_prepared(&prepared, gate, provider)?;
     let request = runtime_request(&prepared, allowed_capabilities);
     let result = execute_seeded_resume(
         &runtime,
@@ -97,7 +104,10 @@ async fn start_created_seeded_agent(
         options.output == StartOutput::Human,
     )
     .await;
-    reconcile_seed_result(&prepared, result)
+    reconcile_seed_result(&prepared, result).map(|outcome| AgentExecution {
+        outcome,
+        replayed: false,
+    })
 }
 
 fn reconcile_seed_result(
@@ -118,12 +128,15 @@ fn reconcile_without_automatic_execution(
     run_id: &str,
     inspection: &RunInspection,
     output: StartOutput,
-) -> Result<crate::runtime_domain::RunOutcome, Box<dyn Error>> {
+) -> Result<AgentExecution, Box<dyn Error>> {
     let code = match &inspection.recovery.state {
         RunRecoveryState::Terminal { .. } => {
             let outcome = reconcile_terminal_by_id(store, run_id)?;
             display_replayed_inspection(inspection, output)?;
-            return Ok(outcome);
+            return Ok(AgentExecution {
+                outcome,
+                replayed: true,
+            });
         }
         RunRecoveryState::Incomplete => "explicit_resume_required",
         RunRecoveryState::PendingTool { .. } => "pending_tool_effect",

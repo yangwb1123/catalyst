@@ -103,6 +103,7 @@ pub(super) fn invoke_agent_stdin(
 
 #[allow(dead_code)]
 pub(super) fn spawn_resume(
+    endpoint: &str,
     state: &std::path::Path,
     project: &std::path::Path,
     run_id: &str,
@@ -117,11 +118,12 @@ pub(super) fn spawn_resume(
             "resume",
             run_id,
         ])
+        .env("OPENAI_BASE_URL", endpoint)
         .env("OPENAI_API_KEY", "dummy-offline-key")
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .expect("spawn explicit resume contender")
+        .expect("spawn explicit resume")
 }
 
 pub(super) fn invoke_keyed_agent(

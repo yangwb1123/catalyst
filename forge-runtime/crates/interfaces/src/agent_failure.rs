@@ -171,6 +171,12 @@ fn hub_store_setup_error(error: &HubStoreError) -> AgentSetupError {
 }
 
 pub(crate) fn error_code(error: &(dyn Error + 'static)) -> &'static str {
+    if let Some(error) = error.downcast_ref::<crate::changes::ReviewError>() {
+        return error.0;
+    }
+    if let Some(error) = error.downcast_ref::<crate::agent_acceptance::PreflightError>() {
+        return error.0;
+    }
     if let Some(error) = error.downcast_ref::<crate::agent_response_schema::SchemaSelectionError>()
     {
         return error.code();
